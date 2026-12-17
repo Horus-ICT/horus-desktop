@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Horus ICT (horusict.com). All rights reserved. Proprietary and confidential.
 #include "horus/core.h"
 #include "../core/win/collect.h"
+#include "../core/win/intel_win.h"
 
 #include <cstdio>
 #include <cstring>
@@ -11,7 +12,13 @@
 
 int main(int argc, char** argv) {
     SetConsoleOutputCP(CP_UTF8);
-    const bool inventory = argc > 1 && std::strcmp(argv[1], "--inventory") == 0;
+    bool inventory = false, updateIntel = false;
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--inventory") == 0) inventory = true;
+        else if (std::strcmp(argv[i], "--update-intel") == 0) updateIntel = true;   // the only network call: GET the public pack, nothing sent
+    }
+    std::string intelWhy;
+    const auto pack = updateIntel ? horus::win::intel::update(&intelWhy) : horus::win::intel::loadCached(&intelWhy);
     auto items = horus::win::runKeysAndStartup();
     auto svc = horus::win::services();
     items.insert(items.end(), svc.begin(), svc.end());
@@ -25,6 +32,8 @@ int main(int argc, char** argv) {
         std::printf("defender\tread=%d\trealtime=%d\tamservice=%d\ttamper=%s\tsigage=%d\texclusions=%zu\thidden=%d\tthreats=%zu\n", av.defenderRead,
                     av.realTime, av.amService, av.tamper ? (*av.tamper ? "1" : "0") : "?", av.signatureAgeDays, av.exclusions.size(),
                     av.exclusionsHidden, av.threats.size());
+        std::printf("intel\tloaded=%d\tgenerated=%s\tmalware=%zu\tdrivers=%zu\tnote=%s\n", pack.loaded, pack.generatedAt.c_str(),
+                    pack.malwareSha256.size(), pack.drivers.size(), intelWhy.c_str());
         std::printf("securitycenter\tread=%d\tproducts=%zu\n", av.securityCenterRead, av.products.size());
         for (const auto& p : av.products) std::printf("av\t%s\tenabled=%d\tuptodate=%d\n", p.name.c_str(), p.enabled, p.upToDate);
         for (const auto& p : fwp) std::printf("fwprofile\t%s\tenabled=%d\tinboundblocked=%d\n", p.name.c_str(), p.enabled, p.inboundBlocked);
@@ -38,6 +47,8 @@ int main(int argc, char** argv) {
     auto fs = horus::checkAutostarts(items, &unsignedCount);
     auto rat = horus::checkRemoteTools(items);
     fs.insert(fs.end(), rat.begin(), rat.end());
+    auto known = horus::intel::checkKnownMalware(items, pack);
+    fs.insert(fs.end(), known.begin(), known.end());
     auto avf = horus::checkAntivirus(av);
     fs.insert(fs.end(), avf.begin(), avf.end());
     auto fwf = horus::checkFirewall(fwp, fwr);
