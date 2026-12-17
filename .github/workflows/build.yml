@@ -70,6 +70,13 @@ jobs:
           $u = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\HorusTestPython'
           New-Item -Force $u | Out-Null
           Set-ItemProperty $u DisplayName 'Python 3.8.10 (64-bit)'; Set-ItemProperty $u DisplayVersion '3.8.10150.0'
+          # real events: 25 failed logons, a local account added to Administrators, a PowerShell block that decodes Base64
+          # (PowerShell logs such blocks by itself), and a cleared log (the classic "Windows PowerShell" log of this runner)
+          1..25 | ForEach-Object { net use \\127.0.0.1\IPC$ /user:HorusNoSuchUser wrong-password 2>$null | Out-Null }
+          net user HorusTestAdmin "H0rus-Test-$(Get-Random)!" /add | Out-Null
+          net localgroup Administrators HorusTestAdmin /add | Out-Null
+          powershell.exe -NoProfile -Command "Invoke-Expression ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('V3JpdGUtT3V0cHV0IGhvcnVzLXRlc3Q=')))" | Out-Null   # Write-Output horus-test
+          wevtutil cl "Windows PowerShell"
           New-NetFirewallRule -DisplayName "HorusTestFw" -Direction Inbound -Action Allow -Program "C:\Users\Public\horus-test\fw.exe" | Out-Null
           $mp = $null; try { $mp = Get-MpComputerStatus -ErrorAction Stop } catch { }
           if ($mp) { Add-MpPreference -ExclusionPath "$env:TEMP\horus-test-excl"; "defender=1" | Out-File planted.txt } else { "defender=0" | Out-File planted.txt }
@@ -127,6 +134,18 @@ jobs:
           if ($ol -notmatch 'build=\d{5}\.\d+' -or $ol -notmatch 'type=Server') { Write-Error "Windows version not read"; exit 1 }
           if ($f.findings | Where-Object { $_.key -like 'os-*' }) { Write-Error "Windows Server was judged as a client"; exit 1 }
           Write-Host "end-of-life Python caught, Server skipped"
+          # event logs read from their fields, and every planted event found
+          $el = (Select-String -Path inventory.txt -Pattern '^events\t').Line; Write-Host $el
+          if ($el -notmatch 'security=1') { Write-Error "Security log not read"; exit 1 }
+          foreach ($k in 'logs-cleared', 'failed-logons', 'new-admins', 'suspicious-powershell', 'new-services-writable') {
+            $x = $f.findings | Where-Object { $_.key -eq $k }
+            if (-not $x) { Write-Error "Event finding $k missing"; exit 1 }
+            Write-Host "$k : $($x.title)"
+          }
+          if (-not (($f.findings | Where-Object { $_.key -eq 'new-admins' }).evidence -join ' ' -match 'HorusTestAdmin')) { Write-Error "New admin not named"; exit 1 }
+          if (-not (($f.findings | Where-Object { $_.key -eq 'logs-cleared' }).evidence -join ' ' -match 'Windows PowerShell')) { Write-Error "Cleared log not named"; exit 1 }
+          if (-not (($f.findings | Where-Object { $_.key -eq 'new-services-writable' }).evidence -join ' ' -match 'HorusTestDrv')) { Write-Error "New service not named"; exit 1 }
+          Write-Host "events caught"
       - name: Remove test tasks
         if: always()
         shell: pwsh
@@ -135,6 +154,7 @@ jobs:
           schtasks /Delete /F /TN "HorusTest\Vbs" 2>$null
           Remove-NetFirewallRule -DisplayName "HorusTestFw" -ErrorAction SilentlyContinue
           sc.exe delete HorusTestDrv 2>$null
+          net user HorusTestAdmin /delete 2>$null | Out-Null
           Remove-Item -Force 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\HorusTestWinRAR' -ErrorAction SilentlyContinue
           Remove-Item -Force 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\HorusTestPython' -ErrorAction SilentlyContinue
           Remove-Item -Recurse -Force C:\Users\Public\horus-test -ErrorAction SilentlyContinue
