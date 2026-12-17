@@ -79,8 +79,8 @@ jobs:
           $sb = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\PowerShell\ScriptBlockLogging'
           New-Item -Force $sb | Out-Null; Set-ItemProperty $sb EnableScriptBlockLogging 1
           1..30 | ForEach-Object { net use \\127.0.0.1\IPC$ /user:"HorusNoSuchUser$_" "wrong-password-$_" 2>$null | Out-Null; net use \\127.0.0.1\IPC$ /delete 2>$null | Out-Null }
-          net user HorusTestAdmin "H0rus-Test-$(Get-Random)!" /add | Out-Null
-          net localgroup Administrators HorusTestAdmin /add | Out-Null
+          net user HorusTestAdmin "Hz!$(Get-Random -Minimum 10000 -Maximum 99999)a" /add /y   # random, under 14 characters (no prompt), never stored
+          net localgroup Administrators HorusTestAdmin /add
           Set-Content "$env:TEMP\horus-planted.ps1" "Invoke-Expression ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('V3JpdGUtT3V0cHV0IGhvcnVzLXRlc3Q=')))"
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\horus-planted.ps1" | Out-Null
           wevtutil cl "Windows PowerShell"
