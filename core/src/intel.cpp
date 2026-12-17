@@ -123,6 +123,14 @@ Pack parse(const std::string& text) {
                 for (const auto& x : list) p.winBuilds[build].push_back({x.value("ubr", 0), str(x, "date"), str(x, "kb")});
             }
     }
+    if (j.contains("c2") && j["c2"].is_object()) {
+        const auto& c = j["c2"];
+        auto label = [&](const nlohmann::json& x) { return str(x, "tag") + ", " + str(x, "src"); };
+        if (c.contains("domains") && c["domains"].is_array())
+            for (const auto& x : c["domains"]) if (!str(x, "d").empty()) p.c2Domains[lower(str(x, "d"))] = label(x);
+        if (c.contains("ips") && c["ips"].is_array())
+            for (const auto& x : c["ips"]) if (!str(x, "ip").empty()) p.c2Ips[str(x, "ip")] = label(x);
+    }
     p.loaded = true;
     return p;
 }

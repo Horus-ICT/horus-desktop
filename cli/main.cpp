@@ -39,6 +39,7 @@ int main(int argc, char** argv) {
     const auto accts = horus::win::accounts(&mySid);
     const auto hj = horus::win::hijacks();
     const auto wmi = horus::win::wmiConsumers();
+    const auto net = horus::win::netState();
     if (inventory) {
         size_t drvRunning = 0, drvUnsigned = 0;
         for (const auto& d : drv) { drvRunning += d.running; drvUnsigned += d.file.exists && d.file.signature != "Valid"; }
@@ -53,6 +54,13 @@ int main(int argc, char** argv) {
         for (const auto& a : accts) admins += a.admin;
         std::printf("accounts\tcount=%zu\tadmins=%zu\tme=%s\tifeo=%zu\tsilentexit=%zu\twmi=%zu\n", accts.size(), admins, mySid.c_str(), hj.ifeoDebuggers.size(),
                     hj.silentExit.size(), wmi.size());
+        size_t inProg = 0, unknown = 0;
+        for (const auto& r : net.roots) { inProg += r.inProgram.value_or(false); unknown += !r.inProgram.has_value(); }
+        std::printf("net\thosts=%zu\tproxy=%d\tdns=%zu\tcache=%zu\tconnections=%zu\twifi=%s\troots=%zu\tin-program=%zu\tlist-missing=%zu\n", net.hosts.size(),
+                    net.proxyEnable, net.dnsServers.size(), net.dnsCache.size(), net.connections.size(),
+                    net.wifiAvailable ? std::to_string(net.wifi.size()).c_str() : "unavailable", net.roots.size(), inProg, unknown);
+        for (const auto& r : net.roots)
+            if (!r.builtIn && !r.inProgram.value_or(false)) std::printf("root\t%s\t%s\t%s\n", r.thumbprint.c_str(), r.store.c_str(), r.subject.c_str());
         std::printf("software\tinstalled=%zu\tkev-catalog=%s\tkev-apps=%zu\n", apps.size(), pack.kevCatalog.c_str(), pack.kevApps.size());
         for (const auto& d : drv)
             if (d.file.signature != "Valid") std::printf("driver\t%s\t%s\t%s\n", d.name.c_str(), d.file.signature.c_str(), d.file.path.c_str());
@@ -81,6 +89,8 @@ int main(int argc, char** argv) {
     auto eol = horus::intel::checkEol(apps, pack, day);
     fs.insert(fs.end(), eol.begin(), eol.end());
     for (auto& v : {horus::sys::checkAccounts(accts, mySid), horus::sys::checkHijacks(hj), horus::sys::checkWmi(wmi)}) fs.insert(fs.end(), v.begin(), v.end());
+    for (auto& v : {horus::net::checkRedirect(net), horus::net::checkC2(net, pack), horus::net::checkWifi(net), horus::net::checkRoots(net)})
+        fs.insert(fs.end(), v.begin(), v.end());
     auto evf = horus::events::check(logs);
     fs.insert(fs.end(), evf.begin(), evf.end());
     auto win = horus::intel::checkWindows(os, pack, day);
