@@ -5,6 +5,7 @@
 #include "horus/system.h"
 #include "horus/net.h"
 #include "horus/home.h"
+#include "horus/files.h"
 
 namespace horus::win {
 /** Run and RunOnce values (current user and all users, 64- and 32-bit views) and Startup-folder items. */
@@ -40,6 +41,14 @@ horus::net::State netState();
 std::vector<horus::home::Device> homeDevices();
 /** Port forwards the router reports over UPnP (Windows' NATUPnP object), waited for at most 20 seconds. */
 std::vector<horus::home::PortMapping> portMappings(bool* routerAnswered, bool* timedOut);
+/** Extensions of Chrome, Edge, Brave and Opera (Preferences and manifests of every profile) and Firefox (extensions.json). */
+std::vector<horus::files::Extension> extensions();
+/** ExtensionInstallForcelist policies of Chrome, Edge and Brave (HKLM and HKCU). */
+std::vector<horus::files::ForcedExtension> forcedExtensions();
+/** Running programs from folders any program can write to, with signature and SHA-256 (Win32_Process). */
+std::vector<horus::files::RunningProgram> runningPrograms();
+/** Executables changed in the last [days] days in Downloads, AppData, Temp, Public and ProgramData (depth 4, at most 200). */
+std::vector<horus::files::RecentFile> recentFiles(int days = 30);
 /** Fills exists, Authenticode status, signer and SHA-256 for a path (signature checked from the file, no network). */
 FileInfo fileInfo(const std::string& path);
 /** Environment variables in a command line expanded the way Windows does. */

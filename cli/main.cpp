@@ -43,6 +43,10 @@ int main(int argc, char** argv) {
     const auto devices = horus::win::homeDevices();
     bool routerAnswered = false, upnpTimeout = false;
     const auto upnp = horus::win::portMappings(&routerAnswered, &upnpTimeout);
+    const auto exts = horus::win::extensions();
+    const auto forced = horus::win::forcedExtensions();
+    const auto procs = horus::win::runningPrograms();
+    const auto recent = horus::win::recentFiles(30);
     if (inventory) {
         size_t drvRunning = 0, drvUnsigned = 0;
         for (const auto& d : drv) { drvRunning += d.running; drvUnsigned += d.file.exists && d.file.signature != "Valid"; }
@@ -68,6 +72,8 @@ int main(int argc, char** argv) {
         for (const auto& d : devices) gwCount += d.gateway;
         std::printf("home\tdevices=%zu\tgateways=%zu\tupnp-router=%d\tupnp-timeout=%d\tmappings=%zu\n", devices.size(), gwCount, routerAnswered, upnpTimeout, upnp.size());
         for (const auto& d : devices) std::printf("device\t%s\t%s\t%s%s\n", d.ip.c_str(), d.mac.c_str(), horus::home::vendor(d.mac, pack).c_str(), d.gateway ? "\t[gateway]" : "");
+        std::printf("browser\textensions=%zu\tforced=%zu\tuser-folder-programs=%zu\trecent=%zu\n", exts.size(), forced.size(), procs.size(), recent.size());
+        for (const auto& x : exts) std::printf("ext\t%s\t%s\t%s\tloc=%d\n", x.browser.c_str(), x.id.c_str(), x.name.c_str(), x.location);
         std::printf("software\tinstalled=%zu\tkev-catalog=%s\tkev-apps=%zu\n", apps.size(), pack.kevCatalog.c_str(), pack.kevApps.size());
         for (const auto& d : drv)
             if (d.file.signature != "Valid") std::printf("driver\t%s\t%s\t%s\n", d.name.c_str(), d.file.signature.c_str(), d.file.path.c_str());
@@ -99,6 +105,8 @@ int main(int argc, char** argv) {
     for (auto& v : {horus::net::checkRedirect(net), horus::net::checkC2(net, pack), horus::net::checkWifi(net), horus::net::checkRoots(net)})
         fs.insert(fs.end(), v.begin(), v.end());
     for (auto& v : {horus::home::checkDevices(devices, pack), horus::home::checkPortMappings(upnp)}) fs.insert(fs.end(), v.begin(), v.end());
+    for (auto& v : {horus::files::checkForced(forced), horus::files::checkExtensions(exts), horus::files::checkRunning(procs), horus::files::checkRecent(recent, pack)})
+        fs.insert(fs.end(), v.begin(), v.end());
     auto evf = horus::events::check(logs);
     fs.insert(fs.end(), evf.begin(), evf.end());
     auto win = horus::intel::checkWindows(os, pack, day);
