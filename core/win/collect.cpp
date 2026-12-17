@@ -12,9 +12,12 @@
 #include <taskschd.h>
 #include <comdef.h>
 #include <wbemidl.h>
+#include <lm.h>
+#include <sddl.h>
 #include <netfw.h>
 #include <mscat.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -31,6 +34,7 @@
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "oleaut32.lib")
 #pragma comment(lib, "wbemuuid.lib")
+#pragma comment(lib, "netapi32.lib")
 
 namespace horus::win {
 
@@ -520,6 +524,151 @@ std::vector<horus::intel::InstalledApp> installedApps() {
         }
         RegCloseKey(base);
     }
+    return out;
+}
+
+static std::string sidString(PSID sid) {
+    LPWSTR s = nullptr;
+    std::string out;
+    if (sid && ConvertSidToStringSidW(sid, &s)) { out = utf8(s); LocalFree(s); }
+    return out;
+}
+
+std::vector<horus::sys::Account> accounts(std::string* currentSid) {
+    std::vector<horus::sys::Account> out;
+    HANDLE tok = nullptr;
+    if (currentSid && OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok)) {
+        DWORD n = 0;
+        GetTokenInformation(tok, TokenUser, nullptr, 0, &n);
+        std::vector<BYTE> b(n);
+        if (GetTokenInformation(tok, TokenUser, b.data(), n, &n)) *currentSid = sidString(reinterpret_cast<TOKEN_USER*>(b.data())->User.Sid);
+        CloseHandle(tok);
+    }
+    // the Administrators group's name in this Windows language, from its well-known SID
+    std::wstring group;
+    PSID adm = nullptr;
+    if (ConvertStringSidToSidW(L"S-1-5-32-544", &adm)) {
+        wchar_t name[256], dom[256];
+        DWORD nl = 256, dl = 256;
+        SID_NAME_USE use;
+        if (LookupAccountSidW(nullptr, adm, name, &nl, dom, &dl, &use)) group = name;
+        LocalFree(adm);
+    }
+    std::set<std::string> adminSids;
+    if (!group.empty()) {
+        LOCALGROUP_MEMBERS_INFO_2* m = nullptr;
+        DWORD read = 0, total = 0;
+        if (NetLocalGroupGetMembers(nullptr, group.c_str(), 2, reinterpret_cast<LPBYTE*>(&m), MAX_PREFERRED_LENGTH, &read, &total, nullptr) == NERR_Success && m) {
+            for (DWORD i = 0; i < read; ++i) {
+                const std::string sid = sidString(m[i].lgrmi2_sid);
+                adminSids.insert(sid);
+                // members that are not local users (domain users and groups, Microsoft accounts' groups) are listed as they are
+                horus::sys::Account a;
+                a.name = utf8(m[i].lgrmi2_domainandname ? m[i].lgrmi2_domainandname : L"");
+                a.sid = sid;
+                a.admin = true;
+                out.push_back(a);
+            }
+            NetApiBufferFree(m);
+        }
+    }
+    USER_INFO_1* u = nullptr;
+    DWORD read = 0, total = 0, resume = 0;
+    if (NetUserEnum(nullptr, 1, FILTER_NORMAL_ACCOUNT, reinterpret_cast<LPBYTE*>(&u), MAX_PREFERRED_LENGTH, &read, &total, &resume) == NERR_Success && u) {
+        for (DWORD i = 0; i < read; ++i) {
+            BYTE sidBuf[SECURITY_MAX_SID_SIZE];
+            DWORD sl = sizeof sidBuf, dl = 256;
+            wchar_t dom[256];
+            SID_NAME_USE use;
+            std::string sid;
+            if (LookupAccountNameW(nullptr, u[i].usri1_name, sidBuf, &sl, dom, &dl, &use)) sid = sidString(sidBuf);
+            horus::sys::Account* a = nullptr;
+            for (auto& x : out) if (x.sid == sid) a = &x;
+            if (!a) { out.push_back({}); a = &out.back(); a->name = utf8(dom) + "\\" + utf8(u[i].usri1_name); a->sid = sid; }
+            a->enabled = !(u[i].usri1_flags & UF_ACCOUNTDISABLE);
+            a->passwordNotRequired = (u[i].usri1_flags & UF_PASSWD_NOTREQD) != 0;
+            a->admin = adminSids.count(sid) > 0;
+        }
+        NetApiBufferFree(u);
+    }
+    return out;
+}
+
+static std::string regAny(HKEY root, const wchar_t* sub, const wchar_t* name, REGSAM view) {
+    HKEY k = nullptr;
+    if (RegOpenKeyExW(root, sub, 0, KEY_READ | view, &k) != ERROR_SUCCESS) return {};
+    std::string v = regString(k, name);
+    RegCloseKey(k);
+    return v;
+}
+static DWORD regDword(HKEY root, const wchar_t* sub, const wchar_t* name, REGSAM view) {
+    DWORD v = 0, sz = sizeof v;
+    HKEY k = nullptr;
+    if (RegOpenKeyExW(root, sub, 0, KEY_READ | view, &k) != ERROR_SUCCESS) return 0;
+    RegGetValueW(k, nullptr, name, RRF_RT_REG_DWORD, nullptr, &v, &sz);
+    RegCloseKey(k);
+    return v;
+}
+
+/** For each subkey of [sub] that has the value [name], (subkey, value). */
+static std::vector<std::pair<std::string, std::string>> subkeysWith(const wchar_t* sub, const wchar_t* name, REGSAM view) {
+    std::vector<std::pair<std::string, std::string>> out;
+    HKEY base = nullptr;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, sub, 0, KEY_READ | view, &base) != ERROR_SUCCESS) return out;
+    for (DWORD i = 0;; ++i) {
+        wchar_t n[256];
+        DWORD len = 256;
+        const LONG r = RegEnumKeyExW(base, i, n, &len, nullptr, nullptr, nullptr, nullptr);
+        if (r == ERROR_NO_MORE_ITEMS) break;
+        if (r != ERROR_SUCCESS) continue;
+        HKEY k = nullptr;
+        if (RegOpenKeyExW(base, n, 0, KEY_READ | view, &k) != ERROR_SUCCESS) continue;
+        const std::string v = regString(k, name);
+        RegCloseKey(k);
+        if (!v.empty()) out.emplace_back(utf8(n), v);
+    }
+    RegCloseKey(base);
+    return out;
+}
+
+horus::sys::Hijacks hijacks() {
+    horus::sys::Hijacks h;
+    const wchar_t* wl = L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon";
+    h.winlogonShell = regAny(HKEY_LOCAL_MACHINE, wl, L"Shell", KEY_WOW64_64KEY);
+    h.winlogonUserinit = regAny(HKEY_LOCAL_MACHINE, wl, L"Userinit", KEY_WOW64_64KEY);
+    h.userShell = regAny(HKEY_CURRENT_USER, wl, L"Shell", 0);
+    const wchar_t* win = L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Windows";
+    for (REGSAM view : {KEY_WOW64_64KEY, KEY_WOW64_32KEY}) {
+        const std::string dlls = regAny(HKEY_LOCAL_MACHINE, win, L"AppInit_DLLs", view);
+        if (regDword(HKEY_LOCAL_MACHINE, win, L"LoadAppInit_DLLs", view) && !dlls.empty()) {
+            h.loadAppInit = true;
+            h.appInitDlls += (h.appInitDlls.empty() ? "" : "; ") + dlls;
+        }
+    }
+    for (REGSAM view : {KEY_WOW64_64KEY, KEY_WOW64_32KEY}) {
+        for (auto& d : subkeysWith(L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options", L"Debugger", view))
+            if (std::find(h.ifeoDebuggers.begin(), h.ifeoDebuggers.end(), d) == h.ifeoDebuggers.end()) h.ifeoDebuggers.push_back(d);
+        for (auto& d : subkeysWith(L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\SilentProcessExit", L"MonitorProcess", view))
+            if (std::find(h.silentExit.begin(), h.silentExit.end(), d) == h.silentExit.end()) h.silentExit.push_back(d);
+    }
+    return h;
+}
+
+std::vector<horus::sys::WmiConsumer> wmiConsumers() {
+    std::vector<horus::sys::WmiConsumer> out;
+    ComInit com;
+    Com<IWbemLocator> loc;
+    if (FAILED(CoCreateInstance(CLSID_WbemLocator, nullptr, CLSCTX_INPROC_SERVER, IID_IWbemLocator, reinterpret_cast<void**>(loc.put()))) || !loc) return out;
+    wmiQuery(loc.p, L"ROOT\\subscription", L"SELECT * FROM CommandLineEventConsumer", [&](IWbemClassObject* o) {
+        std::string cmd = first(wmiValues(o, L"CommandLineTemplate"));
+        if (cmd.empty()) cmd = first(wmiValues(o, L"ExecutablePath"));
+        out.push_back({"CommandLineEventConsumer", first(wmiValues(o, L"Name")), cmd});
+    });
+    wmiQuery(loc.p, L"ROOT\\subscription", L"SELECT * FROM ActiveScriptEventConsumer", [&](IWbemClassObject* o) {
+        std::string text = first(wmiValues(o, L"ScriptText"));
+        if (text.empty()) text = first(wmiValues(o, L"ScriptFileName"));
+        out.push_back({"ActiveScriptEventConsumer", first(wmiValues(o, L"Name")), text});
+    });
     return out;
 }
 

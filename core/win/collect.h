@@ -2,6 +2,7 @@
 #pragma once
 #include "horus/core.h"
 #include "horus/intel.h"
+#include "horus/system.h"
 
 namespace horus::win {
 /** Run and RunOnce values (current user and all users, 64- and 32-bit views) and Startup-folder items. */
@@ -24,6 +25,12 @@ std::vector<horus::intel::InstalledApp> installedApps();
 horus::intel::OsInfo osInfo();
 /** Today's local date as YYYY-MM-DD. */
 std::string today();
+/** Local accounts (NetUserEnum), which are in Administrators (by SID S-1-5-32-544), and the scanning user's SID. */
+std::vector<horus::sys::Account> accounts(std::string* currentSid);
+/** Winlogon (HKLM, HKCU), AppInit_DLLs (64- and 32-bit), IFEO Debugger and SilentProcessExit MonitorProcess values. */
+horus::sys::Hijacks hijacks();
+/** CommandLineEventConsumer and ActiveScriptEventConsumer in ROOT\subscription. */
+std::vector<horus::sys::WmiConsumer> wmiConsumers();
 /** Fills exists, Authenticode status, signer and SHA-256 for a path (signature checked from the file, no network). */
 FileInfo fileInfo(const std::string& path);
 /** Environment variables in a command line expanded the way Windows does. */
