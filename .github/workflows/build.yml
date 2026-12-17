@@ -70,6 +70,29 @@ jobs:
           $u = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\HorusTestPython'
           New-Item -Force $u | Out-Null
           Set-ItemProperty $u DisplayName 'Python 3.8.10 (64-bit)'; Set-ItemProperty $u DisplayVersion '3.8.10150.0'
+          # real events. The runner image's audit policy is not a home PC's, so first switch on what Windows 10/11 audits by default
+          # (logon failures, account management) and PowerShell script block logging; then 30 failed logons, a local account added
+          # to Administrators, a PowerShell block that decodes Base64 and runs it (it prints "horus-test"), and a cleared log
+          auditpol /set /subcategory:"{0CCE9215-69AE-11D9-BED3-505054503030}" /failure:enable | Out-Null   # Logon
+          auditpol /set /subcategory:"{0CCE9235-69AE-11D9-BED3-505054503030}" /success:enable | Out-Null   # User Account Management
+          auditpol /set /subcategory:"{0CCE9237-69AE-11D9-BED3-505054503030}" /success:enable | Out-Null   # Security Group Management
+          $sb = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\PowerShell\ScriptBlockLogging'
+          New-Item -Force $sb | Out-Null; Set-ItemProperty $sb EnableScriptBlockLogging 1
+          1..30 | ForEach-Object { net use \\127.0.0.1\IPC$ /user:"HorusNoSuchUser$_" "wrong-password-$_" 2>$null | Out-Null; net use \\127.0.0.1\IPC$ /delete 2>$null | Out-Null }
+          net user HorusTestAdmin "Hz!$(Get-Random -Minimum 10000 -Maximum 99999)a" /add /y   # random, under 14 characters (no prompt), never stored
+          net localgroup Administrators HorusTestAdmin /add
+          Set-Content "$env:TEMP\horus-planted.ps1" "Invoke-Expression ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('V3JpdGUtT3V0cHV0IGhvcnVzLXRlc3Q=')))"
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\horus-planted.ps1" | Out-Null
+          wevtutil cl "Windows PowerShell"
+          # hidden start places: an IFEO debugger and a SilentProcessExit monitor for a program that does not exist, a WMI command
+          # consumer with no filter bound (it can never fire), the Guest account switched on, the test admin allowed no password
+          $ifeo = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\horus-test-target.exe'
+          New-Item -Force $ifeo | Out-Null; Set-ItemProperty $ifeo Debugger 'C:\Users\Public\horus-test\dbg.exe'
+          $spe = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SilentProcessExit\horus-test-target.exe'
+          New-Item -Force $spe | Out-Null; Set-ItemProperty $spe MonitorProcess 'C:\Users\Public\horus-test\mon.exe'
+          $c = New-CimInstance -Namespace root/subscription -ClassName CommandLineEventConsumer -Property @{ Name = 'HorusTestConsumer'; CommandLineTemplate = 'cmd.exe /c echo horus-test' }
+          net user Guest /active:yes
+          net user HorusTestAdmin /passwordreq:no
           New-NetFirewallRule -DisplayName "HorusTestFw" -Direction Inbound -Action Allow -Program "C:\Users\Public\horus-test\fw.exe" | Out-Null
           $mp = $null; try { $mp = Get-MpComputerStatus -ErrorAction Stop } catch { }
           if ($mp) { Add-MpPreference -ExclusionPath "$env:TEMP\horus-test-excl"; "defender=1" | Out-File planted.txt } else { "defender=0" | Out-File planted.txt }
@@ -127,6 +150,34 @@ jobs:
           if ($ol -notmatch 'build=\d{5}\.\d+' -or $ol -notmatch 'type=Server') { Write-Error "Windows version not read"; exit 1 }
           if ($f.findings | Where-Object { $_.key -like 'os-*' }) { Write-Error "Windows Server was judged as a client"; exit 1 }
           Write-Host "end-of-life Python caught, Server skipped"
+          # event logs read from their fields, and every planted event found
+          $el = (Select-String -Path inventory.txt -Pattern '^events\t').Line; Write-Host $el
+          if ($el -notmatch 'security=1') { Write-Error "Security log not read"; exit 1 }
+          foreach ($k in 'logs-cleared', 'failed-logons', 'new-admins', 'suspicious-powershell', 'new-services-writable') {
+            $x = $f.findings | Where-Object { $_.key -eq $k }
+            if (-not $x) { Write-Error "Event finding $k missing"; exit 1 }
+            Write-Host "$k : $($x.title)"
+          }
+          if (-not (($f.findings | Where-Object { $_.key -eq 'new-admins' }).evidence -join ' ' -match 'HorusTestAdmin')) { Write-Error "New admin not named"; exit 1 }
+          if (-not (($f.findings | Where-Object { $_.key -eq 'logs-cleared' }).evidence -join ' ' -match 'Windows PowerShell')) { Write-Error "Cleared log not named"; exit 1 }
+          if (-not (($f.findings | Where-Object { $_.key -eq 'new-services-writable' }).evidence -join ' ' -match 'HorusTestDrv')) { Write-Error "New service not named"; exit 1 }
+          # the planted block itself (not just this step's own script, which PowerShell also logs) must be among the evidence
+          if (-not (($f.findings | Where-Object { $_.key -eq 'suspicious-powershell' }).evidence | Where-Object { $_ -match '^\S+ \S+  Invoke-Expression \(\[Text\.Encoding\]' })) { Write-Error "Planted PowerShell block not found"; exit 1 }
+          if ([int]([regex]::Match($el, 'failed=(\d+)').Groups[1].Value) -lt 30) { Write-Error "Not all failed logons read"; exit 1 }
+          Write-Host "events caught"
+          # accounts and hidden start places
+          Write-Host (Select-String -Path inventory.txt -Pattern '^accounts\t').Line
+          $ea = $f.findings | Where-Object { $_.key -eq 'extra-admins' -and ($_.evidence -join ' ') -match 'HorusTestAdmin' }
+          $ge = $f.findings | Where-Object { $_.key -eq 'guest-enabled' }
+          $pn = $f.findings | Where-Object { $_.key -eq 'password-not-required' -and $_.sev -eq 'high' -and ($_.evidence -join ' ') -match 'HorusTestAdmin' }
+          $hj = $f.findings | Where-Object { $_.key -eq 'winlogon-ifeo' -and ($_.evidence -join ' ') -match 'IFEO Debugger: horus-test-target\.exe' -and ($_.evidence -join ' ') -match 'SilentProcessExit: horus-test-target\.exe' }
+          $wm = $f.findings | Where-Object { $_.key -eq 'wmi-persistence' -and ($_.evidence -join ' ') -match 'HorusTestConsumer' }
+          if (-not $ea) { Write-Error "Extra admin not found"; exit 1 }
+          if (-not $ge) { Write-Error "Guest enabled not found"; exit 1 }
+          if (-not $pn) { Write-Error "Admin allowed no password not found"; exit 1 }
+          if (-not $hj) { Write-Error "IFEO / SilentProcessExit not found"; exit 1 }
+          if (-not $wm) { Write-Error "WMI consumer not found"; exit 1 }
+          Write-Host "accounts and hidden start places caught"
       - name: Remove test tasks
         if: always()
         shell: pwsh
@@ -135,6 +186,12 @@ jobs:
           schtasks /Delete /F /TN "HorusTest\Vbs" 2>$null
           Remove-NetFirewallRule -DisplayName "HorusTestFw" -ErrorAction SilentlyContinue
           sc.exe delete HorusTestDrv 2>$null
+          net user HorusTestAdmin /delete 2>$null | Out-Null
+          net user Guest /active:no 2>$null | Out-Null
+          Remove-Item -Recurse -Force 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\horus-test-target.exe' -ErrorAction SilentlyContinue
+          Remove-Item -Recurse -Force 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SilentProcessExit\horus-test-target.exe' -ErrorAction SilentlyContinue
+          Get-CimInstance -Namespace root/subscription -ClassName CommandLineEventConsumer -Filter "Name='HorusTestConsumer'" -ErrorAction SilentlyContinue | Remove-CimInstance
+          Remove-Item -Force "$env:TEMP\horus-planted.ps1" -ErrorAction SilentlyContinue
           Remove-Item -Force 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\HorusTestWinRAR' -ErrorAction SilentlyContinue
           Remove-Item -Force 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\HorusTestPython' -ErrorAction SilentlyContinue
           Remove-Item -Recurse -Force C:\Users\Public\horus-test -ErrorAction SilentlyContinue

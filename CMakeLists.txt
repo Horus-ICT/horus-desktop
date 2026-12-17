@@ -10,7 +10,7 @@ else()
 endif()
 
 # portable core: the rules, tested on every OS
-add_library(horus_core STATIC core/src/core.cpp core/src/intel.cpp)
+add_library(horus_core STATIC core/src/core.cpp core/src/intel.cpp core/src/events.cpp core/src/system.cpp)
 target_include_directories(horus_core PUBLIC core/include third_party)
 
 enable_testing()
@@ -21,11 +21,17 @@ add_executable(test_intel tests/test_intel.cpp)
 target_link_libraries(test_intel PRIVATE horus_core)
 target_compile_definitions(test_intel PRIVATE FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
 add_test(NAME intel COMMAND test_intel)
+add_executable(test_events tests/test_events.cpp)
+target_link_libraries(test_events PRIVATE horus_core)
+add_test(NAME events COMMAND test_events)
+add_executable(test_system tests/test_system.cpp)
+target_link_libraries(test_system PRIVATE horus_core)
+add_test(NAME system COMMAND test_system)
 
 # Windows collectors and the command-line scanner
 if(WIN32)
-  add_library(horus_win STATIC core/win/collect.cpp core/win/intel_win.cpp)
-  target_link_libraries(horus_win PUBLIC horus_core advapi32 bcrypt crypt32 shell32 wintrust winhttp)
+  add_library(horus_win STATIC core/win/collect.cpp core/win/intel_win.cpp core/win/events_win.cpp)
+  target_link_libraries(horus_win PUBLIC horus_core advapi32 bcrypt crypt32 shell32 wintrust winhttp wevtapi)
   add_executable(test_win_intel tests/test_win_intel.cpp)
   target_link_libraries(test_win_intel PRIVATE horus_win)
   target_compile_definitions(test_win_intel PRIVATE FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
