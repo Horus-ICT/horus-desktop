@@ -7,6 +7,8 @@ namespace horus::win {
 std::vector<Autostart> runKeysAndStartup();
 /** Services whose program is not part of Windows itself (outside \Windows\, or svchost hosting a third-party DLL is left for later). */
 std::vector<Autostart> services();
+/** Scheduled tasks outside \Microsoft\ (as v0.7), one item per program action, read through the Task Scheduler COM API. */
+std::vector<Autostart> scheduledTasks();
 /** Fills exists, Authenticode status, signer and SHA-256 for a path (signature checked from the file, no network). */
 FileInfo fileInfo(const std::string& path);
 /** Environment variables in a command line expanded the way Windows does. */

@@ -15,6 +15,8 @@ int main(int argc, char** argv) {
     auto items = horus::win::runKeysAndStartup();
     auto svc = horus::win::services();
     items.insert(items.end(), svc.begin(), svc.end());
+    auto tasks = horus::win::scheduledTasks();
+    items.insert(items.end(), tasks.begin(), tasks.end());
     if (inventory) {
         // what was read, for the CI log: kind, name, signature, path (no hashes, no user data beyond paths)
         for (const auto& a : items) std::printf("%s\t%s\t%s\t%s\n", a.kind.c_str(), a.name.c_str(), a.file.signature.c_str(), a.file.path.c_str());
@@ -25,6 +27,8 @@ int main(int argc, char** argv) {
     auto fs = horus::checkAutostarts(items, &unsignedCount);
     auto rat = horus::checkRemoteTools(items);
     fs.insert(fs.end(), rat.begin(), rat.end());
+    auto hosts = horus::checkScriptHosts(items);
+    fs.insert(fs.end(), hosts.begin(), hosts.end());
     std::printf("%s\n", horus::toJson(fs).c_str());
     return 0;
 }

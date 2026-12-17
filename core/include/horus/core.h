@@ -58,6 +58,14 @@ std::string judge(const FileInfo& f);
 /** Findings for things that start by themselves (v0.7 Check-Persistence), plus the count of unsigned ones. */
 std::vector<Finding> checkAutostarts(const std::vector<Autostart>& items, int* unsignedCount = nullptr);
 
+/**
+ * Things that start by themselves through a signed Windows script host (PowerShell, cmd, wscript, cscript, mshta,
+ * rundll32, regsvr32). The host is signed, so v0.7's signature check let these through; the arguments decide:
+ * encoded PowerShell or a download is high and an indicator; a script in a folder any program can write to is high;
+ * a DLL or other file there, or a hidden PowerShell window alone, is medium.
+ */
+std::vector<Finding> checkScriptHosts(const std::vector<Autostart>& items);
+
 /** The remote-control tool a name or path belongs to (anydesk, teamviewer, ...), or empty. */
 std::string remoteTool(const std::string& text);
 
