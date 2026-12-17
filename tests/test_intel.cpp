@@ -124,6 +124,70 @@ int main() {
         CHECK(intel::checkKev(apps, intel::Pack{}).empty());
     }
 
+    // end of support: programs and Windows (values copied from the real pack of 2026-12-17)
+    {
+        auto ep = intel::parse(R"PACK({"schema":1,"generatedAt":"x",
+          "eol":{"products":[
+            {"label":"Microsoft Office","match":"^Microsoft Office .*?\\b(2010|2013|2016|2019|2021|2024)\\b","from":"name","cycles":[{"cycle":"2024","eol":"2029-10-09"},{"cycle":"2021","eol":"2026-10-13"},{"cycle":"2016","eol":"2025-10-14"}]},
+            {"label":"Python","match":"^Python (\\d+)\\.(\\d+)\\.\\d+","from":"name","cycles":[{"cycle":"3.13","eol":"2029-10-31"},{"cycle":"3.8","eol":"2024-10-07"}]},
+            {"label":"Node.js","match":"^Node\\.js","from":"version","parts":1,"cycles":[{"cycle":"22","eol":"2027-04-30"},{"cycle":"18","eol":"2025-04-30"}]}],
+           "static":[{"label":"Adobe Flash Player","match":"Adobe Flash Player","eol":"2020-12-31"}]},
+          "windows":{"cycles":[
+            {"cycle":"11-25h2-w","label":"11 25H2 (W)","build":26200,"edition":"w","eol":"2027-10-12"},
+            {"cycle":"11-24h2-e-lts","label":"11 24H2 (E)","build":26100,"edition":"e","eol":"2029-10-09"},
+            {"cycle":"11-24h2-e","label":"11 24H2 (E)","build":26100,"edition":"e","eol":"2027-10-12"},
+            {"cycle":"11-24h2-w","label":"11 24H2 (W)","build":26100,"edition":"w","eol":"2026-10-13"},
+            {"cycle":"11-23h2-w","label":"11 23H2 (W)","build":22631,"edition":"w","eol":"2025-11-11"},
+            {"cycle":"10-22h2","label":"10 22H2","build":19045,"edition":"w","eol":"2025-10-14"}],
+           "builds":{
+            "26200":[{"ubr":10253,"date":"2026-12-11","kb":"KB5143899"},{"ubr":10100,"date":"2026-11-11","kb":"KB5"},{"ubr":9900,"date":"2026-10-14","kb":"KB4"}],
+            "19045":[{"ubr":7943,"date":"2026-12-10","kb":"KB5143583"},{"ubr":6456,"date":"2025-10-14","kb":"KB1"}]}}})PACK");
+        CHECK(ep.eolProducts.size() == 3 && ep.eolStatic.size() == 1 && ep.winCycles.size() == 6 && ep.winBuilds.size() == 2);
+        const std::string today = "2026-12-17";
+        std::vector<intel::InstalledApp> apps = {
+            {"Microsoft Office Professional Plus 2021 - en-us", "16.0.14332.20000", "", ""},   // ended 2026-10-13
+            {"Microsoft Office Home and Business 2024 - en-us", "16.0.17932", "", ""},        // supported
+            {"Python 3.8.10 (64-bit)", "3.8.10150.0", "", ""},                                 // ended
+            {"Python 3.13.1 (64-bit)", "3.13.1150.0", "", ""},                                 // supported
+            {"Node.js", "18.20.4", "", ""},                                                    // ended (version parts)
+            {"Adobe Flash Player 32 NPAPI", "32.0.0.465", "", ""},                             // static
+        };
+        auto e = intel::checkEol(apps, ep, today);
+        CHECK(e.size() == 1 && e[0].key == "eol-apps" && e[0].sev == Sev::Med && e[0].evidence.size() == 4);
+        if (e.size() == 1 && e[0].evidence.size() == 4) {
+            CHECK(e[0].evidence[0].rfind("Microsoft Office 2021: ", 0) == 0);
+            CHECK(e[0].evidence[1].rfind("Python 3.8: ", 0) == 0);
+            CHECK(e[0].evidence[2].rfind("Node.js 18: ", 0) == 0);
+            CHECK(e[0].evidence[3].rfind("Adobe Flash Player: ", 0) == 0);
+        }
+        CHECK(intel::checkEol({apps[1], apps[3]}, ep, today).empty());
+
+        auto keys = [](const std::vector<Finding>& v) { std::string k; for (const auto& f : v) k += f.key + ":" + std::to_string(static_cast<int>(f.sev)) + "|"; return k; };
+        intel::OsInfo w11; w11.build = 26200; w11.ubr = 10253; w11.editionId = "Professional"; w11.productName = "Windows 10 Pro";
+        CHECK(intel::checkWindows(w11, ep, today).empty());                                  // 25H2, current
+        intel::OsInfo behind = w11; behind.ubr = 9900;
+        CHECK(keys(intel::checkWindows(behind, ep, today)) == "os-patches:2|");              // two months behind: high
+        intel::OsInfo month = w11; month.ubr = 10100;
+        CHECK(keys(intel::checkWindows(month, ep, today)) == "os-patches:0|");               // one month behind (30 days > 20): low
+        intel::OsInfo w24 = w11; w24.build = 26100; w24.ubr = 7000;
+        CHECK(keys(intel::checkWindows(w24, ep, today)) == "os-eol:2|");                     // 24H2 Home/Pro ended 2026-10-13
+        intel::OsInfo ent = w24; ent.editionId = "Enterprise";
+        CHECK(intel::windowsCycle(ent, ep) && intel::windowsCycle(ent, ep)->cycle == "11-24h2-e");   // not the LTSC cycle
+        intel::OsInfo ltsc = w24; ltsc.editionId = "EnterpriseS";
+        CHECK(intel::windowsCycle(ltsc, ep) && intel::windowsCycle(ltsc, ep)->cycle == "11-24h2-e-lts");
+        CHECK(intel::checkWindows(ent, ep, today).empty());
+        intel::OsInfo w10 = w11; w10.build = 19045; w10.ubr = 7943; w10.editionId = "Core";
+        CHECK(keys(intel::checkWindows(w10, ep, today)) == "os-eol:1|");                     // past end, still updated (ESU): medium
+        intel::OsInfo w10old = w10; w10old.ubr = 6456;
+        CHECK(keys(intel::checkWindows(w10old, ep, today)) == "os-eol:2|os-patches:2|");      // past end, no updates since: high
+        intel::OsInfo srv = w10old; srv.installationType = "Server";
+        CHECK(intel::checkWindows(srv, ep, today).empty());
+        intel::OsInfo ins = w10old; ins.insider = true;
+        CHECK(intel::checkWindows(ins, ep, today).empty());
+        intel::OsInfo w23 = w11; w23.build = 22631; w23.ubr = 6000;
+        CHECK(keys(intel::checkWindows(w23, ep, today)) == "os-eol:2|");                     // 23H2 Home/Pro ended 2025-11-11
+    }
+
     std::printf("%d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }

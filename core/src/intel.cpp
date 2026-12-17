@@ -3,6 +3,7 @@
 
 #include <nlohmann/json.hpp>
 #include <algorithm>
+#include <cstdlib>
 #include <regex>
 #include <stdexcept>
 
@@ -88,6 +89,38 @@ Pack parse(const std::string& text) {
                         app.ranges.push_back(x);
                     }
                 if (!app.name.empty() && !app.match.empty()) p.kevApps.push_back(app);
+            }
+    }
+    auto str = [](const nlohmann::json& o, const char* key) { return o.contains(key) && o[key].is_string() ? o[key].get<std::string>() : std::string(); };
+    if (j.contains("eol") && j["eol"].is_object()) {
+        const auto& e = j["eol"];
+        if (e.contains("products") && e["products"].is_array())
+            for (const auto& x : e["products"]) {
+                EolProduct p2;
+                p2.label = str(x, "label");
+                p2.match = str(x, "match");
+                p2.from = str(x, "from");
+                p2.parts = x.contains("parts") && x["parts"].is_number_integer() ? x["parts"].get<int>() : 1;
+                if (x.contains("cycles") && x["cycles"].is_array())
+                    for (const auto& c : x["cycles"]) {
+                        std::string cyc = c.contains("cycle") ? (c["cycle"].is_string() ? c["cycle"].get<std::string>() : c["cycle"].dump()) : "";
+                        p2.cycles.emplace_back(cyc, str(c, "eol"));
+                    }
+                if (!p2.match.empty()) p.eolProducts.push_back(p2);
+            }
+        if (e.contains("static") && e["static"].is_array())
+            for (const auto& x : e["static"]) p.eolStatic.push_back({str(x, "label"), str(x, "match"), str(x, "eol")});
+    }
+    if (j.contains("windows") && j["windows"].is_object()) {
+        const auto& w = j["windows"];
+        if (w.contains("cycles") && w["cycles"].is_array())
+            for (const auto& x : w["cycles"])
+                p.winCycles.push_back({str(x, "cycle"), str(x, "label"), str(x, "edition"), str(x, "eol"), x.value("build", 0)});
+        if (w.contains("builds") && w["builds"].is_object())
+            for (const auto& [b, list] : w["builds"].items()) {
+                const int build = std::atoi(b.c_str());
+                if (build <= 0 || !list.is_array()) continue;
+                for (const auto& x : list) p.winBuilds[build].push_back({x.value("ubr", 0), str(x, "date"), str(x, "kb")});
             }
     }
     p.loaded = true;
@@ -228,6 +261,127 @@ std::vector<Finding> checkKev(const std::vector<InstalledApp>& apps, const Pack&
             if (cves.size() > 6) f.evidence.push_back("+ " + std::to_string(cves.size() - 6) + " CVE تانيين");
             if (!fix.empty()) f.evidence.push_back("Fixed in: " + fix + " or later");
             f.attack = {"T1203", "T1190"};
+            out.push_back(f);
+        }
+    }
+    return out;
+}
+
+std::vector<Finding> checkEol(const std::vector<InstalledApp>& apps, const Pack& pack, const std::string& today) {
+    std::vector<Finding> out;
+    if (!pack.loaded) return out;
+    std::vector<std::string> lines;
+    auto add = [&](const std::string& l) { if (std::find(lines.begin(), lines.end(), l) == lines.end()) lines.push_back(l); };
+    static const std::regex digits(R"(\d+)");
+    for (const auto& pr : pack.eolProducts) {
+        std::regex rx;
+        try { rx = std::regex(pr.match, std::regex::icase | std::regex::ECMAScript); } catch (...) { continue; }
+        for (const auto& s : apps) {
+            std::smatch m;
+            if (!std::regex_search(s.name, m, rx)) continue;
+            std::string cyc;
+            if (pr.from == "name") {
+                for (size_t g = 1; g < m.size(); ++g)
+                    if (m[g].matched && m[g].length()) cyc += (cyc.empty() ? "" : ".") + m[g].str();
+            } else {
+                int n = 0;
+                for (std::sregex_iterator i(s.version.begin(), s.version.end(), digits), e; i != e && n < pr.parts; ++i, ++n)
+                    cyc += (cyc.empty() ? "" : ".") + i->str();
+            }
+            if (cyc.empty()) continue;
+            for (const auto& [c, eol] : pr.cycles) {
+                if (c != cyc) continue;
+                if (!eol.empty() && eol < today) add(pr.label + " " + cyc + ": " + s.name + " " + s.version + "  (الدعم انتهى " + eol + ")");
+                break;
+            }
+        }
+    }
+    for (const auto& st : pack.eolStatic) {
+        std::regex rx;
+        try { rx = std::regex(st.match, std::regex::icase | std::regex::ECMAScript); } catch (...) { continue; }
+        for (const auto& s : apps)
+            if (std::regex_search(s.name, rx)) { add(st.label + ": " + s.name + " " + s.version + "  (الدعم انتهى " + st.eol + ")"); break; }
+    }
+    if (lines.empty()) return out;
+    Finding f;
+    f.key = "eol-apps";
+    f.sev = Sev::Med;
+    f.title = "برامج الشركة بطّلت تطلّعلها تحديثات أمنية (" + std::to_string(lines.size()) + ")";
+    f.why = "أي ثغرة تتكشف في البرامج دي هتفضل مفتوحة على طول، لأن مفيش تحديث جاي.";
+    f.todo = "شيلها لو مش محتاجها، أو رقّيها لنسخة مدعومة.";
+    f.evidence = lines;
+    f.attack = {"T1203"};
+    out.push_back(f);
+    return out;
+}
+
+const WinCycle* windowsCycle(const OsInfo& os, const Pack& pack) {
+    const std::string ed = lower(os.editionId);
+    const std::string edition = ed.find("iot") != std::string::npos ? "iot"
+                                : (ed.find("enterprise") != std::string::npos || ed.find("education") != std::string::npos) ? "e" : "w";
+    // LTSC editions end in "S" (EnterpriseS, IoTEnterpriseS); their cycles are marked -lts
+    const bool lts = !ed.empty() && ed.back() == 's' && ed.find("enterprise") != std::string::npos;
+    const WinCycle* any = nullptr;
+    for (const auto& c : pack.winCycles) {
+        if (c.build != os.build || c.edition != edition) continue;
+        const bool cl = c.cycle.find("lts") != std::string::npos;
+        if (cl == lts) return &c;
+        if (!any) any = &c;
+    }
+    return any;
+}
+
+static long days(const std::string& ymd) {   // days since 1970-01-01 for YYYY-MM-DD, -1 if malformed
+    if (ymd.size() < 10) return -1;
+    long y = std::atol(ymd.substr(0, 4).c_str()), m = std::atol(ymd.substr(5, 2).c_str()), d = std::atol(ymd.substr(8, 2).c_str());
+    if (y < 1970 || m < 1 || m > 12 || d < 1 || d > 31) return -1;
+    y -= m <= 2;
+    const long era = y / 400, yoe = y - era * 400, doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1, doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + doe - 719468;
+}
+
+std::vector<Finding> checkWindows(const OsInfo& os, const Pack& pack, const std::string& today) {
+    std::vector<Finding> out;
+    if (!pack.loaded || os.build <= 0 || os.insider || lower(os.installationType) == "server") return out;
+    const auto bl = pack.winBuilds.find(os.build);
+    const WinBuild* latest = nullptr;
+    const WinBuild* mine = nullptr;
+    if (bl != pack.winBuilds.end())
+        for (const auto& b : bl->second) {
+            if (!latest || b.ubr > latest->ubr) latest = &b;
+            if (b.ubr <= os.ubr && (!mine || b.ubr > mine->ubr)) mine = &b;
+        }
+    const std::string ver = std::to_string(os.build) + "." + std::to_string(os.ubr);
+
+    if (const WinCycle* wc = windowsCycle(os, pack); wc && !wc->eol.empty() && wc->eol < today) {
+        const bool stillUpdated = mine && mine->date > wc->eol;
+        Finding f;
+        f.key = "os-eol";
+        f.sev = stillUpdated ? Sev::Med : Sev::High;
+        f.title = "نسخة Windows دي (" + wc->label + ") بطّلت تاخد تحديثات أمنية من " + wc->eol +
+                  (stillUpdated ? "، والجهاز لسه بياخد تحديثات غالبًا عن طريق اشتراك ESU" : "");
+        f.why = stillUpdated ? "الجهاز لسه بيوصله تحديثات بعد ما الدعم العادي خلص، وده بيحصل باشتراك التحديثات الإضافية (ESU). لما الاشتراك يخلص، أي ثغرة جديدة هتفضل مفتوحة."
+                             : "أي ثغرة جديدة في النظام هتفضل مفتوحة. ده أخطر من أي برنامج قديم، لأنه النظام كله.";
+        f.todo = "حدّث Windows لآخر إصدار من Windows Update، أو رقّي لـ Windows 11 لو الجهاز Windows 10.";
+        f.evidence = {"OS: " + os.productName + " " + os.displayVersion + " " + ver, "Edition: " + os.editionId, "Support ended: " + wc->eol};
+        if (mine) f.evidence.push_back("Last update installed: " + mine->kb + " (" + mine->date + ")");
+        f.attack = {"T1203"};
+        out.push_back(f);
+    }
+    if (latest && os.ubr > 0 && os.ubr < latest->ubr) {
+        const long gap = mine ? days(latest->date) - days(mine->date) : 999;
+        if (gap > 20) {
+            int missing = 0;
+            for (const auto& b : bl->second) missing += b.ubr > os.ubr;
+            Finding f;
+            f.key = "os-patches";
+            f.sev = gap > 45 ? Sev::High : Sev::Low;
+            f.title = "Windows ناقصه تحديثات أمنية، آخر تحديث عليه " + (mine ? "من " + mine->date : std::string("من أكتر من سنة"));
+            f.why = "كل تحديث شهري بيقفل ثغرات، وكتير منها بيتستغل بعد ما التحديث ينزل بأيام.";
+            f.todo = "افتح الإعدادات > Windows Update ونزّل كل التحديثات وأعد التشغيل.";
+            f.evidence = {"Installed: " + ver, "Latest: " + std::to_string(os.build) + "." + std::to_string(latest->ubr) + " (" + latest->kb + ", " + latest->date + ")",
+                          "Updates released since: " + std::to_string(missing)};
+            f.attack = {"T1203", "T1068"};
             out.push_back(f);
         }
     }

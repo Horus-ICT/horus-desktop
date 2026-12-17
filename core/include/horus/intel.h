@@ -38,6 +38,24 @@ struct InstalledApp {
     std::string name, version, publisher, location;
 };
 
+/** A product whose support cycles end (endoflife.date in horus-intel). */
+struct EolProduct {
+    std::string label, match, from;   // from: "name" (regex groups joined by '.') or "version" (first [parts] numbers)
+    int parts = 1;
+    std::vector<std::pair<std::string, std::string>> cycles;   // cycle -> end of support (YYYY-MM-DD)
+};
+struct EolStatic { std::string label, match, eol; };   // products that ended completely (Flash, Silverlight, ...)
+
+struct WinCycle { std::string cycle, label, edition, eol; int build = 0; };   // edition: "w", "e", "iot"
+struct WinBuild { int ubr = 0; std::string date, kb; };
+
+/** This Windows, from HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion. */
+struct OsInfo {
+    int build = 0, ubr = 0;
+    std::string editionId, productName, installationType, displayVersion;
+    bool insider = false;
+};
+
 /** What the Windows scan uses from a verified pack. */
 struct Pack {
     std::string generatedAt;                       // ISO 8601, compared to refuse an older pack (no rollback)
@@ -45,6 +63,10 @@ struct Pack {
     std::map<std::string, Driver> drivers;         // lowercase sha256 -> driver
     std::vector<KevApp> kevApps;
     std::string kevCatalog;                        // CISA catalog version
+    std::vector<EolProduct> eolProducts;
+    std::vector<EolStatic> eolStatic;
+    std::vector<WinCycle> winCycles;
+    std::map<int, std::vector<WinBuild>> winBuilds;   // build -> monthly updates
     bool loaded = false;
 };
 
@@ -87,6 +109,18 @@ bool inRange(const std::string& version, const KevRange& r);
  * gang uses one of the flaws. The version comes from DisplayVersion, else from the name.
  */
 std::vector<Finding> checkKev(const std::vector<InstalledApp>& apps, const Pack& pack);
+
+/** Installed programs whose support ended before [today] (YYYY-MM-DD): one medium finding listing them (v0.7 eol-apps). */
+std::vector<Finding> checkEol(const std::vector<InstalledApp>& apps, const Pack& pack, const std::string& today);
+
+/** The support cycle of this Windows: "e" for Enterprise/Education, "iot" for IoT, "w" otherwise; LTSC editions take the -lts cycle. */
+const WinCycle* windowsCycle(const OsInfo& os, const Pack& pack);
+
+/**
+ * v0.7's Windows rules: this version out of support (high; medium when the machine still gets monthly updates after the end,
+ * as with ESU) and missing cumulative updates (over 20 days behind: low, over 45: high). Server and Insider builds are skipped.
+ */
+std::vector<Finding> checkWindows(const OsInfo& os, const Pack& pack, const std::string& today);
 
 /** Autostarts whose file SHA-256 is a known malware hash in the pack: critical, an indicator. */
 std::vector<Finding> checkKnownMalware(const std::vector<Autostart>& items, const Pack& pack);

@@ -15,6 +15,7 @@
 #include <netfw.h>
 #include <mscat.h>
 
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -520,6 +521,34 @@ std::vector<horus::intel::InstalledApp> installedApps() {
         RegCloseKey(base);
     }
     return out;
+}
+
+horus::intel::OsInfo osInfo() {
+    horus::intel::OsInfo os;
+    HKEY k = nullptr;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", 0, KEY_READ | KEY_WOW64_64KEY, &k) == ERROR_SUCCESS) {
+        os.build = std::atoi(regString(k, L"CurrentBuildNumber").c_str());
+        DWORD ubr = 0, sz = sizeof ubr;
+        if (RegGetValueW(k, nullptr, L"UBR", RRF_RT_REG_DWORD, nullptr, &ubr, &sz) == ERROR_SUCCESS) os.ubr = static_cast<int>(ubr);
+        os.editionId = regString(k, L"EditionID");
+        os.productName = regString(k, L"ProductName");
+        os.installationType = regString(k, L"InstallationType");
+        os.displayVersion = regString(k, L"DisplayVersion");
+        RegCloseKey(k);
+    }
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\WindowsSelfHost\\Applicability", 0, KEY_READ | KEY_WOW64_64KEY, &k) == ERROR_SUCCESS) {
+        os.insider = !regString(k, L"BranchName").empty();
+        RegCloseKey(k);
+    }
+    return os;
+}
+
+std::string today() {
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    char b[16];
+    std::snprintf(b, sizeof b, "%04u-%02u-%02u", t.wYear, t.wMonth, t.wDay);
+    return b;
 }
 
 horus::intel::KernelProtection kernelProtection() {
