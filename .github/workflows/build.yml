@@ -107,7 +107,7 @@ jobs:
           "root=$($cert.Thumbprint)" | Add-Content planted.txt
           New-NetFirewallRule -DisplayName "HorusTestFw" -Direction Inbound -Action Allow -Program "C:\Users\Public\horus-test\fw.exe" | Out-Null
           $mp = $null; try { $mp = Get-MpComputerStatus -ErrorAction Stop } catch { }
-          if ($mp) { Add-MpPreference -ExclusionPath "$env:TEMP\horus-test-excl"; "defender=1" | Out-File planted.txt } else { "defender=0" | Out-File planted.txt }
+          if ($mp) { Add-MpPreference -ExclusionPath "$env:TEMP\horus-test-excl"; "defender=1" | Add-Content planted.txt } else { "defender=0" | Add-Content planted.txt }
           Get-Content planted.txt
       # a real Windows machine: the collectors must read it without crashing, and Windows' own programs must not be flagged
       - name: Scan the runner
@@ -197,6 +197,7 @@ jobs:
           $thumb = ((Get-Content planted.txt) -match '^root=' -replace '^root=', '')
           $nl = (Select-String -Path inventory.txt -Pattern '^net\t').Line
           if ($nl -notmatch 'list-missing=0' -or $nl -match 'in-program=0\b') { Write-Error "Microsoft's root program list was not read"; exit 1 }
+          if ($nl -match 'dns=0\b') { Write-Error "DNS servers not read"; exit 1 }
           $rd = $f.findings | Where-Object { $_.key -eq 'network-redirect' -and ($_.evidence -join ' ') -match [regex]::Escape($c2) -and ($_.evidence -join ' ') -match '127\.0\.0\.1:8899' }
           $cc = $f.findings | Where-Object { $_.key -eq 'c2-contact' -and $_.sev -eq 'crit' -and ($_.evidence -join ' ') -match [regex]::Escape($c2) }
           $rt = $f.findings | Where-Object { $_.key -eq "cert:$thumb" -and $_.sev -eq 'med' }

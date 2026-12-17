@@ -763,10 +763,14 @@ horus::net::State netState() {
             for (auto* a = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buf.data()); a; a = a->Next) {
                 if (a->OperStatus != IfOperStatusUp) continue;
                 for (auto* d = a->FirstDnsServerAddress; d; d = d->Next) {
-                    wchar_t s[64];
-                    DWORD n = 64;
-                    if (WSAAddressToStringW(d->Address.lpSockaddr, d->Address.iSockaddrLength, nullptr, s, &n) == 0) {
-                        const std::string x = utf8(s);
+                    // inet_ntop needs no WSAStartup (WSAAddressToString does)
+                    char s[64] = {};
+                    const auto* sa = d->Address.lpSockaddr;
+                    const char* ok = nullptr;
+                    if (sa->sa_family == AF_INET) ok = inet_ntop(AF_INET, &reinterpret_cast<const sockaddr_in*>(sa)->sin_addr, s, sizeof s);
+                    else if (sa->sa_family == AF_INET6) ok = inet_ntop(AF_INET6, &reinterpret_cast<const sockaddr_in6*>(sa)->sin6_addr, s, sizeof s);
+                    if (ok) {
+                        const std::string x = s;
                         if (x.rfind("fec0", 0) != 0 && seen.insert(x).second) st.dnsServers.push_back(x);
                     }
                 }
