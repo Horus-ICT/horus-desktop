@@ -9,6 +9,7 @@
 #include <softpub.h>
 #include <wincrypt.h>
 #include <wintrust.h>
+#include <mscat.h>
 
 #include <filesystem>
 #include <fstream>
@@ -80,7 +81,43 @@ static std::string sha256(const std::wstring& path) {
     return out;
 }
 
-/** Authenticode from the file only: no revocation lookup over the network, no UI. */
+/** Windows' own files are mostly signed in a catalog (.cat) rather than inside the file, as
+ *  Get-AuthenticodeSignature in v0.7 also handled. Returns the catalog that lists this file's hash, or empty. */
+static std::wstring catalogFor(const std::wstring& path, std::wstring* memberTag) {
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return {};
+    std::wstring out;
+    HCATADMIN admin = nullptr;
+    // SHA-256 catalogs first (current Windows), then SHA-1 (older catalogs)
+    for (const wchar_t* alg : {BCRYPT_SHA256_ALGORITHM, BCRYPT_SHA1_ALGORITHM}) {
+        if (!CryptCATAdminAcquireContext2(&admin, nullptr, alg, nullptr, 0)) continue;
+        DWORD n = 0;
+        SetFilePointer(f, 0, nullptr, FILE_BEGIN);
+        CryptCATAdminCalcHashFromFileHandle2(admin, f, &n, nullptr, 0);
+        std::vector<BYTE> hash(n);
+        SetFilePointer(f, 0, nullptr, FILE_BEGIN);
+        if (n && CryptCATAdminCalcHashFromFileHandle2(admin, f, &n, hash.data(), 0)) {
+            HCATINFO info = CryptCATAdminEnumCatalogFromHash(admin, hash.data(), n, 0, nullptr);
+            if (info) {
+                CATALOG_INFO ci = {};
+                ci.cbStruct = sizeof ci;
+                if (CryptCATCatalogInfoFromContext(info, &ci, 0)) {
+                    out = ci.wszCatalogFile;
+                    static const wchar_t* hex = L"0123456789ABCDEF";
+                    memberTag->clear();
+                    for (BYTE b : hash) { *memberTag += hex[b >> 4]; *memberTag += hex[b & 15]; }
+                }
+                CryptCATAdminReleaseCatalogContext(admin, info, 0);
+            }
+        }
+        CryptCATAdminReleaseContext(admin, 0);
+        if (!out.empty()) break;
+    }
+    CloseHandle(f);
+    return out;
+}
+
+/** Authenticode from the file (embedded or catalog): no revocation lookup over the network, no UI. */
 static std::string signature(const std::wstring& path, std::string* signer) {
     WINTRUST_FILE_INFO fi = {};
     fi.cbStruct = sizeof fi;
@@ -92,6 +129,18 @@ static std::string signature(const std::wstring& path, std::string* signer) {
     wd.dwUnionChoice = WTD_CHOICE_FILE;
     wd.pFile = &fi;
     wd.dwStateAction = WTD_STATEACTION_VERIFY;
+    std::wstring tag;
+    const std::wstring cat = catalogFor(path, &tag);
+    WINTRUST_CATALOG_INFO ci = {};
+    if (!cat.empty()) {
+        // a file whose hash is in a Windows catalog: verify the catalog's signature for this member
+        ci.cbStruct = sizeof ci;
+        ci.pcwszCatalogFilePath = cat.c_str();
+        ci.pcwszMemberFilePath = path.c_str();
+        ci.pcwszMemberTag = tag.c_str();
+        wd.dwUnionChoice = WTD_CHOICE_CATALOG;
+        wd.pCatalog = &ci;
+    }
     wd.dwProvFlags = WTD_CACHE_ONLY_URL_RETRIEVAL;
     GUID action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
     const LONG r = WinVerifyTrust(static_cast<HWND>(INVALID_HANDLE_VALUE), &action, &wd);
