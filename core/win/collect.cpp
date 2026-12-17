@@ -396,6 +396,9 @@ static std::vector<std::string> wmiValues(IWbemClassObject* o, const wchar_t* na
             if (t == VT_BSTR) {
                 BSTR b = nullptr;
                 if (SUCCEEDED(SafeArrayGetElement(v.parray, &i, &b)) && b) { out.push_back(utf8(std::wstring(b, SysStringLen(b)))); SysFreeString(b); }
+            } else if (t == VT_I4 || t == VT_UI4 || t == VT_INT || t == VT_UINT) {
+                long n = 0;
+                if (SUCCEEDED(SafeArrayGetElement(v.parray, &i, &n))) out.push_back(std::to_string(n));
             }
             VariantClear(&e);
         }
@@ -478,6 +481,60 @@ AvState antivirus() {
         s.products.push_back(p);
     });
     return s;
+}
+
+horus::intel::KernelProtection kernelProtection() {
+    horus::intel::KernelProtection kp;
+    DWORD v = 0, sz = sizeof v;
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\CI\\Config", L"VulnerableDriverBlocklistEnable", RRF_RT_REG_DWORD, nullptr, &v,
+                     &sz) == ERROR_SUCCESS)
+        kp.blocklist = v != 0;
+    ComInit com;
+    Com<IWbemLocator> loc;
+    if (SUCCEEDED(CoCreateInstance(CLSID_WbemLocator, nullptr, CLSCTX_INPROC_SERVER, IID_IWbemLocator, reinterpret_cast<void**>(loc.put()))) && loc) {
+        wmiQuery(loc.p, L"ROOT\\Microsoft\\Windows\\DeviceGuard", L"SELECT SecurityServicesRunning FROM Win32_DeviceGuard", [&](IWbemClassObject* o) {
+            bool on = false;
+            for (const auto& x : wmiValues(o, L"SecurityServicesRunning")) on = on || x == "2";
+            kp.hvci = on;
+        });
+    }
+    return kp;
+}
+
+std::vector<horus::intel::DriverItem> drivers() {
+    std::vector<horus::intel::DriverItem> out;
+    SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_ENUMERATE_SERVICE);
+    if (!scm) return out;
+    DWORD need = 0, count = 0, resume = 0;
+    EnumServicesStatusExW(scm, SC_ENUM_PROCESS_INFO, SERVICE_DRIVER, SERVICE_STATE_ALL, nullptr, 0, &need, &count, &resume, nullptr);
+    std::vector<BYTE> buf(need + 4096);
+    resume = 0;
+    if (EnumServicesStatusExW(scm, SC_ENUM_PROCESS_INFO, SERVICE_DRIVER, SERVICE_STATE_ALL, buf.data(), static_cast<DWORD>(buf.size()), &need, &count, &resume, nullptr)) {
+        auto* s = reinterpret_cast<ENUM_SERVICE_STATUS_PROCESSW*>(buf.data());
+        const std::string sr = systemRoot();
+        for (DWORD i = 0; i < count; ++i) {
+            SC_HANDLE svc = OpenServiceW(scm, s[i].lpServiceName, SERVICE_QUERY_CONFIG);
+            if (!svc) continue;
+            DWORD n = 0;
+            QueryServiceConfigW(svc, nullptr, 0, &n);
+            std::vector<BYTE> cb(n + 64);
+            auto* cfg = reinterpret_cast<QUERY_SERVICE_CONFIGW*>(cb.data());
+            if (QueryServiceConfigW(svc, cfg, static_cast<DWORD>(cb.size()), &n)) {
+                horus::intel::DriverItem d;
+                d.name = utf8(s[i].lpServiceName);
+                d.running = s[i].ServiceStatusProcess.dwCurrentState == SERVICE_RUNNING;
+                std::string bin = cfg->lpBinaryPathName ? utf8(cfg->lpBinaryPathName) : "";
+                // an empty image path means the default place for a driver of that name
+                const std::string path = bin.empty() ? sr + "\\System32\\drivers\\" + d.name + ".sys" : exeFromCommand(expand(bin), sr);
+                d.file = fileInfo(path);
+                // a driver whose file is gone is a leftover, not loaded; keep it only when it is running (then the path is wrong, not empty)
+                if (d.file.exists || d.running) out.push_back(d);
+            }
+            CloseServiceHandle(svc);
+        }
+    }
+    CloseServiceHandle(scm);
+    return out;
 }
 
 void firewall(std::vector<FirewallProfile>& profiles, std::vector<FirewallRule>& inboundAllow) {

@@ -1,6 +1,7 @@
 // Windows collectors: read only. Copyright (c) 2026 Horus ICT. All rights reserved. Proprietary and confidential.
 #pragma once
 #include "horus/core.h"
+#include "horus/intel.h"
 
 namespace horus::win {
 /** Run and RunOnce values (current user and all users, 64- and 32-bit views) and Startup-folder items. */
@@ -13,6 +14,10 @@ std::vector<Autostart> scheduledTasks();
 AvState antivirus();
 /** Firewall profiles and the enabled inbound allow rules, through the firewall COM API. */
 void firewall(std::vector<FirewallProfile>& profiles, std::vector<FirewallRule>& inboundAllow);
+/** Kernel drivers registered with the Service Control Manager, with signature and SHA-256 of each file. */
+std::vector<horus::intel::DriverItem> drivers();
+/** Vulnerable Driver Blocklist (registry) and Memory integrity (Win32_DeviceGuard). */
+horus::intel::KernelProtection kernelProtection();
 /** Fills exists, Authenticode status, signer and SHA-256 for a path (signature checked from the file, no network). */
 FileInfo fileInfo(const std::string& path);
 /** Environment variables in a command line expanded the way Windows does. */

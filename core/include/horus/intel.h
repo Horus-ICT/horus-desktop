@@ -18,7 +18,7 @@ extern const char* const kExponent;
 extern const char* const kBases[2];
 bool allowedHost(const std::string& host);
 
-struct Driver { std::string name, category; };   // category: "malicious" or "vulnerable" (LOLDrivers)
+struct Driver { std::string name, category, id; };   // category: "malicious" or "vulnerable"; id: the loldrivers.io page
 
 /** What the Windows scan uses from a verified pack. */
 struct Pack {
@@ -36,6 +36,25 @@ std::string base64Decode(const std::string& in);
 
 /** True when [candidate] may replace [current]: not older (string order of ISO 8601 timestamps). */
 bool newerOrSame(const std::string& candidateGeneratedAt, const std::string& currentGeneratedAt);
+
+/** A kernel driver registered on the machine. */
+struct DriverItem {
+    std::string name;
+    bool running = false;
+    FileInfo file;
+};
+
+/** Kernel protections that limit what a bad driver can do. Unknown values are left out of the findings. */
+struct KernelProtection {
+    std::optional<bool> blocklist;   // Microsoft Vulnerable Driver Blocklist (CI\Config VulnerableDriverBlocklistEnable)
+    std::optional<bool> hvci;        // Memory integrity running (Win32_DeviceGuard)
+};
+
+/**
+ * v0.7's driver rules: a LOLDrivers match (malicious: critical, indicator; vulnerable: high, BYOVD), an unsigned driver
+ * that exists (high, indicator), and the blocklist switched off (medium; high when a vulnerable driver is present).
+ */
+std::vector<Finding> checkDrivers(const std::vector<DriverItem>& drivers, const Pack& pack, const KernelProtection& kp);
 
 /** Autostarts whose file SHA-256 is a known malware hash in the pack: critical, an indicator. */
 std::vector<Finding> checkKnownMalware(const std::vector<Autostart>& items, const Pack& pack);

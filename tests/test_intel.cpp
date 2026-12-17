@@ -54,6 +54,35 @@ int main() {
     CHECK(f.size() == 1 && f[0].sev == Sev::Crit && f[0].ioc && f[0].key == "known-malware:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
     CHECK(intel::checkKnownMalware(items, intel::Pack{}).empty());
 
+    // drivers: LOLDrivers matches (fixture: iobios64.sys is "vulnerable"), unsigned drivers, the blocklist
+    {
+        FileInfo vul; vul.path = "C:\\Windows\\System32\\drivers\\iobios64.sys"; vul.exists = true; vul.signature = "Valid";
+        vul.sha256 = "314A51FCF6E37EB8550A826DF085D5C88C43EB1438682F3A6C33632D36956136";
+        FileInfo ok = vul; ok.path = "C:\\Windows\\System32\\drivers\\acpi.sys"; ok.sha256 = "ab";
+        FileInfo uns = ok; uns.path = "C:\\ProgramData\\x\\r.sys"; uns.signature = "NotSigned"; uns.sha256 = "cd";
+        FileInfo gone = ok; gone.exists = false; gone.signature = ""; gone.path = "C:\\Windows\\System32\\drivers\\old.sys";
+        std::vector<intel::DriverItem> d = {{"IOBIOS", false, vul}, {"ACPI", true, ok}, {"rk", true, uns}, {"old", false, gone}};
+        intel::KernelProtection kp; kp.blocklist = false; kp.hvci = false;
+        auto f = intel::checkDrivers(d, pack, kp);
+        CHECK(f.size() == 3);
+        if (f.size() == 3) {
+            CHECK(f[0].key == "lol-driver:IOBIOS" && f[0].sev == Sev::High && !f[0].ioc);
+            CHECK(f[1].key == "driver:rk" && f[1].sev == Sev::High && f[1].ioc);
+            CHECK(f[2].key == "driver-blocklist-off" && f[2].sev == Sev::High);   // high because a vulnerable driver is there
+        }
+        // a malicious entry is critical
+        auto mal = pack; mal.drivers.begin()->second.category = "malicious";
+        auto m = intel::checkDrivers({d[0]}, mal, {});
+        CHECK(m.size() == 1 && m[0].sev == Sev::Crit && m[0].ioc);
+        // no pack: only the signature rule; blocklist unknown or on: nothing
+        CHECK(intel::checkDrivers(d, intel::Pack{}, {}).size() == 1);
+        intel::KernelProtection on; on.blocklist = true;
+        CHECK(intel::checkDrivers({d[1]}, pack, on).empty());
+        intel::KernelProtection offOnly; offOnly.blocklist = false;
+        auto b = intel::checkDrivers({d[1]}, pack, offOnly);
+        CHECK(b.size() == 1 && b[0].sev == Sev::Med);
+    }
+
     std::printf("%d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }
