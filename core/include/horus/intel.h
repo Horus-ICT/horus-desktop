@@ -67,6 +67,8 @@ struct Pack {
     std::vector<EolStatic> eolStatic;
     std::vector<WinCycle> winCycles;
     std::map<int, std::vector<WinBuild>> winBuilds;   // build -> monthly updates
+    std::map<std::string, std::string> c2Domains;     // domain -> "tag, source"
+    std::map<std::string, std::string> c2Ips;         // ip -> "tag, source"
     bool loaded = false;
 };
 

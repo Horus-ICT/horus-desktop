@@ -93,6 +93,18 @@ jobs:
           $c = New-CimInstance -Namespace root/subscription -ClassName CommandLineEventConsumer -Property @{ Name = 'HorusTestConsumer'; CommandLineTemplate = 'cmd.exe /c echo horus-test' }
           net user Guest /active:yes
           net user HorusTestAdmin /passwordreq:no
+          # network: a hosts entry pointing a real C2 domain from the signed pack at this machine (no lookup ever leaves the runner),
+          # a proxy switched on for this user, and a self-signed root added to the machine's trusted roots
+          $c2 = ((Get-Content (Join-Path $env:LOCALAPPDATA 'HorusShield\intel\horus-intel.json') -Raw | ConvertFrom-Json).c2.domains | Select-Object -First 1).d
+          Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "\r\n127.0.0.1 $c2"
+          ipconfig /flushdns | Out-Null; Resolve-DnsName $c2 -ErrorAction SilentlyContinue | Out-Null
+          "c2=$c2" | Add-Content planted.txt
+          $is = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
+          Set-ItemProperty $is ProxyEnable 1; Set-ItemProperty $is ProxyServer '127.0.0.1:8899'
+          $cert = New-SelfSignedCertificate -Subject 'CN=Horus Test Root CA' -CertStoreLocation Cert:\LocalMachine\My -KeyUsage CertSign -NotAfter (Get-Date).AddDays(2)
+          $tmp = Join-Path $env:TEMP 'horus-test-root.cer'; Export-Certificate -Cert $cert -FilePath $tmp | Out-Null
+          Import-Certificate -FilePath $tmp -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+          "root=$($cert.Thumbprint)" | Add-Content planted.txt
           New-NetFirewallRule -DisplayName "HorusTestFw" -Direction Inbound -Action Allow -Program "C:\Users\Public\horus-test\fw.exe" | Out-Null
           $mp = $null; try { $mp = Get-MpComputerStatus -ErrorAction Stop } catch { }
           if ($mp) { Add-MpPreference -ExclusionPath "$env:TEMP\horus-test-excl"; "defender=1" | Out-File planted.txt } else { "defender=0" | Out-File planted.txt }
@@ -178,6 +190,20 @@ jobs:
           if (-not $hj) { Write-Error "IFEO / SilentProcessExit not found"; exit 1 }
           if (-not $wm) { Write-Error "WMI consumer not found"; exit 1 }
           Write-Host "accounts and hidden start places caught"
+          # network settings
+          Write-Host (Select-String -Path inventory.txt -Pattern '^net\t').Line
+          Select-String -Path inventory.txt -Pattern '^root\t' | ForEach-Object { Write-Host $_.Line }
+          $c2 = ((Get-Content planted.txt) -match '^c2=' -replace '^c2=', '')
+          $thumb = ((Get-Content planted.txt) -match '^root=' -replace '^root=', '')
+          $nl = (Select-String -Path inventory.txt -Pattern '^net\t').Line
+          if ($nl -notmatch 'list-missing=0' -or $nl -match 'in-program=0\b') { Write-Error "Microsoft's root program list was not read"; exit 1 }
+          $rd = $f.findings | Where-Object { $_.key -eq 'network-redirect' -and ($_.evidence -join ' ') -match [regex]::Escape($c2) -and ($_.evidence -join ' ') -match '127\.0\.0\.1:8899' }
+          $cc = $f.findings | Where-Object { $_.key -eq 'c2-contact' -and $_.sev -eq 'crit' -and ($_.evidence -join ' ') -match [regex]::Escape($c2) }
+          $rt = $f.findings | Where-Object { $_.key -eq "cert:$thumb" -and $_.sev -eq 'med' }
+          if (-not $rd) { Write-Error "hosts entry or proxy not found"; exit 1 }
+          if (-not $cc) { Write-Error "C2 domain in the DNS cache not matched"; exit 1 }
+          if (-not $rt) { Write-Error "Planted root certificate not found"; exit 1 }
+          Write-Host "network settings caught: $c2, root $thumb"
       - name: Remove test tasks
         if: always()
         shell: pwsh
@@ -188,6 +214,9 @@ jobs:
           sc.exe delete HorusTestDrv 2>$null
           net user HorusTestAdmin /delete 2>$null | Out-Null
           net user Guest /active:no 2>$null | Out-Null
+          $hp = "$env:SystemRoot\System32\drivers\etc\hosts"; (Get-Content $hp) | Where-Object { $_ -notmatch '^127\.0\.0\.1 \S+$' -or $_ -match 'localhost' } | Set-Content $hp
+          Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' ProxyEnable 0 -ErrorAction SilentlyContinue
+          Get-ChildItem Cert:\LocalMachine\Root, Cert:\LocalMachine\My | Where-Object { $_.Subject -eq 'CN=Horus Test Root CA' } | Remove-Item -ErrorAction SilentlyContinue
           Remove-Item -Recurse -Force 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\horus-test-target.exe' -ErrorAction SilentlyContinue
           Remove-Item -Recurse -Force 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SilentProcessExit\horus-test-target.exe' -ErrorAction SilentlyContinue
           Get-CimInstance -Namespace root/subscription -ClassName CommandLineEventConsumer -Filter "Name='HorusTestConsumer'" -ErrorAction SilentlyContinue | Remove-CimInstance

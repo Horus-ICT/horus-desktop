@@ -10,7 +10,7 @@ else()
 endif()
 
 # portable core: the rules, tested on every OS
-add_library(horus_core STATIC core/src/core.cpp core/src/intel.cpp core/src/events.cpp core/src/system.cpp)
+add_library(horus_core STATIC core/src/core.cpp core/src/intel.cpp core/src/events.cpp core/src/system.cpp core/src/net.cpp)
 target_include_directories(horus_core PUBLIC core/include third_party)
 
 enable_testing()
@@ -27,6 +27,9 @@ add_test(NAME events COMMAND test_events)
 add_executable(test_system tests/test_system.cpp)
 target_link_libraries(test_system PRIVATE horus_core)
 add_test(NAME system COMMAND test_system)
+add_executable(test_net tests/test_net.cpp)
+target_link_libraries(test_net PRIVATE horus_core)
+add_test(NAME net COMMAND test_net)
 
 # Windows collectors and the command-line scanner
 if(WIN32)

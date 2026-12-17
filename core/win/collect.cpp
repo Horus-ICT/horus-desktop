@@ -3,6 +3,8 @@
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
 #include <bcrypt.h>
 #include <shlobj.h>
@@ -13,6 +15,8 @@
 #include <comdef.h>
 #include <wbemidl.h>
 #include <lm.h>
+#include <iphlpapi.h>
+#include <wlanapi.h>
 #include <sddl.h>
 #include <netfw.h>
 #include <mscat.h>
@@ -35,6 +39,9 @@
 #pragma comment(lib, "oleaut32.lib")
 #pragma comment(lib, "wbemuuid.lib")
 #pragma comment(lib, "netapi32.lib")
+#pragma comment(lib, "iphlpapi.lib")
+#pragma comment(lib, "wlanapi.lib")
+#pragma comment(lib, "ws2_32.lib")
 
 namespace horus::win {
 
@@ -670,6 +677,221 @@ std::vector<horus::sys::WmiConsumer> wmiConsumers() {
         out.push_back({"ActiveScriptEventConsumer", first(wmiValues(o, L"Name")), text});
     });
     return out;
+}
+
+static std::string hex(const BYTE* p, DWORD n) {
+    static const char* h = "0123456789ABCDEF";
+    std::string s;
+    for (DWORD i = 0; i < n; ++i) { s += h[p[i] >> 4]; s += h[p[i] & 15]; }
+    return s;
+}
+
+static std::string ftDate(const FILETIME& ft) {
+    SYSTEMTIME t;
+    if (!FileTimeToSystemTime(&ft, &t)) return {};
+    char b[16];
+    std::snprintf(b, sizeof b, "%04u-%02u-%02u", t.wYear, t.wMonth, t.wDay);
+    return b;
+}
+
+static std::string certName(PCCERT_CONTEXT c, DWORD flags) {
+    const DWORD n = CertNameToStrW(X509_ASN_ENCODING, flags ? &c->pCertInfo->Issuer : &c->pCertInfo->Subject, CERT_X500_NAME_STR | CERT_NAME_STR_REVERSE_FLAG, nullptr, 0);
+    std::wstring w(n, L'\0');
+    CertNameToStrW(X509_ASN_ENCODING, flags ? &c->pCertInfo->Issuer : &c->pCertInfo->Subject, CERT_X500_NAME_STR | CERT_NAME_STR_REVERSE_FLAG, w.data(), n);
+    w.resize(wcsnlen(w.c_str(), w.size()));
+    return utf8(w);
+}
+
+/** SHA-1 thumbprints in Microsoft's Trusted Root Program, from the CTL Windows keeps for root auto-update. Empty when missing. */
+static std::set<std::string> programRoots() {
+    std::set<std::string> out;
+    HKEY k = nullptr;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\SystemCertificates\\AuthRoot\\AutoUpdate", 0, KEY_READ | KEY_WOW64_64KEY, &k) != ERROR_SUCCESS) return out;
+    DWORD sz = 0;
+    if (RegGetValueW(k, nullptr, L"EncodedCtl", RRF_RT_REG_BINARY, nullptr, nullptr, &sz) == ERROR_SUCCESS && sz) {
+        std::vector<BYTE> b(sz);
+        if (RegGetValueW(k, nullptr, L"EncodedCtl", RRF_RT_REG_BINARY, nullptr, b.data(), &sz) == ERROR_SUCCESS) {
+            if (PCCTL_CONTEXT ctl = CertCreateCTLContext(X509_ASN_ENCODING | PKCS_7_ASN_ENCODING, b.data(), sz)) {
+                for (DWORD i = 0; i < ctl->pCtlInfo->cCTLEntry; ++i) {
+                    const auto& id = ctl->pCtlInfo->rgCTLEntry[i].SubjectIdentifier;
+                    out.insert(hex(id.pbData, id.cbData));
+                }
+                CertFreeCTLContext(ctl);
+            }
+        }
+    }
+    RegCloseKey(k);
+    return out;
+}
+
+horus::net::State netState() {
+    horus::net::State st;
+    // hosts
+    {
+        std::ifstream f(std::filesystem::path(systemRoot()) / "System32" / "drivers" / "etc" / "hosts");
+        std::string line;
+        while (std::getline(f, line)) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            const auto hash = line.find('#');
+            if (hash != std::string::npos) line = line.substr(0, hash);
+            const auto a = line.find_first_not_of(" \t"), b = line.find_last_not_of(" \t");
+            if (a != std::string::npos) st.hosts.push_back(line.substr(a, b - a + 1));
+        }
+    }
+    // proxy (this user)
+    {
+        const wchar_t* is = L"Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings";
+        HKEY k = nullptr;
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, is, 0, KEY_READ, &k) == ERROR_SUCCESS) {
+            DWORD v = 0, sz = sizeof v;
+            if (RegGetValueW(k, nullptr, L"ProxyEnable", RRF_RT_REG_DWORD, nullptr, &v, &sz) == ERROR_SUCCESS) st.proxyEnable = v != 0;
+            st.proxyServer = regString(k, L"ProxyServer");
+            st.autoConfigUrl = regString(k, L"AutoConfigURL");
+            RegCloseKey(k);
+        }
+    }
+    // DNS servers of adapters that are up
+    {
+        ULONG len = 16384;
+        std::vector<BYTE> buf(len);
+        if (GetAdaptersAddresses(AF_UNSPEC, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST, nullptr, reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buf.data()), &len) ==
+                ERROR_BUFFER_OVERFLOW) {
+            buf.resize(len);
+        }
+        if (GetAdaptersAddresses(AF_UNSPEC, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST, nullptr, reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buf.data()), &len) == NO_ERROR) {
+            std::set<std::string> seen;
+            for (auto* a = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buf.data()); a; a = a->Next) {
+                if (a->OperStatus != IfOperStatusUp) continue;
+                for (auto* d = a->FirstDnsServerAddress; d; d = d->Next) {
+                    wchar_t s[64];
+                    DWORD n = 64;
+                    if (WSAAddressToStringW(d->Address.lpSockaddr, d->Address.iSockaddrLength, nullptr, s, &n) == 0) {
+                        const std::string x = utf8(s);
+                        if (x.rfind("fec0", 0) != 0 && seen.insert(x).second) st.dnsServers.push_back(x);
+                    }
+                }
+            }
+        }
+    }
+    // DNS cache (MSFT_DNSClientCache) and connections
+    {
+        ComInit com;
+        Com<IWbemLocator> loc;
+        if (SUCCEEDED(CoCreateInstance(CLSID_WbemLocator, nullptr, CLSCTX_INPROC_SERVER, IID_IWbemLocator, reinterpret_cast<void**>(loc.put()))) && loc)
+            wmiQuery(loc.p, L"ROOT\\StandardCimv2", L"SELECT Entry FROM MSFT_DNSClientCache", [&](IWbemClassObject* o) {
+                const std::string e = first(wmiValues(o, L"Entry"));
+                if (!e.empty()) st.dnsCache.push_back(e);
+            });
+    }
+    for (int fam : {AF_INET, AF_INET6}) {
+        DWORD sz = 0;
+        GetExtendedTcpTable(nullptr, &sz, FALSE, fam, TCP_TABLE_OWNER_PID_CONNECTIONS, 0);
+        std::vector<BYTE> b(sz + 1024);
+        sz = static_cast<DWORD>(b.size());
+        if (GetExtendedTcpTable(b.data(), &sz, FALSE, fam, TCP_TABLE_OWNER_PID_CONNECTIONS, 0) != NO_ERROR) continue;
+        auto procName = [](DWORD pid) {
+            std::string n = std::to_string(pid);
+            if (HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)) {
+                wchar_t p[MAX_PATH];
+                DWORD len = MAX_PATH;
+                if (QueryFullProcessImageNameW(h, 0, p, &len)) n = utf8(std::filesystem::path(std::wstring(p, len)).filename().wstring());
+                CloseHandle(h);
+            }
+            return n;
+        };
+        if (fam == AF_INET) {
+            auto* t = reinterpret_cast<MIB_TCPTABLE_OWNER_PID*>(b.data());
+            for (DWORD i = 0; i < t->dwNumEntries; ++i) {
+                const auto& r = t->table[i];
+                if (r.dwState != MIB_TCP_STATE_ESTAB) continue;
+                in_addr a;
+                a.S_un.S_addr = r.dwRemoteAddr;
+                char ip[32];
+                inet_ntop(AF_INET, &a, ip, sizeof ip);
+                st.connections.push_back({procName(r.dwOwningPid), ip, ntohs(static_cast<u_short>(r.dwRemotePort))});
+            }
+        } else {
+            auto* t = reinterpret_cast<MIB_TCP6TABLE_OWNER_PID*>(b.data());
+            for (DWORD i = 0; i < t->dwNumEntries; ++i) {
+                const auto& r = t->table[i];
+                if (r.dwState != MIB_TCP_STATE_ESTAB) continue;
+                char ip[64];
+                inet_ntop(AF_INET6, r.ucRemoteAddr, ip, sizeof ip);
+                st.connections.push_back({procName(r.dwOwningPid), ip, ntohs(static_cast<u_short>(r.dwRemotePort))});
+            }
+        }
+    }
+    // saved Wi-Fi networks (the WLAN service is absent on servers and some desktops)
+    {
+        HANDLE wl = nullptr;
+        DWORD ver = 0;
+        if (WlanOpenHandle(2, nullptr, &ver, &wl) == ERROR_SUCCESS) {
+            st.wifiAvailable = true;
+            WLAN_INTERFACE_INFO_LIST* ifs = nullptr;
+            if (WlanEnumInterfaces(wl, nullptr, &ifs) == ERROR_SUCCESS) {
+                std::set<std::string> seen;
+                for (DWORD i = 0; i < ifs->dwNumberOfItems; ++i) {
+                    WLAN_PROFILE_INFO_LIST* pl = nullptr;
+                    if (WlanGetProfileList(wl, &ifs->InterfaceInfo[i].InterfaceGuid, nullptr, &pl) != ERROR_SUCCESS) continue;
+                    for (DWORD j = 0; j < pl->dwNumberOfItems; ++j) {
+                        LPWSTR xml = nullptr;
+                        DWORD flags = 0;
+                        if (WlanGetProfile(wl, &ifs->InterfaceInfo[i].InterfaceGuid, pl->ProfileInfo[j].strProfileName, nullptr, &xml, &flags, nullptr) != ERROR_SUCCESS) continue;
+                        const std::string x = utf8(xml);
+                        WlanFreeMemory(xml);
+                        auto tag = [&](const char* t) {
+                            const std::string o = std::string("<") + t + ">", c = std::string("</") + t + ">";
+                            const auto a = x.find(o), b = a == std::string::npos ? a : x.find(c, a);
+                            return a == std::string::npos || b == std::string::npos ? std::string() : x.substr(a + o.size(), b - a - o.size());
+                        };
+                        horus::net::WifiProfile p{utf8(pl->ProfileInfo[j].strProfileName), tag("authentication"), tag("encryption"), tag("connectionMode")};
+                        if (seen.insert(p.name).second) st.wifi.push_back(p);
+                    }
+                    WlanFreeMemory(pl);
+                }
+                WlanFreeMemory(ifs);
+            }
+            WlanCloseHandle(wl, nullptr);
+        }
+    }
+    // trusted roots, judged against Microsoft's program list; roots Windows itself ships are marked built in
+    {
+        static const std::set<std::string> windowsOwn = {
+            "A43489159A520F0D93D032CCAF37E7FE20A8B419",   // Microsoft Root Authority
+            "245C97DF7514E7CF2DF8BE72AE957B9E04741E85",   // Copyright (c) 1997 Microsoft Corp.
+            "CDD4EEAE6000AC7F40C3802C171E30148030C072",   // Microsoft Root Certificate Authority
+            "3B1EFD3A66EA28B16697394703A72CA340A05BD5",   // Microsoft Root Certificate Authority 2010
+            "8F43288AD272F3103B6FB1428485EA3014C0BCFE",   // Microsoft Root Certificate Authority 2011
+            "7F88CD7223F3C813818C994614A89C99FA3B5247",   // Microsoft Authenticode(tm) Root Authority
+            "18F7C1FCC3090203FD5BAA2F861A754976C8DD25",   // NO LIABILITY ACCEPTED, (c)97 VeriSign, Inc.
+            "BE36A4562FB2EE05DBB3D32323ADF445084ED656",   // Thawte Timestamping CA
+            "06F1AA330B927B753A40E68CDF22E34BCBEF3352",   // Microsoft ECC Product Root Certificate Authority 2018
+            "92B46C76E13054E104F230517E6E504D43AB10B5",   // Symantec Enterprise Mobile Root for Microsoft
+        };
+        const auto program = programRoots();
+        const struct { DWORD where; const char* name; } stores[] = {{CERT_SYSTEM_STORE_LOCAL_MACHINE, "LocalMachine\\Root"}, {CERT_SYSTEM_STORE_CURRENT_USER, "CurrentUser\\Root"}};
+        for (const auto& s : stores) {
+            HCERTSTORE h = CertOpenStore(CERT_STORE_PROV_SYSTEM_W, 0, 0, s.where | CERT_STORE_READONLY_FLAG | CERT_STORE_OPEN_EXISTING_FLAG, L"Root");
+            if (!h) continue;
+            for (PCCERT_CONTEXT c = nullptr; (c = CertEnumCertificatesInStore(h, c)) != nullptr;) {
+                BYTE sha1[20];
+                DWORD n = sizeof sha1;
+                if (!CertGetCertificateContextProperty(c, CERT_SHA1_HASH_PROP_ID, sha1, &n)) continue;
+                horus::net::RootCert r;
+                r.store = s.name;
+                r.thumbprint = hex(sha1, n);
+                r.subject = certName(c, 0);
+                r.issuer = certName(c, 1);
+                r.notBefore = ftDate(c->pCertInfo->NotBefore);
+                r.notAfter = ftDate(c->pCertInfo->NotAfter);
+                if (!program.empty()) r.inProgram = program.count(r.thumbprint) > 0;
+                r.builtIn = windowsOwn.count(r.thumbprint) > 0;
+                st.roots.push_back(r);
+            }
+            CertCloseStore(h, 0);
+        }
+    }
+    return st;
 }
 
 horus::intel::OsInfo osInfo() {
