@@ -23,6 +23,11 @@
 #include <mscat.h>
 
 #include <algorithm>
+#include <chrono>
+#include <ctime>
+#include <regex>
+#include <sstream>
+#include <nlohmann/json.hpp>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -996,6 +1001,204 @@ std::vector<horus::home::PortMapping> portMappings(bool* routerAnswered, bool* t
     out = job->maps;
     if (routerAnswered) *routerAnswered = job->router;
     delete job;
+    return out;
+}
+
+static std::string slurpFile(const std::filesystem::path& p) {
+    std::ifstream f(p, std::ios::binary);
+    std::ostringstream s;
+    s << f.rdbuf();
+    return s.str();
+}
+
+static std::wstring knownFolder(REFKNOWNFOLDERID id) {
+    wchar_t* p = nullptr;
+    std::wstring d;
+    if (SHGetKnownFolderPath(id, 0, nullptr, &p) == S_OK) d = p;
+    CoTaskMemFree(p);
+    return d;
+}
+
+/** A manifest's name, resolved from _locales when it is a __MSG_key__ placeholder. */
+static std::string extName(const nlohmann::json& m, const std::filesystem::path& dir) {
+    std::string n = m.value("name", std::string());
+    if (n.rfind("__MSG_", 0) == 0 && n.size() > 8) {
+        const std::string key = lower(n.substr(6, n.size() - 8));
+        const std::string loc = m.value("default_locale", std::string("en"));
+        try {
+            const auto msgs = nlohmann::json::parse(slurpFile(dir / "_locales" / loc / "messages.json"));
+            for (const auto& [k, v] : msgs.items())
+                if (lower(k) == key && v.contains("message")) return v["message"].get<std::string>();
+        } catch (...) {}
+    }
+    return n;
+}
+
+std::vector<horus::files::Extension> extensions() {
+    std::vector<horus::files::Extension> out;
+    const std::wstring local = knownFolder(FOLDERID_LocalAppData), roaming = knownFolder(FOLDERID_RoamingAppData);
+    const struct { const char* browser; std::filesystem::path root; bool single; } roots[] = {
+        {"Chrome", std::filesystem::path(local) / L"Google\\Chrome\\User Data", false},
+        {"Edge", std::filesystem::path(local) / L"Microsoft\\Edge\\User Data", false},
+        {"Brave", std::filesystem::path(local) / L"BraveSoftware\\Brave-Browser\\User Data", false},
+        {"Opera", std::filesystem::path(roaming) / L"Opera Software\\Opera Stable", true},
+    };
+    std::error_code ec;
+    for (const auto& r : roots) {
+        std::vector<std::filesystem::path> profiles;
+        if (r.single) profiles.push_back(r.root);
+        else
+            for (const auto& e : std::filesystem::directory_iterator(r.root, ec)) {
+                const std::wstring n = e.path().filename().wstring();
+                if (e.is_directory(ec) && (n == L"Default" || n.rfind(L"Profile ", 0) == 0)) profiles.push_back(e.path());
+            }
+        for (const auto& prof : profiles) {
+            std::map<std::string, nlohmann::json> settings;
+            for (const wchar_t* f : {L"Preferences", L"Secure Preferences"}) {
+                try {
+                    const auto j = nlohmann::json::parse(slurpFile(prof / f));
+                    if (j.contains("extensions") && j["extensions"].contains("settings"))
+                        for (const auto& [id, s] : j["extensions"]["settings"].items()) settings[id].update(s);
+                } catch (...) {}
+            }
+            for (const auto& [id, s] : settings) {
+                horus::files::Extension x;
+                x.browser = r.browser;
+                x.profile = utf8(prof.filename().wstring());
+                x.id = id;
+                x.location = s.value("location", 1);
+                x.fromStore = s.value("from_webstore", false);
+                x.builtIn = x.location == 5 || x.location == 10;
+                nlohmann::json m = s.contains("manifest") ? s["manifest"] : nlohmann::json::object();
+                std::filesystem::path dir;
+                const std::string p = s.value("path", std::string());
+                if (!p.empty()) {
+                    std::filesystem::path pp = std::filesystem::u8path(p);
+                    dir = pp.is_absolute() ? pp : prof / L"Extensions" / pp;
+                    try { m = nlohmann::json::parse(slurpFile(dir / L"manifest.json")); } catch (...) {}
+                }
+                if (m.empty()) continue;   // a settings entry without its files (removed or never installed)
+                x.name = extName(m, dir);
+                x.version = m.value("version", std::string());
+                for (const char* key : {"permissions", "host_permissions"})
+                    if (m.contains(key) && m[key].is_array())
+                        for (const auto& v : m[key]) if (v.is_string()) x.permissions.push_back(v.get<std::string>());
+                static const std::regex operaOwn(R"(^(opera|Rich Hints Agent|Aria|Opera AI))", std::regex::icase);
+                if (std::string(r.browser) == "Opera" && std::regex_search(x.name, operaOwn)) x.builtIn = true;
+                out.push_back(x);
+            }
+        }
+    }
+    // Firefox
+    for (const auto& e : std::filesystem::directory_iterator(std::filesystem::path(roaming) / L"Mozilla\\Firefox\\Profiles", ec)) {
+        try {
+            const auto j = nlohmann::json::parse(slurpFile(e.path() / L"extensions.json"));
+            if (!j.contains("addons")) continue;
+            for (const auto& a : j["addons"]) {
+                if (a.value("type", std::string()) != "extension") continue;
+                horus::files::Extension x;
+                x.browser = "Firefox";
+                x.profile = utf8(e.path().filename().wstring());
+                x.id = a.value("id", std::string());
+                x.version = a.value("version", std::string());
+                x.name = a.contains("defaultLocale") && a["defaultLocale"].is_object() ? a["defaultLocale"].value("name", x.id) : x.id;
+                const std::string loc = a.value("location", std::string());
+                x.builtIn = loc.rfind("app-system", 0) == 0 || loc == "app-builtin" || (x.id.size() > 12 && x.id.compare(x.id.size() - 12, 12, "@mozilla.org") == 0) ||
+                            (x.id.size() > 12 && x.id.compare(x.id.size() - 12, 12, "@mozilla.com") == 0);
+                x.location = loc == "app-temporary" ? 4 : 1;
+                if (a.contains("userPermissions") && a["userPermissions"].is_object())
+                    for (const char* key : {"permissions", "origins"})
+                        if (a["userPermissions"].contains(key) && a["userPermissions"][key].is_array())
+                            for (const auto& v : a["userPermissions"][key]) if (v.is_string()) x.permissions.push_back(v.get<std::string>());
+                out.push_back(x);
+            }
+        } catch (...) {}
+    }
+    return out;
+}
+
+std::vector<horus::files::ForcedExtension> forcedExtensions() {
+    std::vector<horus::files::ForcedExtension> out;
+    const struct { const char* browser; const wchar_t* key; } pol[] = {
+        {"Chrome", L"Software\\Policies\\Google\\Chrome\\ExtensionInstallForcelist"},
+        {"Edge", L"Software\\Policies\\Microsoft\\Edge\\ExtensionInstallForcelist"},
+        {"Brave", L"Software\\Policies\\BraveSoftware\\Brave\\ExtensionInstallForcelist"},
+    };
+    for (const auto& p : pol)
+        for (const auto& [root, name] : {std::pair<HKEY, const char*>{HKEY_LOCAL_MACHINE, "HKLM"}, {HKEY_CURRENT_USER, "HKCU"}}) {
+            HKEY k = nullptr;
+            if (RegOpenKeyExW(root, p.key, 0, KEY_READ | KEY_WOW64_64KEY, &k) != ERROR_SUCCESS) continue;
+            for (DWORD i = 0;; ++i) {
+                wchar_t vn[256], data[2048];
+                DWORD vl = 256, dl = sizeof data, type = 0;
+                const LONG rc = RegEnumValueW(k, i, vn, &vl, nullptr, &type, reinterpret_cast<LPBYTE>(data), &dl);
+                if (rc == ERROR_NO_MORE_ITEMS) break;
+                if (rc != ERROR_SUCCESS || type != REG_SZ) continue;
+                const std::string v = utf8(std::wstring(data, wcsnlen(data, dl / sizeof(wchar_t))));
+                const auto semi = v.find(';');
+                out.push_back({p.browser, v.substr(0, semi), semi == std::string::npos ? "" : v.substr(semi + 1), name});
+            }
+            RegCloseKey(k);
+        }
+    return out;
+}
+
+std::vector<horus::files::RunningProgram> runningPrograms() {
+    std::vector<horus::files::RunningProgram> out;
+    ComInit com;
+    Com<IWbemLocator> loc;
+    if (FAILED(CoCreateInstance(CLSID_WbemLocator, nullptr, CLSCTX_INPROC_SERVER, IID_IWbemLocator, reinterpret_cast<void**>(loc.put()))) || !loc) return out;
+    std::vector<horus::files::RunningProgram> raw;
+    wmiQuery(loc.p, L"ROOT\\CIMV2", L"SELECT ProcessId, Name, ExecutablePath, CommandLine FROM Win32_Process", [&](IWbemClassObject* o) {
+        horus::files::RunningProgram p;
+        p.pid = std::atoi(first(wmiValues(o, L"ProcessId")).c_str());
+        p.name = first(wmiValues(o, L"Name"));
+        p.commandLine = first(wmiValues(o, L"CommandLine"));
+        p.file.path = first(wmiValues(o, L"ExecutablePath"));
+        raw.push_back(p);
+    });
+    // only programs from folders any program can write to are read further (signature and hash)
+    for (auto& p : raw) {
+        if (p.file.path.empty() || !userWritable(p.file.path)) continue;
+        p.file = fileInfo(p.file.path);
+        out.push_back(p);
+    }
+    return out;
+}
+
+std::vector<horus::files::RecentFile> recentFiles(int days) {
+    std::vector<horus::files::RecentFile> out;
+    const std::wstring dirs[] = {knownFolder(FOLDERID_Downloads), knownFolder(FOLDERID_RoamingAppData), knownFolder(FOLDERID_LocalAppData) + L"\\Temp",
+                                 knownFolder(FOLDERID_Public), knownFolder(FOLDERID_ProgramData)};
+    static const std::set<std::string> exts = {".exe", ".dll", ".ps1", ".bat", ".cmd", ".vbs", ".js", ".scr", ".msi", ".hta"};
+    const auto cutoff = std::filesystem::file_time_type::clock::now() - std::chrono::hours(24 * days);
+    std::set<std::wstring> seen;
+    for (const auto& d : dirs) {
+        if (d.empty()) continue;
+        std::error_code ec;
+        std::filesystem::recursive_directory_iterator it(d, std::filesystem::directory_options::skip_permission_denied, ec), end;
+        for (; it != end && out.size() < 200; it.increment(ec)) {
+            if (ec) { ec.clear(); continue; }
+            if (it.depth() > 4) { it.disable_recursion_pending(); continue; }
+            if (!it->is_regular_file(ec)) continue;
+            const std::string ext = lower(utf8(it->path().extension().wstring()));
+            if (!exts.count(ext)) continue;
+            const auto t = it->last_write_time(ec);
+            if (ec || t < cutoff) continue;
+            if (it->file_size(ec) > 200ull * 1024 * 1024) continue;   // installers this big are not hashed
+            if (!seen.insert(it->path().wstring()).second) continue;
+            horus::files::RecentFile r;
+            r.file = fileInfo(utf8(it->path().wstring()));
+            const auto sys = std::chrono::clock_cast<std::chrono::system_clock>(t);
+            const std::time_t tt = std::chrono::system_clock::to_time_t(sys);
+            char b[16];
+            std::tm tm{};
+            localtime_s(&tm, &tt);
+            std::strftime(b, sizeof b, "%Y-%m-%d", &tm);
+            r.modified = b;
+            out.push_back(r);
+        }
+    }
     return out;
 }
 

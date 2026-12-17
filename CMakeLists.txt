@@ -10,7 +10,7 @@ else()
 endif()
 
 # portable core: the rules, tested on every OS
-add_library(horus_core STATIC core/src/core.cpp core/src/intel.cpp core/src/events.cpp core/src/system.cpp core/src/net.cpp core/src/home.cpp)
+add_library(horus_core STATIC core/src/core.cpp core/src/intel.cpp core/src/events.cpp core/src/system.cpp core/src/net.cpp core/src/home.cpp core/src/files.cpp)
 target_include_directories(horus_core PUBLIC core/include third_party)
 
 enable_testing()
@@ -33,6 +33,9 @@ add_test(NAME net COMMAND test_net)
 add_executable(test_home tests/test_home.cpp)
 target_link_libraries(test_home PRIVATE horus_core)
 add_test(NAME home COMMAND test_home)
+add_executable(test_files tests/test_files.cpp)
+target_link_libraries(test_files PRIVATE horus_core)
+add_test(NAME files COMMAND test_files)
 
 # Windows collectors and the command-line scanner
 if(WIN32)
@@ -42,6 +45,7 @@ if(WIN32)
   target_link_libraries(test_win_intel PRIVATE horus_win)
   target_compile_definitions(test_win_intel PRIVATE FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
   add_test(NAME win_intel COMMAND test_win_intel)
+  add_executable(horus-test-sleeper tests/sleeper.cpp)   # CI helper, never shipped
   add_executable(horus-scan cli/main.cpp)
   target_link_libraries(horus-scan PRIVATE horus_win)
 endif()
