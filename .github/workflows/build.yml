@@ -58,6 +58,10 @@ jobs:
           schtasks /Create /F /RU SYSTEM /SC ONCE /SD 01/01/2030 /ST 00:00 /TN "HorusTest\Enc" /TR "powershell.exe -NoProfile -WindowStyle Hidden -EncodedCommand $enc"
           schtasks /Create /F /RU SYSTEM /SC ONCE /SD 01/01/2030 /ST 00:00 /TN "HorusTest\Vbs" /TR "wscript.exe //B $env:TEMP\horus-test.vbs"
           # a firewall rule opening a program in C:\Users\Public, and (where Defender runs) an exclusion for a Temp folder
+          # an unsigned "driver" registered from a writable folder (a text file, never loaded: demand start, not a real driver)
+          New-Item -ItemType Directory -Force C:\Users\Public\horus-test | Out-Null
+          Set-Content C:\Users\Public\horus-test\horus-test.sys "not a driver"
+          sc.exe create HorusTestDrv type= kernel start= demand binPath= C:\Users\Public\horus-test\horus-test.sys
           New-NetFirewallRule -DisplayName "HorusTestFw" -Direction Inbound -Action Allow -Program "C:\Users\Public\horus-test\fw.exe" | Out-Null
           $mp = $null; try { $mp = Get-MpComputerStatus -ErrorAction Stop } catch { }
           if ($mp) { Add-MpPreference -ExclusionPath "$env:TEMP\horus-test-excl"; "defender=1" | Out-File planted.txt } else { "defender=0" | Out-File planted.txt }
@@ -73,7 +77,7 @@ jobs:
           $items = (Select-String -Path inventory.txt -Pattern '^items=(\d+)').Matches[0].Groups[1].Value
           Write-Host "read $items autostart items, $($f.findings.Count) findings"
           if ([int]$items -lt 5) { Write-Error "Too few items read: the collectors are not working"; exit 1 }
-          $winFlagged = $f.findings | Where-Object { ($_.evidence -join ' ') -match 'Path: C:\\Windows\\' }
+          $winFlagged = $f.findings | Where-Object { $_.key -notlike 'lol-driver:*' -and ($_.evidence -join ' ') -match 'Path: C:\\Windows\\' }
           if ($winFlagged) { $winFlagged | ConvertTo-Json -Depth 4; Write-Error "A Windows program was flagged"; exit 1 }
           # the planted tasks must be read and caught by the script-host rule
           $tasks = Select-String -Path inventory.txt -Pattern '^task\t\\HorusTest\\'
@@ -94,6 +98,13 @@ jobs:
             Write-Host "defender exclusion caught"
           } else { Write-Host "Defender not running on this runner: exclusion check skipped" }
           Write-Host "firewall rule caught"
+          # drivers were read and hashed against the pack, and the planted unsigned driver was caught
+          $dl = (Select-String -Path inventory.txt -Pattern '^drivers\t').Line; Write-Host $dl
+          if ([int]([regex]::Match($dl, 'count=(\d+)').Groups[1].Value) -lt 50) { Write-Error "Too few drivers read"; exit 1 }
+          $drv = $f.findings | Where-Object { $_.key -eq 'driver:HorusTestDrv' -and $_.sev -eq 'high' -and $_.ioc }
+          if (-not $drv) { Write-Error "Unsigned driver in a writable folder not caught"; exit 1 }
+          $lol = @($f.findings | Where-Object { $_.key -like 'lol-driver:*' }); Write-Host "LOLDrivers matches on the runner: $($lol.Count)"; $lol | ForEach-Object { Write-Host $_.title }
+          Write-Host "unsigned driver caught"
       - name: Remove test tasks
         if: always()
         shell: pwsh
@@ -101,6 +112,8 @@ jobs:
           schtasks /Delete /F /TN "HorusTest\Enc" 2>$null
           schtasks /Delete /F /TN "HorusTest\Vbs" 2>$null
           Remove-NetFirewallRule -DisplayName "HorusTestFw" -ErrorAction SilentlyContinue
+          sc.exe delete HorusTestDrv 2>$null
+          Remove-Item -Recurse -Force C:\Users\Public\horus-test -ErrorAction SilentlyContinue
           try { Remove-MpPreference -ExclusionPath "$env:TEMP\horus-test-excl" -ErrorAction Stop } catch { }
           exit 0
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

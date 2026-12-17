@@ -60,9 +60,64 @@ Pack parse(const std::string& text) {
     if (j.contains("drivers") && j["drivers"].is_array())
         for (const auto& d : j["drivers"])
             if (d.contains("sha256") && d["sha256"].is_string())
-                p.drivers[lower(d["sha256"].get<std::string>())] = {d.value("name", std::string()), d.value("category", std::string())};
+                p.drivers[lower(d["sha256"].get<std::string>())] = {d.value("name", std::string()), d.value("category", std::string()), d.value("id", std::string())};
     p.loaded = true;
     return p;
+}
+
+std::vector<Finding> checkDrivers(const std::vector<DriverItem>& drivers, const Pack& pack, const KernelProtection& kp) {
+    std::vector<Finding> out;
+    bool vulnerablePresent = false;
+    for (const auto& d : drivers) {
+        const std::string h = lower(d.file.sha256);
+        const auto hit = pack.loaded && !h.empty() ? pack.drivers.find(h) : pack.drivers.end();
+        if (pack.loaded && hit != pack.drivers.end()) {
+            const bool mal = hit->second.category == "malicious";
+            vulnerablePresent = vulnerablePresent || !mal;
+            Finding f;
+            f.key = "lol-driver:" + d.name;
+            f.sev = mal ? Sev::Crit : Sev::High;
+            f.ioc = mal;
+            f.title = mal ? "درايفر ضار معروف على الجهاز: " + d.name : "درايفر فيه ثغرة معروفة بيستخدمها المهاجمين لقفل الحماية: " + d.name;
+            f.why = mal ? "الدرايفر ده متسجل في LOLDrivers كدرايفر ضار."
+                        : "المهاجمين بيجيبوا الدرايفر ده معاهم أو بيلاقوه على الجهاز، ويستغلوا الثغرة اللي فيه علشان يوصلوا لقلب النظام ويقفلوا برامج "
+                          "الحماية. الأسلوب ده اسمه BYOVD، وبرامج الفدية بتستخدمه كتير.";
+            f.todo = mal ? "اعتبر الجهاز مخترق: ماتدخلش على حساباتك منه، واطلب متخصص."
+                         : "شوف البرنامج اللي سطّب الدرايفر ده (غالبًا برنامج قديم لكارت الشاشة أو المروحة أو اللعب) وحدّثه أو امسحه. وفعّل "
+                           "«قايمة حظر الدرايفرات اللي فيها ثغرات» من أمن Windows > أمان الجهاز > عزل النواة.";
+            f.evidence = {"Driver: " + d.name + (d.running ? " (running)" : " (not running)"), "Path: " + d.file.path, "Signer: " + d.file.signer,
+                          "SHA256: " + h, "LOLDrivers: " + hit->second.name + " (" + hit->second.category + ")" +
+                                              (hit->second.id.empty() ? "" : " https://www.loldrivers.io/drivers/" + hit->second.id)};
+            f.attack = {"T1068", "T1562.001", "T1014"};
+            out.push_back(f);
+            continue;
+        }
+        if (d.file.exists && !d.file.signature.empty() && d.file.signature != "Valid") {
+            Finding f;
+            f.key = "driver:" + d.name;
+            f.sev = Sev::High;
+            f.ioc = true;
+            f.title = "درايفر مش موقّع: " + d.name + (userWritable(d.file.path) ? " من فولدر أي حد يقدر يكتب فيه" : "");
+            f.why = "الدرايفرات بتشتغل في قلب النظام، وWindows الحديث مش بيقبل درايفر مش موقّع غير لو حد قفل الحماية دي. ده شكل الـ rootkit.";
+            f.todo = "دوّر على الـ SHA256 في VirusTotal واطلب متخصص قبل ما تمسحه.";
+            f.evidence = {"Driver: " + d.name + (d.running ? " (running)" : " (not running)"), "Path: " + d.file.path, "Signature: " + d.file.signature,
+                          "SHA256: " + d.file.sha256};
+            f.attack = {"T1014", "T1543.003"};
+            out.push_back(f);
+        }
+    }
+    if (kp.blocklist.has_value() && !*kp.blocklist) {
+        Finding f;
+        f.key = "driver-blocklist-off";
+        f.sev = vulnerablePresent ? Sev::High : Sev::Med;
+        f.title = "قايمة مايكروسوفت لحظر الدرايفرات اللي فيها ثغرات مقفولة";
+        f.why = "القايمة دي بتمنع Windows إنه يشغّل الدرايفرات اللي المهاجمين بيستغلوها لقفل برامج الحماية.";
+        f.todo = "فعّلها من أمن Windows > أمان الجهاز > عزل النواة > «قايمة حظر برامج التشغيل المعرّضة للخطر من Microsoft».";
+        f.evidence = {"VulnerableDriverBlocklistEnable = 0", std::string("Memory integrity: ") + (!kp.hvci.has_value() ? "unknown" : *kp.hvci ? "on" : "off")};
+        f.attack = {"T1068"};
+        out.push_back(f);
+    }
+    return out;
 }
 
 std::vector<Finding> checkKnownMalware(const std::vector<Autostart>& items, const Pack& pack) {

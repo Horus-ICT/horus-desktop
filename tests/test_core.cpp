@@ -22,6 +22,9 @@ int main() {
     EQ(exeFromCommand(R"(system32\DRIVERS\acpi.sys)"), std::string(R"(C:\Windows\system32\DRIVERS\acpi.sys)"));
     EQ(exeFromCommand("   "), std::string(""));
     EQ(exeFromCommand("notepad"), std::string("notepad"));
+    // unquoted driver paths with spaces, as seen on a real Windows runner (KtlLogger, LeasLayr)
+    EQ(exeFromCommand(R"(C:\Program Files\Microsoft Service Fabric\bin\Fabric\Fabric.Code\KtlLogger.sys)"),
+       std::string(R"(C:\Program Files\Microsoft Service Fabric\bin\Fabric\Fabric.Code\KtlLogger.sys)"));
 
     // where any program can write
     CHECK(userWritable(R"(C:\Users\x\AppData\Local\Temp\a.exe)"));
