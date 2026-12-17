@@ -37,8 +37,8 @@ jobs:
           $enc = 'VwByAGkAdABlAC0ATwB1AHQAcAB1AHQAIABoAG8AcgB1AHMALQB0AGUAcwB0AA=='   # Write-Output horus-test
           schtasks /Create /F /RU SYSTEM /SC ONCE /SD 01/01/2030 /ST 00:00 /TN "HorusTest\Enc" /TR "powershell.exe -NoProfile -WindowStyle Hidden -EncodedCommand $enc"
           schtasks /Create /F /RU SYSTEM /SC ONCE /SD 01/01/2030 /ST 00:00 /TN "HorusTest\Vbs" /TR "wscript.exe //B $env:TEMP\horus-test.vbs"
-          # a firewall rule opening a program in Temp, and (where Defender runs) an exclusion for a Temp folder
-          New-NetFirewallRule -DisplayName "HorusTestFw" -Direction Inbound -Action Allow -Program "$env:TEMP\horus-test\fw.exe" | Out-Null
+          # a firewall rule opening a program in C:\Users\Public, and (where Defender runs) an exclusion for a Temp folder
+          New-NetFirewallRule -DisplayName "HorusTestFw" -Direction Inbound -Action Allow -Program "C:\Users\Public\horus-test\fw.exe" | Out-Null
           $mp = $null; try { $mp = Get-MpComputerStatus -ErrorAction Stop } catch { }
           if ($mp) { Add-MpPreference -ExclusionPath "$env:TEMP\horus-test-excl"; "defender=1" | Out-File planted.txt } else { "defender=0" | Out-File planted.txt }
           Get-Content planted.txt

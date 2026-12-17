@@ -16,7 +16,7 @@ Nothing is stored and nothing is sent. Authenticode is checked without revocatio
 - `tests/test_core.cpp`: command-line parsing, writable folders, v0.7's judgement, autostart and remote-tool findings, JSON.
 - CI scans a fresh `windows-latest` runner: at least 5 items must be read, and no program under `C:\Windows\` may be flagged.
 - CI plants two harmless tasks shaped like malware persistence (an encoded PowerShell that only prints a word, a VBS from Temp that does not exist; never triggered) and the scan must read both and flag both as high; they are removed afterwards.
-- CI also adds an inbound allow rule for a program in Temp and, where Defender runs, an exclusion for a Temp folder; the scan must read three firewall profiles and Defender's state and flag both; they are removed afterwards.
+- CI also adds an inbound allow rule for a program in C:\Users\Public and, where Defender runs, an exclusion for a Temp folder; the scan must read three firewall profiles and Defender's state and flag both; they are removed afterwards.
 
 ## Next (from the plan)
 Phase 1 adds the rest of v0.7's checks (drivers, KEV, event logs, home network),
