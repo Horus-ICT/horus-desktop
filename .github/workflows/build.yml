@@ -96,7 +96,7 @@ jobs:
           # network: a hosts entry pointing a real C2 domain from the signed pack at this machine (no lookup ever leaves the runner),
           # a proxy switched on for this user, and a self-signed root added to the machine's trusted roots
           $c2 = ((Get-Content (Join-Path $env:LOCALAPPDATA 'HorusShield\intel\horus-intel.json') -Raw | ConvertFrom-Json).c2.domains | Select-Object -First 1).d
-          Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "\r\n127.0.0.1 $c2"
+          Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`r`n127.0.0.1 $c2"
           ipconfig /flushdns | Out-Null; Resolve-DnsName $c2 -ErrorAction SilentlyContinue | Out-Null
           "c2=$c2" | Add-Content planted.txt
           $is = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
