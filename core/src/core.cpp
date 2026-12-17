@@ -34,7 +34,7 @@ std::string exeFromCommand(const std::string& commandIn, const std::string& syst
         const auto end = c.find('"', 1);
         p = end == std::string::npos ? c.substr(1) : c.substr(1, end - 1);
     } else {
-        static const std::regex ext(R"(^(.+?\.(exe|dll|bat|cmd|ps1|vbs|js|com|scr))(\s|$|,))", std::regex::icase);
+        static const std::regex ext(R"(^(.+?\.(exe|dll|sys|cpl|ocx|bat|cmd|ps1|vbs|js|com|scr))(\s|$|,))", std::regex::icase);
         std::smatch m;
         if (std::regex_search(c, m, ext)) p = m[1].str();
         else p = c.substr(0, c.find_first_of(" \t"));
