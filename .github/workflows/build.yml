@@ -62,6 +62,14 @@ jobs:
           New-Item -ItemType Directory -Force C:\Users\Public\horus-test | Out-Null
           Set-Content C:\Users\Public\horus-test\horus-test.sys "not a driver"
           sc.exe create HorusTestDrv type= kernel start= demand binPath= C:\Users\Public\horus-test\horus-test.sys
+          # an old WinRAR as Windows would list it (an Uninstall entry only, no program): exploited by ransomware gangs
+          $u = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\HorusTestWinRAR'
+          New-Item -Force $u | Out-Null
+          Set-ItemProperty $u DisplayName 'WinRAR 6.02 (64-bit)'; Set-ItemProperty $u DisplayVersion '6.02.0'; Set-ItemProperty $u Publisher 'win.rar GmbH'
+          # an end-of-life Python as Windows would list it (Uninstall entry only)
+          $u = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\HorusTestPython'
+          New-Item -Force $u | Out-Null
+          Set-ItemProperty $u DisplayName 'Python 3.8.10 (64-bit)'; Set-ItemProperty $u DisplayVersion '3.8.10150.0'
           New-NetFirewallRule -DisplayName "HorusTestFw" -Direction Inbound -Action Allow -Program "C:\Users\Public\horus-test\fw.exe" | Out-Null
           $mp = $null; try { $mp = Get-MpComputerStatus -ErrorAction Stop } catch { }
           if ($mp) { Add-MpPreference -ExclusionPath "$env:TEMP\horus-test-excl"; "defender=1" | Out-File planted.txt } else { "defender=0" | Out-File planted.txt }
@@ -105,6 +113,20 @@ jobs:
           if (-not $drv) { Write-Error "Unsigned driver in a writable folder not caught"; exit 1 }
           $lol = @($f.findings | Where-Object { $_.key -like 'lol-driver:*' }); Write-Host "LOLDrivers matches on the runner: $($lol.Count)"; $lol | ForEach-Object { Write-Host $_.title }
           Write-Host "unsigned driver caught"
+          # installed software read and matched against CISA KEV from the signed pack
+          $sl = (Select-String -Path inventory.txt -Pattern '^software\t').Line; Write-Host $sl
+          if ([int]([regex]::Match($sl, 'installed=(\d+)').Groups[1].Value) -lt 20) { Write-Error "Too few programs read"; exit 1 }
+          $kev = $f.findings | Where-Object { $_.key -eq 'kev:WinRAR' -and $_.sev -eq 'crit' -and ($_.evidence -join ' ') -match 'CVE-2023-38831' }
+          if (-not $kev) { Write-Error "Old WinRAR not matched against KEV"; exit 1 }
+          @($f.findings | Where-Object { $_.key -like 'kev:*' }) | ForEach-Object { Write-Host "KEV: $($_.title)" }
+          Write-Host "old WinRAR caught"
+          # end of support: the planted Python 3.8 is listed; the runner is Windows Server, so no Windows-version finding
+          $eol = $f.findings | Where-Object { $_.key -eq 'eol-apps' -and ($_.evidence -join ' ') -match 'Python 3\.8: ' }
+          if (-not $eol) { Write-Error "End-of-life Python 3.8 not listed"; exit 1 }
+          $ol = (Select-String -Path inventory.txt -Pattern '^os\t').Line; Write-Host $ol
+          if ($ol -notmatch 'build=\d{5}\.\d+' -or $ol -notmatch 'type=Server') { Write-Error "Windows version not read"; exit 1 }
+          if ($f.findings | Where-Object { $_.key -like 'os-*' }) { Write-Error "Windows Server was judged as a client"; exit 1 }
+          Write-Host "end-of-life Python caught, Server skipped"
       - name: Remove test tasks
         if: always()
         shell: pwsh
@@ -113,6 +135,8 @@ jobs:
           schtasks /Delete /F /TN "HorusTest\Vbs" 2>$null
           Remove-NetFirewallRule -DisplayName "HorusTestFw" -ErrorAction SilentlyContinue
           sc.exe delete HorusTestDrv 2>$null
+          Remove-Item -Force 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\HorusTestWinRAR' -ErrorAction SilentlyContinue
+          Remove-Item -Force 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\HorusTestPython' -ErrorAction SilentlyContinue
           Remove-Item -Recurse -Force C:\Users\Public\horus-test -ErrorAction SilentlyContinue
           try { Remove-MpPreference -ExclusionPath "$env:TEMP\horus-test-excl" -ErrorAction Stop } catch { }
           exit 0

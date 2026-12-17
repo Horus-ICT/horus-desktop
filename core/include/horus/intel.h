@@ -20,11 +20,53 @@ bool allowedHost(const std::string& host);
 
 struct Driver { std::string name, category, id; };   // category: "malicious" or "vulnerable"; id: the loldrivers.io page
 
+/** One version range of an exploited flaw (CISA KEV joined with NVD in horus-intel). */
+struct KevRange {
+    std::string startIncluding, startExcluding, endExcluding, endIncluding, exact;
+    std::string cve, dateAdded, desc;
+    bool ransomware = false;
+    double epss = -1;
+};
+
+struct KevApp {
+    std::string name, match;   // match: case-insensitive regex on the installed program's display name
+    std::vector<KevRange> ranges;
+};
+
+/** A program as Windows lists it under Uninstall. */
+struct InstalledApp {
+    std::string name, version, publisher, location;
+};
+
+/** A product whose support cycles end (endoflife.date in horus-intel). */
+struct EolProduct {
+    std::string label, match, from;   // from: "name" (regex groups joined by '.') or "version" (first [parts] numbers)
+    int parts = 1;
+    std::vector<std::pair<std::string, std::string>> cycles;   // cycle -> end of support (YYYY-MM-DD)
+};
+struct EolStatic { std::string label, match, eol; };   // products that ended completely (Flash, Silverlight, ...)
+
+struct WinCycle { std::string cycle, label, edition, eol; int build = 0; };   // edition: "w", "e", "iot"
+struct WinBuild { int ubr = 0; std::string date, kb; };
+
+/** This Windows, from HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion. */
+struct OsInfo {
+    int build = 0, ubr = 0;
+    std::string editionId, productName, installationType, displayVersion;
+    bool insider = false;
+};
+
 /** What the Windows scan uses from a verified pack. */
 struct Pack {
     std::string generatedAt;                       // ISO 8601, compared to refuse an older pack (no rollback)
     std::set<std::string> malwareSha256;           // lowercase hex
     std::map<std::string, Driver> drivers;         // lowercase sha256 -> driver
+    std::vector<KevApp> kevApps;
+    std::string kevCatalog;                        // CISA catalog version
+    std::vector<EolProduct> eolProducts;
+    std::vector<EolStatic> eolStatic;
+    std::vector<WinCycle> winCycles;
+    std::map<int, std::vector<WinBuild>> winBuilds;   // build -> monthly updates
     bool loaded = false;
 };
 
@@ -55,6 +97,30 @@ struct KernelProtection {
  * that exists (high, indicator), and the blocklist switched off (medium; high when a vulnerable driver is present).
  */
 std::vector<Finding> checkDrivers(const std::vector<DriverItem>& drivers, const Pack& pack, const KernelProtection& kp);
+
+/** Compares versions by their numeric parts (missing parts are 0), as v0.7 did: -1, 0 or 1. */
+int compareVersion(const std::string& a, const std::string& b);
+
+/** v0.7's range test: exact, else start bounds, then the end bound; a range with no end matches nothing. */
+bool inRange(const std::string& version, const KevRange& r);
+
+/**
+ * Installed programs whose version is in a range with an exploited flaw (v0.7 kev rule): high, critical when a ransomware
+ * gang uses one of the flaws. The version comes from DisplayVersion, else from the name.
+ */
+std::vector<Finding> checkKev(const std::vector<InstalledApp>& apps, const Pack& pack);
+
+/** Installed programs whose support ended before [today] (YYYY-MM-DD): one medium finding listing them (v0.7 eol-apps). */
+std::vector<Finding> checkEol(const std::vector<InstalledApp>& apps, const Pack& pack, const std::string& today);
+
+/** The support cycle of this Windows: "e" for Enterprise/Education, "iot" for IoT, "w" otherwise; LTSC editions take the -lts cycle. */
+const WinCycle* windowsCycle(const OsInfo& os, const Pack& pack);
+
+/**
+ * v0.7's Windows rules: this version out of support (high; medium when the machine still gets monthly updates after the end,
+ * as with ESU) and missing cumulative updates (over 20 days behind: low, over 45: high). Server and Insider builds are skipped.
+ */
+std::vector<Finding> checkWindows(const OsInfo& os, const Pack& pack, const std::string& today);
 
 /** Autostarts whose file SHA-256 is a known malware hash in the pack: critical, an indicator. */
 std::vector<Finding> checkKnownMalware(const std::vector<Autostart>& items, const Pack& pack);
