@@ -17,7 +17,18 @@ int main(int argc, char** argv) {
     items.insert(items.end(), svc.begin(), svc.end());
     auto tasks = horus::win::scheduledTasks();
     items.insert(items.end(), tasks.begin(), tasks.end());
+    const auto av = horus::win::antivirus();
+    std::vector<horus::FirewallProfile> fwp;
+    std::vector<horus::FirewallRule> fwr;
+    horus::win::firewall(fwp, fwr);
     if (inventory) {
+        std::printf("defender\tread=%d\trealtime=%d\tamservice=%d\ttamper=%s\tsigage=%d\texclusions=%zu\thidden=%d\tthreats=%zu\n", av.defenderRead,
+                    av.realTime, av.amService, av.tamper ? (*av.tamper ? "1" : "0") : "?", av.signatureAgeDays, av.exclusions.size(),
+                    av.exclusionsHidden, av.threats.size());
+        std::printf("securitycenter\tread=%d\tproducts=%zu\n", av.securityCenterRead, av.products.size());
+        for (const auto& p : av.products) std::printf("av\t%s\tenabled=%d\tuptodate=%d\n", p.name.c_str(), p.enabled, p.upToDate);
+        for (const auto& p : fwp) std::printf("fwprofile\t%s\tenabled=%d\tinboundblocked=%d\n", p.name.c_str(), p.enabled, p.inboundBlocked);
+        std::printf("fwrules\tinbound-allow=%zu\n", fwr.size());
         // what was read, for the CI log: kind, name, signature, path (no hashes, no user data beyond paths)
         for (const auto& a : items) std::printf("%s\t%s\t%s\t%s\n", a.kind.c_str(), a.name.c_str(), a.file.signature.c_str(), a.file.path.c_str());
         std::printf("items=%zu\n", items.size());
@@ -27,6 +38,10 @@ int main(int argc, char** argv) {
     auto fs = horus::checkAutostarts(items, &unsignedCount);
     auto rat = horus::checkRemoteTools(items);
     fs.insert(fs.end(), rat.begin(), rat.end());
+    auto avf = horus::checkAntivirus(av);
+    fs.insert(fs.end(), avf.begin(), avf.end());
+    auto fwf = horus::checkFirewall(fwp, fwr);
+    fs.insert(fs.end(), fwf.begin(), fwf.end());
     auto hosts = horus::checkScriptHosts(items);
     fs.insert(fs.end(), hosts.begin(), hosts.end());
     std::printf("%s\n", horus::toJson(fs).c_str());

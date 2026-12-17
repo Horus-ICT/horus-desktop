@@ -203,6 +203,169 @@ std::vector<Finding> checkRemoteTools(const std::vector<Autostart>& items) {
     return out;
 }
 
+std::vector<Finding> checkAntivirus(const AvState& s) {
+    std::vector<Finding> out;
+    std::vector<std::string> others;
+    for (const auto& p : s.products)
+        if (!p.isDefender && p.enabled) others.push_back(p.name);
+
+    if (s.defenderRead && (!s.realTime || !s.amService) && others.empty()) {
+        Finding f;
+        f.key = "defender-off";
+        f.sev = Sev::Crit;
+        f.ioc = true;
+        f.title = "الحماية اللحظية في Microsoft Defender مقفولة، ومفيش برنامج حماية تاني شغال";
+        f.why = "أول حاجة أي برنامج ضار بيعملها إنه يقفل الحماية. والجهاز دلوقتي من غير أي حماية لحظية.";
+        f.todo = "شغّل الحماية اللحظية من أمن Windows. ولو اتقفلت تاني لوحدها، اعتبر الجهاز مخترق واطلب متخصص.";
+        f.evidence = {std::string("RealTimeProtection = ") + (s.realTime ? "True" : "False"), std::string("AMServiceEnabled = ") + (s.amService ? "True" : "False"),
+                      s.securityCenterRead ? "Other antivirus on: none" : "Other antivirus: Security Center not available"};
+        f.attack = {"T1562.001"};
+        out.push_back(f);
+    }
+    for (const auto& p : s.products) {
+        if (p.isDefender) continue;
+        if (!p.enabled && others.empty() && !(s.defenderRead && s.realTime)) {
+            Finding f;
+            f.key = "av-off:" + p.name;
+            f.sev = Sev::High;
+            f.title = "برنامج الحماية «" + p.name + "» متسطب بس مقفول";
+            f.why = "برنامج حماية مقفول مش بيحمي، وكمان بيخلّي Windows يفتكر إن فيه حماية.";
+            f.todo = "افتح البرنامج وشغّل الحماية، أو امسحه علشان Defender يشتغل مكانه.";
+            f.evidence = {"Product: " + p.name, "Enabled: False"};
+            f.attack = {"T1562.001"};
+            out.push_back(f);
+        } else if (p.enabled && !p.upToDate) {
+            Finding f;
+            f.key = "av-outdated:" + p.name;
+            f.sev = Sev::Med;
+            f.title = "برنامج الحماية «" + p.name + "» مش متحدّث";
+            f.why = "برنامج الحماية من غير تحديثات مش بيعرف البرامج الضارة الجديدة. وكتير بيحصل ده لما الاشتراك يخلص.";
+            f.todo = "حدّث البرنامج أو جدّد الاشتراك. لو مش هتجدّد، امسحه وDefender هيشتغل لوحده ببلاش.";
+            f.evidence = {"Product: " + p.name, "UpToDate: False"};
+            f.attack = {"T1562.001"};
+            out.push_back(f);
+        }
+    }
+    if (s.defenderRead && s.realTime && s.tamper.has_value() && !*s.tamper) {
+        Finding f;
+        f.key = "tamper-off";
+        f.sev = Sev::High;
+        f.title = "Tamper Protection مقفولة";
+        f.why = "من غيرها أي برنامج بصلاحيات Administrator يقدر يقفل Defender.";
+        f.todo = "فعّلها من أمن Windows > الحماية من الفيروسات > إدارة الإعدادات.";
+        f.evidence = {"IsTamperProtected = False"};
+        f.attack = {"T1562.001"};
+        out.push_back(f);
+    }
+    if (s.defenderRead && s.realTime && s.signatureAgeDays > 7) {
+        Finding f;
+        f.key = "defender-signatures-old";
+        f.sev = Sev::Med;
+        f.title = "تعريفات Defender عمرها " + std::to_string(s.signatureAgeDays) + " يوم";
+        f.why = "التعريفات القديمة مش بتعرف البرامج الضارة الجديدة. غالبًا Windows Update واقف.";
+        f.todo = "افتح أمن Windows > الحماية من الفيروسات > تحديثات الحماية، ودوس «ابحث عن تحديثات».";
+        f.evidence = {"AntivirusSignatureAge = " + std::to_string(s.signatureAgeDays)};
+        f.attack = {"T1562.001"};
+        out.push_back(f);
+    }
+    std::vector<std::string> ex;
+    for (const auto& e : s.exclusions)
+        if (!e.empty() && e.rfind("N/A", 0) != 0) ex.push_back(e);
+    if (!ex.empty()) {
+        std::vector<std::string> writable;
+        for (const auto& e : ex) {
+            const std::string l = lower(e);
+            if (userWritable(e) || l.rfind("%appdata%", 0) == 0 || l.rfind("%localappdata%", 0) == 0 || l.rfind("%temp%", 0) == 0 ||
+                l.rfind("%userprofile%", 0) == 0 || l.rfind("%programdata%", 0) == 0 || l == "c:\\" || l == "c:" || l.rfind("c:\\users", 0) == 0 ||
+                l == "*.exe" || l == "*.dll" || l == "*.ps1" || l == "*.vbs" || l == "*.js" || l == "*.bat" || l == "*.scr")
+                writable.push_back(e);
+        }
+        Finding f;
+        f.key = "defender-exclusions";
+        f.sev = writable.empty() ? Sev::Med : Sev::High;
+        f.title = "Defender مستثني " + std::to_string(ex.size()) + " من الفحص" + (writable.empty() ? "" : "، منهم أماكن أو أنواع ملفات أي برنامج يقدر يستخدمها");
+        f.why = "أي ملف في مكان مستثنى مش بيتفحص. والبرامج الضارة بتضيف استثناءات لنفسها، أو بتدوّر على الموجودة.";
+        f.todo = "راجع كل استثناء من أمن Windows > الحماية من الفيروسات > الاستثناءات. خلّي اللي إنت عارفه وشيل الباقي.";
+        f.evidence = {"Exclusions: " + std::to_string(ex.size())};
+        for (size_t i = 0; i < ex.size() && i < 12; ++i) f.evidence.push_back("Exclusion: " + ex[i]);
+        for (const auto& w : writable) f.evidence.push_back("Risky: " + w);
+        f.attack = {"T1562.001"};
+        out.push_back(f);
+    }
+    if (!s.threats.empty()) {
+        Finding f;
+        f.key = "defender-threats";
+        f.sev = s.activeThreats ? Sev::Crit : Sev::High;
+        f.ioc = s.activeThreats > 0;
+        f.title = "Defender لقى " + std::to_string(s.threats.size()) + " تهديد على الجهاز" + (s.activeThreats ? "، منهم اللي لسه نشط أو اشتغل" : "");
+        f.why = "تهديد اشتغل أو لسه نشط معناه إن فيه برنامج ضار اشتغل فعلًا على الجهاز.";
+        f.todo = "افتح أمن Windows > محفوظات الحماية، واتأكد إن كل تهديد اتشال، واعمل فحص كامل (Full scan).";
+        for (size_t i = 0; i < s.threats.size() && i < 8; ++i) f.evidence.push_back(s.threats[i]);
+        f.attack = {"T1204"};
+        out.push_back(f);
+    }
+    return out;
+}
+
+std::vector<Finding> checkFirewall(const std::vector<FirewallProfile>& profiles, const std::vector<FirewallRule>& rules) {
+    std::vector<Finding> out;
+    for (const auto& p : profiles) {
+        const bool pub = lower(p.name) == "public";
+        if (!p.enabled) {
+            Finding f;
+            f.key = "firewall-off:" + p.name;
+            f.sev = pub ? Sev::High : Sev::Med;
+            f.title = "الـ Firewall مقفول على شبكات " + p.name;
+            f.why = pub ? "شبكات Public زي الكافيهات والمطارات، وأي حد عليها يقدر يوصل للجهاز مباشرة."
+                        : "من غير Firewall أي جهاز على نفس الشبكة يقدر يوصل للخدمات اللي على جهازك.";
+            f.todo = "شغّله من أمن Windows > جدار الحماية وحماية الشبكة.";
+            f.evidence = {"Profile: " + p.name, "Enabled: False"};
+            f.attack = {"T1562.004"};
+            out.push_back(f);
+        } else if (!p.inboundBlocked) {
+            Finding f;
+            f.key = "firewall-inbound-allow:" + p.name;
+            f.sev = pub ? Sev::High : Sev::Med;
+            f.title = "الـ Firewall على شبكات " + p.name + " بيسمح بأي اتصال داخل من الأول";
+            f.why = "الوضع الطبيعي إنه يمنع أي اتصال داخل إلا اللي ليه قاعدة. كده هو شغال بالاسم بس.";
+            f.todo = "رجّع إعدادات الـ Firewall للافتراضي من أمن Windows > جدار الحماية > استعادة الإعدادات الافتراضية.";
+            f.evidence = {"Profile: " + p.name, "DefaultInboundAction: Allow"};
+            f.attack = {"T1562.004"};
+            out.push_back(f);
+        }
+    }
+    std::vector<std::string> user, broad;
+    for (const auto& r : rules) {
+        if (r.builtIn || r.program.empty() || lower(r.program) == "any") continue;
+        const std::string line = r.name + " -> " + r.program + " (" + r.profiles + ", " + r.protocol + ")";
+        if (userWritable(r.program)) user.push_back(line);
+        else if (lower(r.profiles) == "any" && lower(r.protocol) == "any") broad.push_back(line);
+    }
+    if (!user.empty()) {
+        Finding f;
+        f.key = "firewall-user-programs";
+        f.sev = Sev::Med;
+        f.title = "قواعد Firewall بتسمح بالاتصالات الداخلة لبرامج في فولدرات المستخدم (" + std::to_string(user.size()) + ")";
+        f.why = "البرامج اللي في Downloads أو AppData أو Temp مش متسطبة رسميًا، وفتح الـ Firewall ليها خطر.";
+        f.todo = "امسح القواعد دي لو مش عارف البرنامج.";
+        for (size_t i = 0; i < user.size() && i < 8; ++i) f.evidence.push_back(user[i]);
+        f.attack = {"T1562.004"};
+        out.push_back(f);
+    }
+    if (!broad.empty()) {
+        Finding f;
+        f.key = "firewall-broad";
+        f.sev = Sev::Med;
+        f.title = "قواعد Firewall مفتوحة على كل الشبكات وكل البروتوكولات (" + std::to_string(broad.size()) + ")";
+        f.why = "القواعد دي بتسمح بالاتصال بالبرنامج حتى وإنت على شبكة عامة زي كافيه أو مطار.";
+        f.todo = "قصّر كل قاعدة على Private بس، أو امسحها لو البرنامج مش محتاجها.";
+        for (size_t i = 0; i < broad.size() && i < 8; ++i) f.evidence.push_back(broad[i]);
+        f.attack = {"T1133"};
+        out.push_back(f);
+    }
+    return out;
+}
+
 static std::string esc(const std::string& s) {
     std::string o;
     for (unsigned char c : s) {

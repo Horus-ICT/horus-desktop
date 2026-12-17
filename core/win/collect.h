@@ -9,6 +9,10 @@ std::vector<Autostart> runKeysAndStartup();
 std::vector<Autostart> services();
 /** Scheduled tasks outside \Microsoft\ (as v0.7), one item per program action, read through the Task Scheduler COM API. */
 std::vector<Autostart> scheduledTasks();
+/** Defender (status, exclusions, threats) and Security Center's antivirus list, through WMI. */
+AvState antivirus();
+/** Firewall profiles and the enabled inbound allow rules, through the firewall COM API. */
+void firewall(std::vector<FirewallProfile>& profiles, std::vector<FirewallRule>& inboundAllow);
 /** Fills exists, Authenticode status, signer and SHA-256 for a path (signature checked from the file, no network). */
 FileInfo fileInfo(const std::string& path);
 /** Environment variables in a command line expanded the way Windows does. */

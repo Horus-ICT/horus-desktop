@@ -37,6 +37,11 @@ jobs:
           $enc = 'VwByAGkAdABlAC0ATwB1AHQAcAB1AHQAIABoAG8AcgB1AHMALQB0AGUAcwB0AA=='   # Write-Output horus-test
           schtasks /Create /F /RU SYSTEM /SC ONCE /SD 01/01/2030 /ST 00:00 /TN "HorusTest\Enc" /TR "powershell.exe -NoProfile -WindowStyle Hidden -EncodedCommand $enc"
           schtasks /Create /F /RU SYSTEM /SC ONCE /SD 01/01/2030 /ST 00:00 /TN "HorusTest\Vbs" /TR "wscript.exe //B $env:TEMP\horus-test.vbs"
+          # a firewall rule opening a program in C:\Users\Public, and (where Defender runs) an exclusion for a Temp folder
+          New-NetFirewallRule -DisplayName "HorusTestFw" -Direction Inbound -Action Allow -Program "C:\Users\Public\horus-test\fw.exe" | Out-Null
+          $mp = $null; try { $mp = Get-MpComputerStatus -ErrorAction Stop } catch { }
+          if ($mp) { Add-MpPreference -ExclusionPath "$env:TEMP\horus-test-excl"; "defender=1" | Out-File planted.txt } else { "defender=0" | Out-File planted.txt }
+          Get-Content planted.txt
       # a real Windows machine: the collectors must read it without crashing, and Windows' own programs must not be flagged
       - name: Scan the runner
         shell: pwsh
@@ -58,12 +63,25 @@ jobs:
           if (-not $enc) { Write-Error "Encoded PowerShell task not caught"; exit 1 }
           if (-not $vbs) { Write-Error "VBS-from-Temp task not caught"; exit 1 }
           Write-Host "test tasks caught: $($enc.key), $($vbs.key)"
+          # firewall and Defender were read, and the planted rule and exclusion were caught
+          if (@(Select-String -Path inventory.txt -Pattern '^fwprofile\t').Count -ne 3) { Write-Error "Firewall profiles not read"; exit 1 }
+          $fw = $f.findings | Where-Object { $_.key -eq 'firewall-user-programs' -and ($_.evidence -join ' ') -match 'HorusTestFw' }
+          if (-not $fw) { Write-Error "Firewall rule for a program in Temp not caught"; exit 1 }
+          if ((Get-Content planted.txt) -match 'defender=1') {
+            if (-not (Select-String -Path inventory.txt -Pattern '^defender\tread=1')) { Write-Error "Defender runs but was not read"; exit 1 }
+            $ex = $f.findings | Where-Object { $_.key -eq 'defender-exclusions' -and $_.sev -eq 'high' -and ($_.evidence -join ' ') -match 'horus-test-excl' }
+            if (-not $ex) { Write-Error "Defender exclusion in Temp not caught"; exit 1 }
+            Write-Host "defender exclusion caught"
+          } else { Write-Host "Defender not running on this runner: exclusion check skipped" }
+          Write-Host "firewall rule caught"
       - name: Remove test tasks
         if: always()
         shell: pwsh
         run: |
           schtasks /Delete /F /TN "HorusTest\Enc" 2>$null
           schtasks /Delete /F /TN "HorusTest\Vbs" 2>$null
+          Remove-NetFirewallRule -DisplayName "HorusTestFw" -ErrorAction SilentlyContinue
+          try { Remove-MpPreference -ExclusionPath "$env:TEMP\horus-test-excl" -ErrorAction Stop } catch { }
           exit 0
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
