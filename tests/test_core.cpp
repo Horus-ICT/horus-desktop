@@ -109,6 +109,62 @@ int main() {
         CHECK(checkScriptHosts(ep).empty());
     }
 
+    // antivirus: Defender off is critical only when nothing else protects the machine
+    {
+        auto keys = [](const std::vector<Finding>& v) { std::string k; for (const auto& f : v) k += f.key + "|"; return k; };
+        AvState off; off.defenderRead = true; off.realTime = false; off.amService = true;
+        auto a = checkAntivirus(off);
+        CHECK(a.size() == 1 && a[0].key == "defender-off" && a[0].sev == Sev::Crit && a[0].ioc);
+
+        AvState eset = off; eset.securityCenterRead = true;
+        eset.products = {{"Windows Defender", false, true, true}, {"ESET Security", true, true, false}};
+        CHECK(checkAntivirus(eset).empty());                         // Defender off by design, ESET in charge
+
+        AvState expired = eset; expired.products[1].upToDate = false;
+        EQ(keys(checkAntivirus(expired)), std::string("av-outdated:ESET Security|"));
+
+        AvState kOff = off; kOff.securityCenterRead = true;
+        kOff.products = {{"Windows Defender", false, true, true}, {"Kaspersky", false, true, false}};
+        EQ(keys(checkAntivirus(kOff)), std::string("defender-off|av-off:Kaspersky|"));
+
+        AvState good; good.defenderRead = true; good.realTime = good.amService = true; good.tamper = true; good.signatureAgeDays = 1;
+        good.exclusions = {"N/A: Must be an administrator to view exclusions"};
+        CHECK(checkAntivirus(good).empty());
+
+        AvState weak = good; weak.tamper = false; weak.signatureAgeDays = 30;
+        weak.exclusions = {"C:\\Program Files\\Vendor", "C:\\Users\\x\\AppData\\Local\\Temp\\g", "*.exe"};
+        weak.threats = {"Trojan:Win32/Wacatac  active=True  executed=True"}; weak.activeThreats = 1;
+        auto w = checkAntivirus(weak);
+        EQ(keys(w), std::string("tamper-off|defender-signatures-old|defender-exclusions|defender-threats|"));
+        if (w.size() == 4) { CHECK(w[2].sev == Sev::High); CHECK(w[3].sev == Sev::Crit && w[3].ioc); }
+
+        AvState onlyVendor = good; onlyVendor.exclusions = {"C:\\Program Files\\Vendor"};
+        auto ov = checkAntivirus(onlyVendor);
+        CHECK(ov.size() == 1 && ov[0].sev == Sev::Med);
+    }
+
+    // firewall
+    {
+        std::vector<FirewallProfile> p = {{"Domain", true, true}, {"Private", true, true}, {"Public", false, true}};
+        std::vector<FirewallRule> r = {
+            {"Game", "C:\\Users\\x\\Downloads\\game\\game.exe", "Any", "Any", "", false},
+            {"Server", "C:\\Tools\\srv.exe", "Any", "Any", "", false},
+            {"Narrow", "C:\\Tools\\n.exe", "Private", "TCP", "8080", false},
+            {"Core Networking", "C:\\Windows\\System32\\svchost.exe", "Any", "Any", "", true},
+        };
+        auto f = checkFirewall(p, r);
+        CHECK(f.size() == 3);
+        if (f.size() == 3) {
+            CHECK(f[0].key == "firewall-off:Public" && f[0].sev == Sev::High);
+            CHECK(f[1].key == "firewall-user-programs" && f[1].evidence.size() == 1);
+            CHECK(f[2].key == "firewall-broad" && f[2].evidence.size() == 1);
+        }
+        std::vector<FirewallProfile> open = {{"Private", true, false}};
+        auto o = checkFirewall(open, {});
+        CHECK(o.size() == 1 && o[0].key == "firewall-inbound-allow:Private" && o[0].sev == Sev::Med);
+        CHECK(checkFirewall({{"Domain", true, true}, {"Private", true, true}, {"Public", true, true}}, {}).empty());
+    }
+
     std::printf("%d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }

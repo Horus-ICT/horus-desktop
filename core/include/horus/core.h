@@ -72,6 +72,45 @@ std::string remoteTool(const std::string& text);
 /** Findings for remote-control tools seen anywhere among the autostarts (installed, starting by itself). */
 std::vector<Finding> checkRemoteTools(const std::vector<Autostart>& items);
 
+/** An antivirus as Windows Security Center lists it (absent on Windows Server). */
+struct AvProduct {
+    std::string name;
+    bool enabled = false;
+    bool upToDate = true;
+    bool isDefender = false;
+};
+
+/** Microsoft Defender and the other antivirus products on the machine. */
+struct AvState {
+    bool defenderRead = false;          // Defender's WMI status could be read at all
+    bool realTime = false, amService = false;
+    std::optional<bool> tamper;         // unknown on some editions
+    int signatureAgeDays = -1;
+    std::vector<std::string> exclusions;   // paths, processes, and extensions written as "*.ext"
+    bool exclusionsHidden = false;      // not readable without administrator rights
+    std::vector<std::string> threats;   // "name  active=.. executed=.."
+    int activeThreats = 0;
+    bool securityCenterRead = false;
+    std::vector<AvProduct> products;
+};
+
+/** v0.7's Defender rules, corrected for another antivirus being in charge (Defender then switches itself off by design). */
+std::vector<Finding> checkAntivirus(const AvState& s);
+
+struct FirewallProfile {
+    std::string name;                   // "Domain", "Private", "Public"
+    bool enabled = true;
+    bool inboundBlocked = true;         // default inbound action is block
+};
+
+struct FirewallRule {
+    std::string name, program, profiles, protocol, ports;   // profiles: "Any" or e.g. "Private,Public"
+    bool builtIn = false;               // part of a Windows rule group
+};
+
+/** Profiles switched off or open by default, and inbound allow rules for programs in writable folders or open everywhere. */
+std::vector<Finding> checkFirewall(const std::vector<FirewallProfile>& profiles, const std::vector<FirewallRule>& inboundAllow);
+
 /** The findings as JSON (UTF-8), for the CLI and the tests. */
 std::string toJson(const std::vector<Finding>& findings);
 

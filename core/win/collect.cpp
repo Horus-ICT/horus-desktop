@@ -11,8 +11,11 @@
 #include <wintrust.h>
 #include <taskschd.h>
 #include <comdef.h>
+#include <wbemidl.h>
+#include <netfw.h>
 #include <mscat.h>
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -25,6 +28,7 @@
 #pragma comment(lib, "taskschd.lib")
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "oleaut32.lib")
+#pragma comment(lib, "wbemuuid.lib")
 
 namespace horus::win {
 
@@ -372,6 +376,170 @@ static void readTaskFolder(ITaskFolder* folder, const std::string& sr, std::vect
             Com<ITaskFolder> sub;
             if (SUCCEEDED(subs->get_Item(_variant_t(i), sub.put())) && sub) readTaskFolder(sub.p, sr, out, depth + 1);
         }
+    }
+}
+
+/** A WMI property as text: scalars give one value, string arrays give each element. */
+static std::vector<std::string> wmiValues(IWbemClassObject* o, const wchar_t* name) {
+    std::vector<std::string> out;
+    VARIANT v;
+    VariantInit(&v);
+    if (FAILED(o->Get(name, 0, &v, nullptr, nullptr))) return out;
+    if ((v.vt & VT_ARRAY) && v.parray) {
+        LONG lo = 0, hi = -1;
+        SafeArrayGetLBound(v.parray, 1, &lo);
+        SafeArrayGetUBound(v.parray, 1, &hi);
+        for (LONG i = lo; i <= hi; ++i) {
+            VARIANT e;
+            VariantInit(&e);
+            const VARTYPE t = static_cast<VARTYPE>(v.vt & ~VT_ARRAY);
+            if (t == VT_BSTR) {
+                BSTR b = nullptr;
+                if (SUCCEEDED(SafeArrayGetElement(v.parray, &i, &b)) && b) { out.push_back(utf8(std::wstring(b, SysStringLen(b)))); SysFreeString(b); }
+            }
+            VariantClear(&e);
+        }
+    } else if (v.vt != VT_NULL && v.vt != VT_EMPTY) {
+        VARIANT s;
+        VariantInit(&s);
+        if (SUCCEEDED(VariantChangeType(&s, &v, VARIANT_ALPHABOOL, VT_BSTR)) && s.bstrVal) out.push_back(utf8(std::wstring(s.bstrVal, SysStringLen(s.bstrVal))));
+        VariantClear(&s);
+    }
+    VariantClear(&v);
+    return out;
+}
+
+/** Runs a WQL query; calls [each] for every object. False when the namespace or class is not there. */
+template <class F>
+static bool wmiQuery(IWbemLocator* loc, const wchar_t* ns, const wchar_t* wql, F each) {
+    Com<IWbemServices> svc;
+    if (FAILED(loc->ConnectServer(_bstr_t(ns), nullptr, nullptr, nullptr, 0, nullptr, nullptr, svc.put())) || !svc) return false;
+    CoSetProxyBlanket(svc.p, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, nullptr, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, nullptr, EOAC_NONE);
+    Com<IEnumWbemClassObject> en;
+    if (FAILED(svc->ExecQuery(_bstr_t(L"WQL"), _bstr_t(wql), WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY, nullptr, en.put())) || !en) return false;
+    bool any = false;
+    for (;;) {
+        Com<IWbemClassObject> o;
+        ULONG got = 0;
+        if (en->Next(WBEM_INFINITE, 1, o.put(), &got) != WBEM_S_NO_ERROR || got == 0) break;
+        any = true;
+        each(o.p);
+    }
+    return any;
+}
+
+static std::string first(const std::vector<std::string>& v) { return v.empty() ? std::string() : v.front(); }
+static bool truthy(const std::vector<std::string>& v) { const std::string s = lower(first(v)); return s == "true" || s == "1"; }
+
+struct ComInit {
+    HRESULT hr;
+    ComInit() : hr(CoInitializeEx(nullptr, COINIT_MULTITHREADED)) {
+        CoInitializeSecurity(nullptr, -1, nullptr, nullptr, RPC_C_AUTHN_LEVEL_DEFAULT, RPC_C_IMP_LEVEL_IMPERSONATE, nullptr, EOAC_NONE, nullptr);
+    }
+    ~ComInit() { if (SUCCEEDED(hr)) CoUninitialize(); }
+};
+
+AvState antivirus() {
+    AvState s;
+    ComInit com;
+    Com<IWbemLocator> loc;
+    if (FAILED(CoCreateInstance(CLSID_WbemLocator, nullptr, CLSCTX_INPROC_SERVER, IID_IWbemLocator, reinterpret_cast<void**>(loc.put()))) || !loc) return s;
+    const wchar_t* def = L"ROOT\\Microsoft\\Windows\\Defender";
+    s.defenderRead = wmiQuery(loc.p, def, L"SELECT * FROM MSFT_MpComputerStatus", [&](IWbemClassObject* o) {
+        s.realTime = truthy(wmiValues(o, L"RealTimeProtectionEnabled"));
+        s.amService = truthy(wmiValues(o, L"AMServiceEnabled"));
+        const auto t = wmiValues(o, L"IsTamperProtected");
+        if (!t.empty()) s.tamper = truthy(t);
+        const std::string age = first(wmiValues(o, L"AntivirusSignatureAge"));
+        if (!age.empty()) s.signatureAgeDays = std::atoi(age.c_str());
+    });
+    wmiQuery(loc.p, def, L"SELECT * FROM MSFT_MpPreference", [&](IWbemClassObject* o) {
+        for (const wchar_t* k : {L"ExclusionPath", L"ExclusionProcess"})
+            for (auto& v : wmiValues(o, k)) { if (v.rfind("N/A", 0) == 0) s.exclusionsHidden = true; else s.exclusions.push_back(v); }
+        for (auto& v : wmiValues(o, L"ExclusionExtension")) {
+            if (v.rfind("N/A", 0) == 0) { s.exclusionsHidden = true; continue; }
+            s.exclusions.push_back("*." + (v.rfind(".", 0) == 0 ? v.substr(1) : v));
+        }
+    });
+    wmiQuery(loc.p, def, L"SELECT * FROM MSFT_MpThreat", [&](IWbemClassObject* o) {
+        const bool active = truthy(wmiValues(o, L"IsActive")), ran = truthy(wmiValues(o, L"DidThreatExecute"));
+        s.threats.push_back(first(wmiValues(o, L"ThreatName")) + "  active=" + (active ? "True" : "False") + "  executed=" + (ran ? "True" : "False"));
+        if (active || ran) ++s.activeThreats;
+    });
+    // Security Center: client Windows only. productState byte 2 = 0x10/0x11 when on, byte 1 = 0x00 when up to date.
+    s.securityCenterRead = wmiQuery(loc.p, L"ROOT\\SecurityCenter2", L"SELECT * FROM AntiVirusProduct", [&](IWbemClassObject* o) {
+        AvProduct p;
+        p.name = first(wmiValues(o, L"displayName"));
+        const unsigned long st = std::strtoul(first(wmiValues(o, L"productState")).c_str(), nullptr, 10);
+        p.enabled = ((st >> 12) & 0xF) == 1;
+        p.upToDate = ((st >> 4) & 0xF) == 0;
+        const std::string exe = lower(first(wmiValues(o, L"pathToSignedProductExe")));
+        p.isDefender = lower(p.name).find("defender") != std::string::npos || exe.find("windowsdefender") != std::string::npos;
+        s.products.push_back(p);
+    });
+    return s;
+}
+
+void firewall(std::vector<FirewallProfile>& profiles, std::vector<FirewallRule>& inboundAllow) {
+    ComInit com;
+    Com<INetFwPolicy2> pol;
+    if (FAILED(CoCreateInstance(__uuidof(NetFwPolicy2), nullptr, CLSCTX_INPROC_SERVER, __uuidof(INetFwPolicy2), reinterpret_cast<void**>(pol.put()))) || !pol) return;
+    const std::pair<NET_FW_PROFILE_TYPE2, const char*> kinds[] = {
+        {NET_FW_PROFILE2_DOMAIN, "Domain"}, {NET_FW_PROFILE2_PRIVATE, "Private"}, {NET_FW_PROFILE2_PUBLIC, "Public"}};
+    for (const auto& [k, name] : kinds) {
+        FirewallProfile p;
+        p.name = name;
+        VARIANT_BOOL on = VARIANT_TRUE;
+        if (SUCCEEDED(pol->get_FirewallEnabled(k, &on))) p.enabled = on != VARIANT_FALSE;
+        NET_FW_ACTION in = NET_FW_ACTION_BLOCK;
+        if (SUCCEEDED(pol->get_DefaultInboundAction(k, &in))) p.inboundBlocked = in == NET_FW_ACTION_BLOCK;
+        profiles.push_back(p);
+    }
+    Com<INetFwRules> rules;
+    if (FAILED(pol->get_Rules(rules.put())) || !rules) return;
+    Com<IUnknown> unk;
+    if (FAILED(rules->get__NewEnum(unk.put())) || !unk) return;
+    Com<IEnumVARIANT> en;
+    if (FAILED(unk->QueryInterface(IID_IEnumVARIANT, reinterpret_cast<void**>(en.put()))) || !en) return;
+    for (;;) {
+        VARIANT v;
+        VariantInit(&v);
+        ULONG got = 0;
+        if (en->Next(1, &v, &got) != S_OK || got == 0) break;
+        Com<INetFwRule> r;
+        if (v.vt == VT_DISPATCH && v.pdispVal) v.pdispVal->QueryInterface(__uuidof(INetFwRule), reinterpret_cast<void**>(r.put()));
+        VariantClear(&v);
+        if (!r) continue;
+        NET_FW_RULE_DIRECTION dir;
+        NET_FW_ACTION act;
+        VARIANT_BOOL en2 = VARIANT_FALSE;
+        if (FAILED(r->get_Direction(&dir)) || dir != NET_FW_RULE_DIR_IN) continue;
+        if (FAILED(r->get_Action(&act)) || act != NET_FW_ACTION_ALLOW) continue;
+        if (FAILED(r->get_Enabled(&en2)) || en2 == VARIANT_FALSE) continue;
+        Bstr name, app, ports, group;
+        r->get_Name(name.put());
+        r->get_ApplicationName(app.put());
+        r->get_LocalPorts(ports.put());
+        r->get_Grouping(group.put());
+        long prof = 0, proto = 0;
+        r->get_Profiles(&prof);
+        r->get_Protocol(&proto);
+        FirewallRule fr;
+        fr.name = utf8(name.str());
+        fr.program = expand(utf8(app.str()));
+        fr.ports = utf8(ports.str());
+        fr.builtIn = !group.str().empty();
+        if ((prof & 7) == 7 || prof == NET_FW_PROFILE2_ALL) fr.profiles = "Any";
+        else {
+            std::string p;
+            if (prof & NET_FW_PROFILE2_DOMAIN) p += "Domain,";
+            if (prof & NET_FW_PROFILE2_PRIVATE) p += "Private,";
+            if (prof & NET_FW_PROFILE2_PUBLIC) p += "Public,";
+            if (!p.empty()) p.pop_back();
+            fr.profiles = p;
+        }
+        fr.protocol = proto == 6 ? "TCP" : proto == 17 ? "UDP" : proto == 256 ? "Any" : std::to_string(proto);
+        inboundAllow.push_back(fr);
     }
 }
 
