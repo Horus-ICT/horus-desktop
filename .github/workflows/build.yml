@@ -105,6 +105,12 @@ jobs:
           $tmp = Join-Path $env:TEMP 'horus-test-root.cer'; Export-Certificate -Cert $cert -FilePath $tmp | Out-Null
           Import-Certificate -FilePath $tmp -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
           "root=$($cert.Thumbprint)" | Add-Content planted.txt
+          # a camera on the "home" network: a permanent neighbour entry with a Hikvision MAC (an unused address, nothing answers)
+          $if = (Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object RouteMetric | Select-Object -First 1).InterfaceIndex
+          $gw = (Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object RouteMetric | Select-Object -First 1).NextHop
+          $camIp = ($gw -replace '\.\d+$', '.250')
+          New-NetNeighbor -InterfaceIndex $if -IPAddress $camIp -LinkLayerAddress '00-BC-99-12-34-56' -State Permanent | Out-Null
+          "cam=$camIp" | Add-Content planted.txt
           New-NetFirewallRule -DisplayName "HorusTestFw" -Direction Inbound -Action Allow -Program "C:\Users\Public\horus-test\fw.exe" | Out-Null
           $mp = $null; try { $mp = Get-MpComputerStatus -ErrorAction Stop } catch { }
           if ($mp) { Add-MpPreference -ExclusionPath "$env:TEMP\horus-test-excl"; "defender=1" | Add-Content planted.txt } else { "defender=0" | Add-Content planted.txt }
@@ -205,6 +211,14 @@ jobs:
           if (-not $cc) { Write-Error "C2 domain in the DNS cache not matched"; exit 1 }
           if (-not $rt) { Write-Error "Planted root certificate not found"; exit 1 }
           Write-Host "network settings caught: $c2, root $thumb"
+          # home devices: the neighbour table read with the gateway marked, the planted camera named by maker; UPnP asked and answered or timed out
+          $hl = (Select-String -Path inventory.txt -Pattern '^home\t').Line; Write-Host $hl
+          Select-String -Path inventory.txt -Pattern '^device\t' | ForEach-Object { Write-Host $_.Line }
+          if ($hl -notmatch 'gateways=[1-9]') { Write-Error "Gateway not found in the neighbour table"; exit 1 }
+          $cam = ((Get-Content planted.txt) -match '^cam=' -replace '^cam=', '')
+          $iot = $f.findings | Where-Object { $_.key -eq 'iot-cameras' -and ($_.evidence -join ' ') -match ([regex]::Escape($cam) + '.+Hikvision') }
+          if (-not $iot) { Write-Error "Planted camera not named"; exit 1 }
+          Write-Host "home devices caught: $cam"
       - name: Remove test tasks
         if: always()
         shell: pwsh
@@ -215,6 +229,7 @@ jobs:
           sc.exe delete HorusTestDrv 2>$null
           net user HorusTestAdmin /delete 2>$null | Out-Null
           net user Guest /active:no 2>$null | Out-Null
+          Get-NetNeighbor -LinkLayerAddress '00-BC-99-12-34-56' -ErrorAction SilentlyContinue | Remove-NetNeighbor -Confirm:$false -ErrorAction SilentlyContinue
           $hp = "$env:SystemRoot\System32\drivers\etc\hosts"; (Get-Content $hp) | Where-Object { $_ -notmatch '^127\.0\.0\.1 \S+$' -or $_ -match 'localhost' } | Set-Content $hp
           Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' ProxyEnable 0 -ErrorAction SilentlyContinue
           Get-ChildItem Cert:\LocalMachine\Root, Cert:\LocalMachine\My | Where-Object { $_.Subject -eq 'CN=Horus Test Root CA' } | Remove-Item -ErrorAction SilentlyContinue

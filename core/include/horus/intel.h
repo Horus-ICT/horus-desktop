@@ -69,6 +69,7 @@ struct Pack {
     std::map<int, std::vector<WinBuild>> winBuilds;   // build -> monthly updates
     std::map<std::string, std::string> c2Domains;     // domain -> "tag, source"
     std::map<std::string, std::string> c2Ips;         // ip -> "tag, source"
+    std::map<std::string, std::string> oui;           // first 6 hex digits of a MAC (uppercase) -> maker
     bool loaded = false;
 };
 

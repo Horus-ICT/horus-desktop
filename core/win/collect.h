@@ -4,6 +4,7 @@
 #include "horus/intel.h"
 #include "horus/system.h"
 #include "horus/net.h"
+#include "horus/home.h"
 
 namespace horus::win {
 /** Run and RunOnce values (current user and all users, 64- and 32-bit views) and Startup-folder items. */
@@ -35,6 +36,10 @@ std::vector<horus::sys::WmiConsumer> wmiConsumers();
 /** hosts, proxy, DNS servers and cache, established TCP connections, saved Wi-Fi networks, trusted roots and whether
  *  each is in Microsoft's Trusted Root Program (authroot CTL kept by Windows). */
 horus::net::State netState();
+/** Devices in the IPv4 neighbour table (ARP), with the default gateways marked. */
+std::vector<horus::home::Device> homeDevices();
+/** Port forwards the router reports over UPnP (Windows' NATUPnP object), waited for at most 20 seconds. */
+std::vector<horus::home::PortMapping> portMappings(bool* routerAnswered, bool* timedOut);
 /** Fills exists, Authenticode status, signer and SHA-256 for a path (signature checked from the file, no network). */
 FileInfo fileInfo(const std::string& path);
 /** Environment variables in a command line expanded the way Windows does. */
