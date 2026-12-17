@@ -1,0 +1,86 @@
+# Drives the real Horus Shield window with UI Automation (Windows PowerShell 5.1): presses "Scan", waits for the report,
+# checks the score on screen is the score horus-scan.exe saved, and takes a screenshot per language.
+param([string]$App = "build-app\x64\Release\HorusShield.exe", [string]$Out = "app-screens")
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class W { [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  public struct RECT { public int L, T, R, B; } }
+'@
+New-Item -ItemType Directory -Force $Out | Out-Null
+$appDir = Join-Path $env:LOCALAPPDATA 'HorusShield'
+$AE = [System.Windows.Automation.AutomationElement]
+
+function Start-App {
+    $p = Start-Process (Resolve-Path $App) -PassThru
+    for ($i = 0; $i -lt 60; $i++) { Start-Sleep 1; $p.Refresh(); if ($p.MainWindowHandle -ne 0) { break } }
+    if ($p.MainWindowHandle -eq 0) { throw "The window did not open" }
+    Start-Sleep 3
+    return $p
+}
+function Find($root, [string]$id) {
+    $c = New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty, $id)
+    return $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $c)
+}
+function Text($root, [string]$id) { $e = Find $root $id; if ($e) { return $e.Current.Name } else { return $null } }
+function Shot($p, [string]$name) {
+    [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Start-Sleep 1
+    $r = New-Object W+RECT; [W]::GetWindowRect($p.MainWindowHandle, [ref]$r) | Out-Null
+    $bmp = New-Object System.Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
+    $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($r.L, $r.T, 0, 0, $bmp.Size)
+    $bmp.Save((Join-Path $Out "$name.png"), [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose()
+}
+
+# 1. first start, Egyptian Arabic, no report yet: the window opens and says no scan yet
+Remove-Item -Recurse -Force (Join-Path $appDir 'reports') -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force $appDir | Out-Null
+'{"lang":"eg"}' | Set-Content (Join-Path $appDir 'ui.json') -Encoding ascii
+$p = Start-App
+$win = $AE::FromHandle($p.MainWindowHandle)
+$score = Text $win 'ScoreText'; $head = Text $win 'Headline'
+Write-Host "before: score=$score headline=$head"
+if ($score -ne '--') { throw "Score should be empty before the first scan" }
+Shot $p '1-eg-before'
+
+# 2. press Scan and wait for the report (horus-scan.exe runs next to the app)
+$btn = Find $win 'ScanButton'
+if (-not $btn) { throw "Scan button not found" }
+$btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+$done = $false
+for ($i = 0; $i -lt 360; $i++) {
+    Start-Sleep 1
+    $s = Text $win 'ScoreText'
+    if ($s -and $s -ne '--') { $done = $true; break }
+}
+if (-not $done) { throw "No score on screen after 6 minutes; status: $(Text $win 'StatusText')" }
+Start-Sleep 2
+$shown = [int](Text $win 'ScoreText')
+$newest = Get-ChildItem (Join-Path $appDir 'reports') -Filter *.json | Sort-Object Name | Select-Object -Last 1
+$saved = (Get-Content $newest.FullName -Raw -Encoding UTF8 | ConvertFrom-Json)
+Write-Host "after: shown=$shown saved=$($saved.score.value) status=$($saved.verdict.status) headline=$(Text $win 'Headline')"
+if ($shown -ne $saved.score.value) { throw "Score on screen ($shown) is not the saved report's ($($saved.score.value))" }
+$cards = (Find $win 'FindingsList').FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition).Count
+Write-Host "finding cards: $cards (report: $($saved.findings.Count))"
+if ($cards -ne $saved.findings.Count) { throw "Finding cards on screen ($cards) do not match the report ($($saved.findings.Count))" }
+Shot $p '2-eg-after'
+Stop-Process $p -Force
+
+# 3. the same report in MSA and English: headline in that language, nothing claims "protected"
+$expect = @{
+  ar = @{ clean = 'لم نجد علامات اختراق'; suspicious = 'توجد نتائج تحتاج إلى مراجعة'; compromised = 'توجد علامات اختراق قوية على الجهاز' }
+  en = @{ clean = 'No signs of compromise found'; suspicious = 'Some findings need a closer look'; compromised = 'Strong signs of compromise found' }
+}
+foreach ($l in 'ar', 'en') {
+    "{""lang"":""$l""}" | Set-Content (Join-Path $appDir 'ui.json') -Encoding ascii
+    $p = Start-App
+    $win = $AE::FromHandle($p.MainWindowHandle)
+    $h = Text $win 'Headline'
+    Write-Host "$l headline: $h"
+    if ($h -ne $expect[$l][$saved.verdict.status]) { throw "Headline in $l is '$h'" }
+    if ($h -match 'protected|محمي') { throw "The headline claims protection" }
+    Shot $p "3-$l"
+    Stop-Process $p -Force
+}
+Write-Host "ui test passed"
