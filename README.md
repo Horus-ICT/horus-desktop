@@ -5,7 +5,7 @@ in Arabic and English. See `CLAUDE.md` for the rules and `docs/architecture.md` 
 
 Build (Windows, Visual Studio 2022 and CMake):
 
-    cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+    cmake -S . -B build -A x64
     cmake --build build --config Release
     ctest --test-dir build -C Release
     build\Release\horus-scan.exe
