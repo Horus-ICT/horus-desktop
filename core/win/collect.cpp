@@ -1,0 +1,284 @@
+// Copyright (c) 2026 Horus ICT (horusict.com). All rights reserved. Proprietary and confidential.
+#include "collect.h"
+
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <bcrypt.h>
+#include <shlobj.h>
+#include <softpub.h>
+#include <wincrypt.h>
+#include <wintrust.h>
+#include <mscat.h>
+
+#include <filesystem>
+#include <fstream>
+#include <map>
+
+#pragma comment(lib, "advapi32.lib")
+#pragma comment(lib, "bcrypt.lib")
+#pragma comment(lib, "crypt32.lib")
+#pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "wintrust.lib")
+
+namespace horus::win {
+
+static std::string utf8(const std::wstring& w) {
+    if (w.empty()) return {};
+    const int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+    std::string s(n, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), s.data(), n, nullptr, nullptr);
+    return s;
+}
+
+static std::wstring wide(const std::string& s) {
+    if (s.empty()) return {};
+    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    std::wstring w(n, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
+    return w;
+}
+
+std::string expand(const std::string& s) {
+    const std::wstring in = wide(s);
+    const DWORD n = ExpandEnvironmentStringsW(in.c_str(), nullptr, 0);
+    if (n == 0) return s;
+    std::wstring out(n, L'\0');
+    ExpandEnvironmentStringsW(in.c_str(), out.data(), n);
+    if (!out.empty() && out.back() == L'\0') out.pop_back();
+    return utf8(out);
+}
+
+static std::string systemRoot() {
+    wchar_t buf[MAX_PATH] = {};
+    const UINT n = GetWindowsDirectoryW(buf, MAX_PATH);
+    return n ? utf8(std::wstring(buf, n)) : "C:\\Windows";
+}
+
+static std::string sha256(const std::wstring& path) {
+    std::ifstream f(std::filesystem::path(path), std::ios::binary);
+    if (!f) return {};
+    BCRYPT_ALG_HANDLE alg = nullptr;
+    BCRYPT_HASH_HANDLE h = nullptr;
+    if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) != 0) return {};
+    std::string out;
+    if (BCryptCreateHash(alg, &h, nullptr, 0, nullptr, 0, 0) == 0) {
+        std::vector<char> buf(1 << 16);
+        bool ok = true;
+        while (f) {
+            f.read(buf.data(), static_cast<std::streamsize>(buf.size()));
+            const auto got = f.gcount();
+            if (got > 0 && BCryptHashData(h, reinterpret_cast<PUCHAR>(buf.data()), static_cast<ULONG>(got), 0) != 0) { ok = false; break; }
+        }
+        unsigned char digest[32] = {};
+        if (ok && BCryptFinishHash(h, digest, sizeof digest, 0) == 0) {
+            static const char* hex = "0123456789abcdef";
+            for (unsigned char b : digest) { out += hex[b >> 4]; out += hex[b & 15]; }
+        }
+        BCryptDestroyHash(h);
+    }
+    BCryptCloseAlgorithmProvider(alg, 0);
+    return out;
+}
+
+/** Windows' own files are mostly signed in a catalog (.cat) rather than inside the file, as
+ *  Get-AuthenticodeSignature in v0.7 also handled. Returns the catalog that lists this file's hash, or empty. */
+static std::wstring catalogFor(const std::wstring& path, std::wstring* memberTag) {
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return {};
+    std::wstring out;
+    HCATADMIN admin = nullptr;
+    // SHA-256 catalogs first (current Windows), then SHA-1 (older catalogs)
+    for (const wchar_t* alg : {BCRYPT_SHA256_ALGORITHM, BCRYPT_SHA1_ALGORITHM}) {
+        if (!CryptCATAdminAcquireContext2(&admin, nullptr, alg, nullptr, 0)) continue;
+        DWORD n = 0;
+        SetFilePointer(f, 0, nullptr, FILE_BEGIN);
+        CryptCATAdminCalcHashFromFileHandle2(admin, f, &n, nullptr, 0);
+        std::vector<BYTE> hash(n);
+        SetFilePointer(f, 0, nullptr, FILE_BEGIN);
+        if (n && CryptCATAdminCalcHashFromFileHandle2(admin, f, &n, hash.data(), 0)) {
+            HCATINFO info = CryptCATAdminEnumCatalogFromHash(admin, hash.data(), n, 0, nullptr);
+            if (info) {
+                CATALOG_INFO ci = {};
+                ci.cbStruct = sizeof ci;
+                if (CryptCATCatalogInfoFromContext(info, &ci, 0)) {
+                    out = ci.wszCatalogFile;
+                    static const wchar_t* hex = L"0123456789ABCDEF";
+                    memberTag->clear();
+                    for (BYTE b : hash) { *memberTag += hex[b >> 4]; *memberTag += hex[b & 15]; }
+                }
+                CryptCATAdminReleaseCatalogContext(admin, info, 0);
+            }
+        }
+        CryptCATAdminReleaseContext(admin, 0);
+        if (!out.empty()) break;
+    }
+    CloseHandle(f);
+    return out;
+}
+
+/** Authenticode from the file (embedded or catalog): no revocation lookup over the network, no UI. */
+static std::string signature(const std::wstring& path, std::string* signer) {
+    WINTRUST_FILE_INFO fi = {};
+    fi.cbStruct = sizeof fi;
+    fi.pcwszFilePath = path.c_str();
+    WINTRUST_DATA wd = {};
+    wd.cbStruct = sizeof wd;
+    wd.dwUIChoice = WTD_UI_NONE;
+    wd.fdwRevocationChecks = WTD_REVOKE_NONE;
+    wd.dwUnionChoice = WTD_CHOICE_FILE;
+    wd.pFile = &fi;
+    wd.dwStateAction = WTD_STATEACTION_VERIFY;
+    std::wstring tag;
+    const std::wstring cat = catalogFor(path, &tag);
+    WINTRUST_CATALOG_INFO ci = {};
+    if (!cat.empty()) {
+        // a file whose hash is in a Windows catalog: verify the catalog's signature for this member
+        ci.cbStruct = sizeof ci;
+        ci.pcwszCatalogFilePath = cat.c_str();
+        ci.pcwszMemberFilePath = path.c_str();
+        ci.pcwszMemberTag = tag.c_str();
+        wd.dwUnionChoice = WTD_CHOICE_CATALOG;
+        wd.pCatalog = &ci;
+    }
+    wd.dwProvFlags = WTD_CACHE_ONLY_URL_RETRIEVAL;
+    GUID action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+    const LONG r = WinVerifyTrust(static_cast<HWND>(INVALID_HANDLE_VALUE), &action, &wd);
+    if (signer && r == ERROR_SUCCESS) {
+        if (auto* prov = WTHelperProvDataFromStateData(wd.hWVTStateData)) {
+            if (auto* sgn = WTHelperGetProvSignerFromChain(prov, 0, FALSE, 0)) {
+                if (auto* cert = WTHelperGetProvCertFromChain(sgn, 0)) {
+                    wchar_t name[256] = {};
+                    CertGetNameStringW(cert->pCert, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, nullptr, name, 256);
+                    *signer = utf8(name);
+                }
+            }
+        }
+    }
+    wd.dwStateAction = WTD_STATEACTION_CLOSE;
+    WinVerifyTrust(static_cast<HWND>(INVALID_HANDLE_VALUE), &action, &wd);
+    switch (r) {
+        case ERROR_SUCCESS: return "Valid";
+        case TRUST_E_NOSIGNATURE: case TRUST_E_SUBJECT_FORM_UNKNOWN: case TRUST_E_PROVIDER_UNKNOWN: return "NotSigned";
+        case TRUST_E_BAD_DIGEST: return "HashMismatch";
+        case CERT_E_UNTRUSTEDROOT: case CERT_E_CHAINING: return "UnknownRoot";
+        case TRUST_E_EXPLICIT_DISTRUST: return "Distrusted";
+        case CERT_E_EXPIRED: return "Expired";
+        default: return "Untrusted";
+    }
+}
+
+FileInfo fileInfo(const std::string& pathIn) {
+    FileInfo f;
+    f.path = pathIn;
+    if (pathIn.empty()) return f;
+    std::wstring p = wide(pathIn);
+    // a bare program name (notepad) is looked up the way Windows starts it
+    if (p.find(L'\\') == std::wstring::npos) {
+        wchar_t found[MAX_PATH] = {};
+        if (SearchPathW(nullptr, p.c_str(), L".exe", MAX_PATH, found, nullptr)) { p = found; f.path = utf8(p); }
+    }
+    const DWORD attr = GetFileAttributesW(p.c_str());
+    f.exists = attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY);
+    if (!f.exists) return f;
+    f.signature = signature(p, &f.signer);
+    f.sha256 = sha256(p);
+    return f;
+}
+
+static void readRun(HKEY root, const wchar_t* sub, REGSAM view, const char* rootName, const char* runAs, std::vector<Autostart>& out) {
+    HKEY k = nullptr;
+    if (RegOpenKeyExW(root, sub, 0, KEY_READ | view, &k) != ERROR_SUCCESS) return;
+    const std::string sr = systemRoot();
+    for (DWORD i = 0;; ++i) {
+        wchar_t name[16384]; DWORD nameLen = 16384;
+        DWORD type = 0, size = 0;
+        LONG r = RegEnumValueW(k, i, name, &nameLen, nullptr, &type, nullptr, &size);
+        if (r == ERROR_NO_MORE_ITEMS) break;
+        if (r != ERROR_SUCCESS || (type != REG_SZ && type != REG_EXPAND_SZ)) continue;
+        std::wstring data(size / sizeof(wchar_t) + 1, L'\0');
+        nameLen = 16384; DWORD sz = static_cast<DWORD>(data.size() * sizeof(wchar_t));
+        if (RegEnumValueW(k, i, name, &nameLen, nullptr, &type, reinterpret_cast<LPBYTE>(data.data()), &sz) != ERROR_SUCCESS) continue;
+        data.resize(wcsnlen(data.c_str(), data.size()));
+        Autostart a;
+        a.kind = "run";
+        a.name = utf8(std::wstring(name, nameLen));
+        a.where = std::string(rootName) + "\\" + utf8(sub) + (view == KEY_WOW64_32KEY ? " (32-bit)" : "");
+        a.command = utf8(data);
+        a.runAs = runAs;
+        a.file = fileInfo(exeFromCommand(expand(a.command), sr));
+        out.push_back(a);
+    }
+    RegCloseKey(k);
+}
+
+static void readStartup(int csidl, const char* runAs, std::vector<Autostart>& out) {
+    wchar_t dir[MAX_PATH] = {};
+    if (SHGetFolderPathW(nullptr, csidl, nullptr, SHGFP_TYPE_CURRENT, dir) != S_OK) return;
+    std::error_code ec;
+    for (const auto& e : std::filesystem::directory_iterator(dir, ec)) {
+        if (!e.is_regular_file(ec)) continue;
+        const std::string name = utf8(e.path().filename().wstring());
+        if (lower(name) == "desktop.ini") continue;
+        Autostart a;
+        a.kind = "startup";
+        a.name = name;
+        a.where = utf8(dir);
+        a.command = utf8(e.path().wstring());
+        a.runAs = runAs;
+        a.file = fileInfo(a.command);
+        out.push_back(a);
+    }
+}
+
+std::vector<Autostart> runKeysAndStartup() {
+    std::vector<Autostart> out;
+    const wchar_t* keys[] = {L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", L"Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce"};
+    for (const wchar_t* k : keys) {
+        readRun(HKEY_CURRENT_USER, k, 0, "HKCU", "Current user", out);
+        readRun(HKEY_LOCAL_MACHINE, k, KEY_WOW64_64KEY, "HKLM", "All users", out);
+        readRun(HKEY_LOCAL_MACHINE, k, KEY_WOW64_32KEY, "HKLM", "All users", out);
+    }
+    readStartup(CSIDL_STARTUP, "Current user", out);
+    readStartup(CSIDL_COMMON_STARTUP, "All users", out);
+    return out;
+}
+
+std::vector<Autostart> services() {
+    std::vector<Autostart> out;
+    SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_ENUMERATE_SERVICE);
+    if (!scm) return out;
+    DWORD need = 0, count = 0, resume = 0;
+    EnumServicesStatusExW(scm, SC_ENUM_PROCESS_INFO, SERVICE_WIN32, SERVICE_STATE_ALL, nullptr, 0, &need, &count, &resume, nullptr);
+    std::vector<BYTE> buf(need + 4096);
+    resume = 0;
+    if (EnumServicesStatusExW(scm, SC_ENUM_PROCESS_INFO, SERVICE_WIN32, SERVICE_STATE_ALL, buf.data(), static_cast<DWORD>(buf.size()), &need, &count, &resume, nullptr)) {
+        auto* s = reinterpret_cast<ENUM_SERVICE_STATUS_PROCESSW*>(buf.data());
+        const std::string sr = systemRoot();
+        const std::string winDir = lower(sr) + "\\";
+        for (DWORD i = 0; i < count; ++i) {
+            SC_HANDLE svc = OpenServiceW(scm, s[i].lpServiceName, SERVICE_QUERY_CONFIG);
+            if (!svc) continue;
+            DWORD n = 0;
+            QueryServiceConfigW(svc, nullptr, 0, &n);
+            std::vector<BYTE> cb(n + 64);
+            auto* cfg = reinterpret_cast<QUERY_SERVICE_CONFIGW*>(cb.data());
+            if (QueryServiceConfigW(svc, cfg, static_cast<DWORD>(cb.size()), &n) && cfg->lpBinaryPathName) {
+                Autostart a;
+                a.kind = "service";
+                a.name = utf8(s[i].lpServiceName);
+                a.where = "Services";
+                a.command = utf8(cfg->lpBinaryPathName);
+                a.runAs = cfg->lpServiceStartName ? utf8(cfg->lpServiceStartName) : "LocalSystem";
+                const std::string exe = exeFromCommand(expand(a.command), sr);
+                // Windows' own services are checked by Windows; only third-party programs are read here
+                if (lower(exe).rfind(winDir, 0) != 0) { a.file = fileInfo(exe); out.push_back(a); }
+            }
+            CloseServiceHandle(svc);
+        }
+    }
+    CloseServiceHandle(scm);
+    return out;
+}
+
+}  // namespace horus::win

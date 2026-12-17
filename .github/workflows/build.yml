@@ -1,0 +1,50 @@
+name: Build and test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Core rules (portable)
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build (MSVC)
+        run: |
+          cmake -S . -B build -A x64
+          cmake --build build --config Release
+      - name: Core rules
+        run: ctest --test-dir build -C Release --output-on-failure
+      # a real Windows machine: the collectors must read it without crashing, and Windows' own programs must not be flagged
+      - name: Scan the runner
+        shell: pwsh
+        run: |
+          $exe = "build/Release/horus-scan.exe"
+          & $exe --inventory | Tee-Object inventory.txt
+          & $exe | Tee-Object findings.json
+          $f = Get-Content findings.json -Raw | ConvertFrom-Json
+          $items = (Select-String -Path inventory.txt -Pattern '^items=(\d+)').Matches[0].Groups[1].Value
+          Write-Host "read $items autostart items, $($f.findings.Count) findings"
+          if ([int]$items -lt 5) { Write-Error "Too few items read: the collectors are not working"; exit 1 }
+          $winFlagged = $f.findings | Where-Object { ($_.evidence -join ' ') -match 'Path: C:\\Windows\\' }
+          if ($winFlagged) { $winFlagged | ConvertTo-Json -Depth 4; Write-Error "A Windows program was flagged"; exit 1 }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: runner-scan
+          path: |
+            inventory.txt
+            findings.json

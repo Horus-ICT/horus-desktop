@@ -1,0 +1,30 @@
+// horus-scan: runs the Windows collectors and the core rules, prints the findings as JSON. Read only.
+// Copyright (c) 2026 Horus ICT (horusict.com). All rights reserved. Proprietary and confidential.
+#include "horus/core.h"
+#include "../core/win/collect.h"
+
+#include <cstdio>
+#include <cstring>
+#include <string>
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
+int main(int argc, char** argv) {
+    SetConsoleOutputCP(CP_UTF8);
+    const bool inventory = argc > 1 && std::strcmp(argv[1], "--inventory") == 0;
+    auto items = horus::win::runKeysAndStartup();
+    auto svc = horus::win::services();
+    items.insert(items.end(), svc.begin(), svc.end());
+    if (inventory) {
+        // what was read, for the CI log: kind, name, signature, path (no hashes, no user data beyond paths)
+        for (const auto& a : items) std::printf("%s\t%s\t%s\t%s\n", a.kind.c_str(), a.name.c_str(), a.file.signature.c_str(), a.file.path.c_str());
+        std::printf("items=%zu\n", items.size());
+        return 0;
+    }
+    int unsignedCount = 0;
+    auto fs = horus::checkAutostarts(items, &unsignedCount);
+    auto rat = horus::checkRemoteTools(items);
+    fs.insert(fs.end(), rat.begin(), rat.end());
+    std::printf("%s\n", horus::toJson(fs).c_str());
+    return 0;
+}
