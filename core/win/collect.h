@@ -18,6 +18,8 @@ void firewall(std::vector<FirewallProfile>& profiles, std::vector<FirewallRule>&
 std::vector<horus::intel::DriverItem> drivers();
 /** Vulnerable Driver Blocklist (registry) and Memory integrity (Win32_DeviceGuard). */
 horus::intel::KernelProtection kernelProtection();
+/** Installed programs from the Uninstall keys (all users 64- and 32-bit, current user), one per name and version. */
+std::vector<horus::intel::InstalledApp> installedApps();
 /** Fills exists, Authenticode status, signer and SHA-256 for a path (signature checked from the file, no network). */
 FileInfo fileInfo(const std::string& path);
 /** Environment variables in a command line expanded the way Windows does. */

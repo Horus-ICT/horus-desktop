@@ -19,6 +19,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <set>
 
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "bcrypt.lib")
@@ -481,6 +482,44 @@ AvState antivirus() {
         s.products.push_back(p);
     });
     return s;
+}
+
+static std::string regString(HKEY k, const wchar_t* name) {
+    DWORD sz = 0;
+    if (RegGetValueW(k, nullptr, name, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND, nullptr, nullptr, &sz) != ERROR_SUCCESS || sz < 2) return {};
+    std::wstring w(sz / sizeof(wchar_t), L'\0');
+    if (RegGetValueW(k, nullptr, name, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND, nullptr, w.data(), &sz) != ERROR_SUCCESS) return {};
+    w.resize(wcsnlen(w.c_str(), w.size()));
+    return utf8(w);
+}
+
+std::vector<horus::intel::InstalledApp> installedApps() {
+    std::vector<horus::intel::InstalledApp> out;
+    std::set<std::string> seen;
+    const struct { HKEY root; REGSAM view; } where[] = {{HKEY_LOCAL_MACHINE, KEY_WOW64_64KEY}, {HKEY_LOCAL_MACHINE, KEY_WOW64_32KEY}, {HKEY_CURRENT_USER, 0}};
+    for (const auto& w : where) {
+        HKEY base = nullptr;
+        if (RegOpenKeyExW(w.root, L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall", 0, KEY_READ | w.view, &base) != ERROR_SUCCESS) continue;
+        for (DWORD i = 0;; ++i) {
+            wchar_t sub[256];
+            DWORD n = 256;
+            const LONG r = RegEnumKeyExW(base, i, sub, &n, nullptr, nullptr, nullptr, nullptr);
+            if (r == ERROR_NO_MORE_ITEMS) break;
+            if (r != ERROR_SUCCESS) continue;
+            HKEY k = nullptr;
+            if (RegOpenKeyExW(base, sub, 0, KEY_READ | w.view, &k) != ERROR_SUCCESS) continue;
+            horus::intel::InstalledApp a;
+            a.name = regString(k, L"DisplayName");
+            a.version = regString(k, L"DisplayVersion");
+            a.publisher = regString(k, L"Publisher");
+            a.location = regString(k, L"InstallLocation");
+            RegCloseKey(k);
+            if (a.name.empty() || !seen.insert(lower(a.name) + "|" + a.version).second) continue;
+            out.push_back(a);
+        }
+        RegCloseKey(base);
+    }
+    return out;
 }
 
 horus::intel::KernelProtection kernelProtection() {

@@ -83,6 +83,47 @@ int main() {
         CHECK(b.size() == 1 && b[0].sev == Sev::Med);
     }
 
+    // versions and KEV ranges (v0.7's Compare-HorusVersion and Test-HorusInRange)
+    {
+        CHECK(intel::compareVersion("7.01.0", "7.12") < 0);           // WinRAR 7.01 is older than 7.12
+        CHECK(intel::compareVersion("7.12", "7.12.0.0") == 0);
+        CHECK(intel::compareVersion("10.0", "9.9") > 0);
+        CHECK(intel::compareVersion("24.09 (x64)", "24.09") == 0);
+        intel::KevRange endEx; endEx.endExcluding = "7.12";
+        CHECK(intel::inRange("7.11", endEx) && !intel::inRange("7.12", endEx) && !intel::inRange("7.13", endEx));
+        intel::KevRange band; band.startIncluding = "128.1.0"; band.endExcluding = "128.3.1";
+        CHECK(intel::inRange("128.1.0", band) && intel::inRange("128.3.0", band) && !intel::inRange("128.0.9", band) && !intel::inRange("131.0", band));
+        intel::KevRange endIn; endIn.endIncluding = "14.7.1965";
+        CHECK(intel::inRange("14.7.1965", endIn) && !intel::inRange("15.0", endIn));
+        intel::KevRange ex; ex.exact = "116.0.1938.98";
+        CHECK(intel::inRange("116.0.1938.98", ex) && !intel::inRange("116.0.1938.99", ex));
+        intel::KevRange none;
+        CHECK(!intel::inRange("1.0", none));
+
+        auto kp = intel::parse(R"({"schema":1,"generatedAt":"x","kev":{"catalogVersion":"2026.12.16","apps":[
+            {"name":"WinRAR","match":"^WinRAR","ranges":[
+              {"versionEndExcluding":"7.12","cve":"CVE-2025-6218","dateAdded":"2025-12-09","ransomware":false,"desc":"Path Traversal","epss":0.98},
+              {"versionEndExcluding":"6.23","cve":"CVE-2023-38831","dateAdded":"2023-08-24","ransomware":true,"desc":"Code Execution","epss":0.99}]},
+            {"name":"Google Chrome","match":"^Google Chrome$","ranges":[{"versionEndExcluding":"123.0","cve":"CVE-1","dateAdded":"2024-01-01","ransomware":false,"desc":"x"}]},
+            {"name":"Bad","match":"([","ranges":[{"versionEndExcluding":"9"}]}]}})");
+        CHECK(kp.kevApps.size() == 3 && kp.kevCatalog == "2026.12.16");
+        std::vector<intel::InstalledApp> apps = {
+            {"WinRAR 6.02 (64-bit)", "6.02.0", "win.rar GmbH", ""},     // both flaws, one used by ransomware: critical
+            {"winrar 7.01 (64-bit)", "", "win.rar GmbH", ""},           // version from the name, case-insensitive match: high
+            {"WinRAR 7.13 (64-bit)", "7.13.0", "", ""},                 // fixed
+            {"Google Chrome", "143.0.7499.110", "Google LLC", ""},       // fixed
+            {"Google Chrome Beta", "100.0", "", ""},                    // the match is anchored: not this one
+        };
+        auto k = intel::checkKev(apps, kp);
+        CHECK(k.size() == 2);
+        if (k.size() == 2) {
+            CHECK(k[0].key == "kev:WinRAR" && k[0].sev == Sev::Crit && k[0].evidence.size() == 4 && k[0].evidence[1].rfind("CVE-2025-6218", 0) == 0);
+            CHECK(k[0].evidence.back() == "Fixed in: 7.12 or later");
+            CHECK(k[1].sev == Sev::High && k[1].evidence[0] == "Installed: winrar 7.01 (64-bit) 7.01");
+        }
+        CHECK(intel::checkKev(apps, intel::Pack{}).empty());
+    }
+
     std::printf("%d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }

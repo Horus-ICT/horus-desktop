@@ -30,11 +30,13 @@ int main(int argc, char** argv) {
     horus::win::firewall(fwp, fwr);
     const auto drv = horus::win::drivers();
     const auto kp = horus::win::kernelProtection();
+    const auto apps = horus::win::installedApps();
     if (inventory) {
         size_t drvRunning = 0, drvUnsigned = 0;
         for (const auto& d : drv) { drvRunning += d.running; drvUnsigned += d.file.exists && d.file.signature != "Valid"; }
         std::printf("drivers\tcount=%zu\trunning=%zu\tnot-valid=%zu\tblocklist=%s\thvci=%s\n", drv.size(), drvRunning, drvUnsigned,
                     kp.blocklist ? (*kp.blocklist ? "1" : "0") : "?", kp.hvci ? (*kp.hvci ? "1" : "0") : "?");
+        std::printf("software\tinstalled=%zu\tkev-catalog=%s\tkev-apps=%zu\n", apps.size(), pack.kevCatalog.c_str(), pack.kevApps.size());
         for (const auto& d : drv)
             if (d.file.signature != "Valid") std::printf("driver\t%s\t%s\t%s\n", d.name.c_str(), d.file.signature.c_str(), d.file.path.c_str());
         std::printf("defender\tread=%d\trealtime=%d\tamservice=%d\ttamper=%s\tsigage=%d\texclusions=%zu\thidden=%d\tthreats=%zu\n", av.defenderRead,
@@ -57,6 +59,8 @@ int main(int argc, char** argv) {
     fs.insert(fs.end(), rat.begin(), rat.end());
     auto known = horus::intel::checkKnownMalware(items, pack);
     fs.insert(fs.end(), known.begin(), known.end());
+    auto kev = horus::intel::checkKev(apps, pack);
+    fs.insert(fs.end(), kev.begin(), kev.end());
     auto drf = horus::intel::checkDrivers(drv, pack, kp);
     fs.insert(fs.end(), drf.begin(), drf.end());
     auto avf = horus::checkAntivirus(av);
