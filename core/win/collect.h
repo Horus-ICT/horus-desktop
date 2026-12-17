@@ -1,0 +1,14 @@
+// Windows collectors: read only. Copyright (c) 2026 Horus ICT. All rights reserved. Proprietary and confidential.
+#pragma once
+#include "horus/core.h"
+
+namespace horus::win {
+/** Run and RunOnce values (current user and all users, 64- and 32-bit views) and Startup-folder items. */
+std::vector<Autostart> runKeysAndStartup();
+/** Services whose program is not part of Windows itself (outside \Windows\, or svchost hosting a third-party DLL is left for later). */
+std::vector<Autostart> services();
+/** Fills exists, Authenticode status, signer and SHA-256 for a path (signature checked from the file, no network). */
+FileInfo fileInfo(const std::string& path);
+/** Environment variables in a command line expanded the way Windows does. */
+std::string expand(const std::string& s);
+}
