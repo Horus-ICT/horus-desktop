@@ -123,6 +123,8 @@ jobs:
           Copy-Item build/Release/test_core.exe "$dl\horus-test-setup.exe"
           Copy-Item build/Release/horus-test-sleeper.exe C:\Users\Public\horus-test\sleeper.exe
           Start-Process C:\Users\Public\horus-test\sleeper.exe -ArgumentList 600
+          # the person's allow list: Apache (a real unsigned service on the runner) may be set aside; the C2 contact may not
+          '{"keys":["service-unsigned:Apache","c2-contact"]}' | Set-Content (Join-Path $env:LOCALAPPDATA 'HorusShield\allowlist.json')
           New-NetFirewallRule -DisplayName "HorusTestFw" -Direction Inbound -Action Allow -Program "C:\Users\Public\horus-test\fw.exe" | Out-Null
           $mp = $null; try { $mp = Get-MpComputerStatus -ErrorAction Stop } catch { }
           if ($mp) { Add-MpPreference -ExclusionPath "$env:TEMP\horus-test-excl"; "defender=1" | Add-Content planted.txt } else { "defender=0" | Add-Content planted.txt }
@@ -243,6 +245,16 @@ jobs:
             if (-not $x[1]) { Write-Error "Not found: $($x[0])"; exit 1 }
           }
           Write-Host "browser and files caught"
+          # the report: allow list applied but unable to hide the C2 contact, verdict, score, saved history and previous score
+          if ($f.findings | Where-Object { $_.key -eq 'service-unsigned:Apache' }) { Write-Error "Allowed finding still listed"; exit 1 }
+          if (-not ($f.allowed | Where-Object { $_ -match 'Apache' })) { Write-Error "Allowed finding not shown as allowed"; exit 1 }
+          if (-not ($f.findings | Where-Object { $_.key -eq 'c2-contact' }) -or -not $f.refusedAllow) { Write-Error "The allow list hid a strong indicator"; exit 1 }
+          if ($f.verdict.status -ne 'compromised' -or $f.score.value -gt 20) { Write-Error "Verdict or score wrong: $($f.verdict.status) $($f.score.value)"; exit 1 }
+          $saved = @(Get-ChildItem (Join-Path $env:LOCALAPPDATA 'HorusShield\reports') -Filter *.json)
+          if ($saved.Count -lt 1) { Write-Error "Report not saved"; exit 1 }
+          $again = & $exe --no-save | ConvertFrom-Json
+          if ($again.score.previous -ne $f.score.value) { Write-Error "Previous score not read back"; exit 1 }
+          Write-Host "report: $($f.verdict.status), score $($f.score.value)/100 ($($f.score.grade)), counts $($f.counts | ConvertTo-Json -Compress), allowed $($f.allowed.Count), refused $($f.refusedAllow.Count)"
       - name: Remove test tasks
         if: always()
         shell: pwsh
@@ -253,6 +265,7 @@ jobs:
           sc.exe delete HorusTestDrv 2>$null
           net user HorusTestAdmin /delete 2>$null | Out-Null
           net user Guest /active:no 2>$null | Out-Null
+          Remove-Item -Force (Join-Path $env:LOCALAPPDATA 'HorusShield\allowlist.json') -ErrorAction SilentlyContinue
           Get-Process sleeper -ErrorAction SilentlyContinue | Stop-Process -Force
           Remove-Item -Recurse -Force 'HKCU:\Software\Policies\Google\Chrome' -ErrorAction SilentlyContinue
           Remove-Item -Recurse -Force (Join-Path $env:LOCALAPPDATA 'Google\Chrome\User Data\Profile 9'), C:\Users\Public\horus-ext, (Join-Path $env:USERPROFILE 'Downloads\horus-test-setup.exe') -ErrorAction SilentlyContinue

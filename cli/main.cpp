@@ -1,9 +1,18 @@
-// horus-scan: runs the Windows collectors and the core rules, prints the findings as JSON. Read only.
+// horus-scan: runs the Windows collectors and the core rules, prints the report (verdict, score, findings) as JSON. Read only:
+// the only things written are the report history in %LOCALAPPDATA%\HorusShield\reports and the verified intel cache.
 // Copyright (c) 2026 Horus ICT (horusict.com). All rights reserved. Proprietary and confidential.
 #include "horus/core.h"
 #include "../core/win/collect.h"
 #include "../core/win/intel_win.h"
 #include "../core/win/events_win.h"
+#include "horus/report.h"
+
+#include <algorithm>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <nlohmann/json.hpp>
 
 #include <cstdio>
 #include <cstring>
@@ -11,12 +20,48 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
+namespace stdfs = std::filesystem;
+
+static std::string slurp(const stdfs::path& p) {
+    std::ifstream f(p, std::ios::binary);
+    std::ostringstream s;
+    s << f.rdbuf();
+    return s.str();
+}
+
+/** %LOCALAPPDATA%\HorusShield (the intel cache's parent). */
+static stdfs::path appDir() { return stdfs::path(horus::win::intel::cacheDir()).parent_path(); }
+
+/** The score of the newest saved report, or -1. */
+static int previousScore(const stdfs::path& dir) {
+    std::error_code ec;
+    std::vector<stdfs::path> files;
+    for (const auto& e : stdfs::directory_iterator(dir, ec)) if (e.path().extension() == ".json") files.push_back(e.path());
+    std::sort(files.begin(), files.end());
+    for (auto it = files.rbegin(); it != files.rend(); ++it) {
+        try { return nlohmann::json::parse(slurp(*it))["score"]["value"].get<int>(); } catch (...) {}
+    }
+    return -1;
+}
+
+/** Saves the report and keeps the newest 12. */
+static void saveReport(const stdfs::path& dir, const std::string& stamp, const std::string& json) {
+    std::error_code ec;
+    stdfs::create_directories(dir, ec);
+    { std::ofstream o(dir / (stamp + ".json"), std::ios::binary | std::ios::trunc); o << json; }
+    std::vector<stdfs::path> files;
+    for (const auto& e : stdfs::directory_iterator(dir, ec)) if (e.path().extension() == ".json") files.push_back(e.path());
+    std::sort(files.begin(), files.end());
+    for (size_t i = 0; i + 12 < files.size(); ++i) stdfs::remove(files[i], ec);
+}
+
 int main(int argc, char** argv) {
     SetConsoleOutputCP(CP_UTF8);
-    bool inventory = false, updateIntel = false;
+    bool inventory = false, updateIntel = false, noSave = false;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--inventory") == 0) inventory = true;
-        else if (std::strcmp(argv[i], "--update-intel") == 0) updateIntel = true;   // the only network call: GET the public pack, nothing sent
+        else if (std::strcmp(argv[i], "--update-intel") == 0) updateIntel = true;   // the only internet call: GET the public pack, nothing sent
+        else if (std::strcmp(argv[i], "--no-save") == 0) noSave = true;
     }
     std::string intelWhy;
     const auto pack = updateIntel ? horus::win::intel::update(&intelWhy) : horus::win::intel::loadCached(&intelWhy);
@@ -119,6 +164,20 @@ int main(int argc, char** argv) {
     fs.insert(fs.end(), fwf.begin(), fwf.end());
     auto hosts = horus::checkScriptHosts(items);
     fs.insert(fs.end(), hosts.begin(), hosts.end());
-    std::printf("%s\n", horus::toJson(fs).c_str());
+    // the person's allow list: finding keys and SHA-256 hashes only; strong indicators cannot be hidden by it
+    std::string allowErr;
+    const std::string allowText = slurp(appDir() / "allowlist.json");
+    const auto allow = allowText.empty() ? horus::report::AllowList{} : horus::report::parseAllowList(allowText, &allowErr);
+    const stdfs::path reports = appDir() / "reports";
+    const auto rep = horus::report::build(fs, allow, previousScore(reports));
+    SYSTEMTIME t;
+    GetSystemTime(&t);
+    char iso[32], stamp[32];
+    std::snprintf(iso, sizeof iso, "%04u-%02u-%02uT%02u:%02u:%02uZ", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    std::snprintf(stamp, sizeof stamp, "%04u%02u%02u-%02u%02u%02u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    const std::string json = horus::report::toJson(rep, iso);
+    if (!noSave) saveReport(reports, stamp, json);
+    if (!allowErr.empty()) std::fprintf(stderr, "allowlist.json not read: %s\n", allowErr.c_str());
+    std::printf("%s\n", json.c_str());
     return 0;
 }

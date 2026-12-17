@@ -1,6 +1,6 @@
 # Horus Shield for Windows: architecture
 
-Status: phase 1 in progress (December 2026). Scanner core, collectors for autostarts, scheduled tasks, antivirus and firewall; the signed horus-intel pack.
+Status: phase 1 done (December 2026). Scanner core, collectors for autostarts, scheduled tasks, antivirus and firewall; the signed horus-intel pack.
 
 ## Pieces
 | Piece | Where | What it does |
@@ -19,13 +19,14 @@ Status: phase 1 in progress (December 2026). Scanner core, collectors for autost
 | Home devices (Windows) | `core/win/collect.cpp` | IPv4 neighbour table (GetIpNetTable2) with the default gateways marked (GetIpForwardTable2); port forwards from Windows' NATUPnP object in its own thread, waited for 20 seconds |
 | Browser and files (portable) | `core/src/files.cpp` | v0.7's risky-extensions (debugger or proxy, or cookies with webRequest: low), proc: (unsigned programs running from writable folders, not WindowsApps: medium) and recent-unsigned (low); new: extensions loaded unpacked in developer mode (medium), extensions forced by policy (high and an indicator when the update URL is not the browser's store, as ChromeLoader-type adware does; medium otherwise), and recent files whose SHA-256 is in the pack's malware list (critical, indicator) |
 | Browser and files (Windows) | `core/win/collect.cpp` | Chrome, Edge, Brave and Opera: every profile's Preferences and Secure Preferences (location, from_webstore, path) and the extension's manifest (names resolved from _locales); Firefox: extensions.json; ExtensionInstallForcelist in HKLM and HKCU; running programs from `Win32_Process`, read further only from writable folders; executables changed in 30 days under Downloads, AppData, Temp, Public and ProgramData (depth 4, at most 200, files over 200 MB skipped) |
-| CLI | `cli/main.cpp` | `horus-scan.exe` prints the findings as JSON; `--inventory` prints what was read; `--update-intel` downloads the pack first, otherwise the verified cache is used |
+| Report (portable) | `core/src/report.cpp` | v0.7's verdict (compromised when a strong indicator is found: cleared logs, Defender threats, C2 contact, a known malware hash; suspicious for any other indicator at high or above; otherwise clean, worded "no signs found") and score (100 minus 25 per critical, 8 per high, 3 per medium, 1 per low up to 6; at most 20 when compromised) with its grade. The allow list takes finding keys and SHA-256 hashes only (v0.7 also took path patterns, which a program dropped at an allowed path could use to hide), cannot set aside the strong indicators, and every finding it sets aside is listed in the report |
+| CLI | `cli/main.cpp` | `horus-scan.exe` prints the findings as JSON; prints the report (verdict, score, counts, allowed, findings); `--inventory` prints what was read; `--update-intel` downloads the pack first, otherwise the verified cache is used; `--no-save` skips saving the report |
 
 ## Data and network
 A scan makes no call to the internet (Authenticode is checked without revocation lookups). On the home network it asks the router for its port forwards over UPnP (SSDP multicast, then the router's own UPnP address); only the router is contacted and nothing about the person is sent. The one network call is `--update-intel`:
 a GET of the public files `horus-intel.json` and `horus-intel.sig` from the horus-intel release on GitHub. Nothing about the person
 or the computer is sent (only the user agent `HorusShield-Windows`). The pack and its signature are the only stored data, in
-`%LOCALAPPDATA%\HorusShield\intel`.
+`%LOCALAPPDATA%\HorusShield\intel`. Each report is kept in `%LOCALAPPDATA%\HorusShield\reports` (the newest 12, for the previous score); the allow list the person writes is `%LOCALAPPDATA%\HorusShield\allowlist.json`. Both stay on the computer.
 
 ## Tests
 - `tests/test_core.cpp`: command-line parsing, writable folders, v0.7's judgement, autostart and remote-tool findings, JSON.
@@ -43,7 +44,8 @@ or the computer is sent (only the user agent `HorusShield-Windows`). The pack an
 - `tests/test_net.cpp`: a clean setup gives nothing; hosts/proxy/PAC, C2 by IP, by name and by parent domain, weak Wi-Fi, a fake "DigiCert" root and the name fallback are caught; national IDs are kept out of evidence. CI points a real C2 domain from the signed pack at 127.0.0.1 in hosts (no lookup leaves the runner), switches a proxy on and adds a self-signed root; it requires the program list read and all three found, then undoes them.
 - `tests/test_home.cpp`: makers from the OUI list in any MAC format, random MACs, cameras named and the router skipped, port forwards medium or high. CI adds a permanent neighbour entry with a Hikvision MAC on the runner's network and requires it named; the runner has no UPnP router, so the query must answer or time out without stalling the scan.
 - `tests/test_files.cpp`: store and built-in extensions quiet; unpacked, risky and forced (store vs elsewhere) caught; running programs only from writable folders and outside WindowsApps; a known-malware hash caught even when signed. CI makes a Chrome profile with an unpacked extension, a forced-install policy from outside the store, an unsigned file in Downloads and an unsigned helper running from C:\Users\Public (`horus-test-sleeper`, built for CI only), and requires each finding.
+- `tests/test_report.cpp`: clean, weak, suspicious and compromised verdicts with their scores; allow by key and by hash; strong indicators refused and still reported; the JSON keeps `findings`. CI writes an allow list that sets aside a real runner finding and tries to hide the planted C2 contact: the first must move to `allowed`, the second must stay; the verdict must be compromised with a score of 20 or less; the report must be saved and its score read back as the previous one.
 - CI downloads the real pack and verifies it with the real key on Windows, flips one byte of the cached copy and requires the scan to refuse it.
 
 ## Next (from the plan)
-Phase 1 ends with the report: the verdict, the score out of 100 and the allow list. Phase 2 the screens (WinUI 3) and the link, message and QR checks.
+Phase 1 is done. Phase 2: the screens (WinUI 3), and the link, message and QR checks, USB drives and the bait file. Phase 2 the screens (WinUI 3) and the link, message and QR checks.
