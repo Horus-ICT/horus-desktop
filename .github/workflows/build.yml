@@ -29,6 +29,26 @@ jobs:
           cmake --build build --config Release
       - name: Core rules
         run: ctest --test-dir build -C Release --output-on-failure
+      # the real pack, signed with the real Horus key, verified with BCrypt on Windows; then a tampered cache must be refused
+      - name: Intel pack (download, verify, refuse tampering)
+        shell: pwsh
+        run: |
+          $exe = "build/Release/horus-scan.exe"
+          $line = (& $exe --update-intel --inventory | Select-String '^intel\t').Line
+          Write-Host $line
+          if ($line -notmatch 'loaded=1' -or $line -notmatch 'note=updated') { Write-Error "The intel pack was not downloaded and verified"; exit 1 }
+          if ([int]([regex]::Match($line, 'drivers=(\d+)').Groups[1].Value) -lt 1000) { Write-Error "Pack parsed without its driver list"; exit 1 }
+          $line = (& $exe --inventory | Select-String '^intel\t').Line
+          if ($line -notmatch 'loaded=1') { Write-Error "Cached pack not loaded"; exit 1 }
+          $f = Join-Path $env:LOCALAPPDATA 'HorusShield\intel\horus-intel.json'
+          $b = [IO.File]::ReadAllBytes($f); $i = [int]($b.Length / 2); $b[$i] = $b[$i] -bxor 1; [IO.File]::WriteAllBytes($f, $b)
+          $line = (& $exe --inventory | Select-String '^intel\t').Line
+          Write-Host $line
+          if ($line -notmatch 'loaded=0' -or $line -notmatch 'failed the signature check') { Write-Error "A tampered pack was accepted"; exit 1 }
+          # put a good pack back for the scan below
+          $line = (& $exe --update-intel --inventory | Select-String '^intel\t').Line
+          if ($line -notmatch 'loaded=1') { Write-Error "Re-download failed"; exit 1 }
+          Write-Host "intel: verified, tampering refused"
       # two harmless test tasks shaped like malware persistence (an encoded PowerShell that prints a word, a VBS from Temp
       # that does not exist); they are never run (one-time trigger far ahead) and are removed after the scan
       - name: Plant test tasks
