@@ -29,6 +29,14 @@ jobs:
           cmake --build build --config Release
       - name: Core rules
         run: ctest --test-dir build -C Release --output-on-failure
+      # two harmless test tasks shaped like malware persistence (an encoded PowerShell that prints a word, a VBS from Temp
+      # that does not exist); they are never run (one-time trigger far ahead) and are removed after the scan
+      - name: Plant test tasks
+        shell: pwsh
+        run: |
+          $enc = 'VwByAGkAdABlAC0ATwB1AHQAcAB1AHQAIABoAG8AcgB1AHMALQB0AGUAcwB0AA=='   # Write-Output horus-test
+          schtasks /Create /F /RU SYSTEM /SC ONCE /SD 01/01/2030 /ST 00:00 /TN "HorusTest\Enc" /TR "powershell.exe -NoProfile -WindowStyle Hidden -EncodedCommand $enc"
+          schtasks /Create /F /RU SYSTEM /SC ONCE /SD 01/01/2030 /ST 00:00 /TN "HorusTest\Vbs" /TR "wscript.exe //B $env:TEMP\horus-test.vbs"
       # a real Windows machine: the collectors must read it without crashing, and Windows' own programs must not be flagged
       - name: Scan the runner
         shell: pwsh
@@ -42,6 +50,21 @@ jobs:
           if ([int]$items -lt 5) { Write-Error "Too few items read: the collectors are not working"; exit 1 }
           $winFlagged = $f.findings | Where-Object { ($_.evidence -join ' ') -match 'Path: C:\\Windows\\' }
           if ($winFlagged) { $winFlagged | ConvertTo-Json -Depth 4; Write-Error "A Windows program was flagged"; exit 1 }
+          # the planted tasks must be read and caught by the script-host rule
+          $tasks = Select-String -Path inventory.txt -Pattern '^task\t\\HorusTest\\'
+          if ($tasks.Count -lt 2) { Write-Error "The test tasks were not read"; exit 1 }
+          $enc = $f.findings | Where-Object { $_.key -eq 'script-host:task:\HorusTest\Enc' -and $_.sev -eq 'high' -and $_.ioc }
+          $vbs = $f.findings | Where-Object { $_.key -eq 'script-host:task:\HorusTest\Vbs' -and $_.sev -eq 'high' }
+          if (-not $enc) { Write-Error "Encoded PowerShell task not caught"; exit 1 }
+          if (-not $vbs) { Write-Error "VBS-from-Temp task not caught"; exit 1 }
+          Write-Host "test tasks caught: $($enc.key), $($vbs.key)"
+      - name: Remove test tasks
+        if: always()
+        shell: pwsh
+        run: |
+          schtasks /Delete /F /TN "HorusTest\Enc" 2>$null
+          schtasks /Delete /F /TN "HorusTest\Vbs" 2>$null
+          exit 0
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: runner-scan

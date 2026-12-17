@@ -109,6 +109,70 @@ std::vector<Finding> checkAutostarts(const std::vector<Autostart>& items, int* u
     return out;
 }
 
+static std::string baseName(const std::string& p) {
+    const auto i = p.find_last_of("\\/");
+    return lower(i == std::string::npos ? p : p.substr(i + 1));
+}
+
+/** The paths named in a command line's arguments that sit in a folder any program can write to. */
+static std::vector<std::string> writableArgs(const std::string& args) {
+    static const std::regex path(R"((?:[a-zA-Z]:|%[A-Za-z]+%)\\[^"'\s,;|<>]+(?: [^"'\s,;|<>\\]+)*(?:\\[^"'\s,;|<>]+)*)");
+    std::vector<std::string> out;
+    for (std::sregex_iterator i(args.begin(), args.end(), path), e; i != e; ++i) {
+        std::string p = i->str();
+        std::string l = lower(p);
+        if (userWritable(p) || l.rfind("%appdata%", 0) == 0 || l.rfind("%localappdata%", 0) == 0 || l.rfind("%temp%", 0) == 0 ||
+            l.rfind("%tmp%", 0) == 0 || l.rfind("%public%", 0) == 0 || l.rfind("%programdata%", 0) == 0)
+            out.push_back(p);
+    }
+    return out;
+}
+
+std::vector<Finding> checkScriptHosts(const std::vector<Autostart>& items) {
+    static const std::regex encoded(R"((^|\s)[-/]e(c|n|nc|nco|ncod|ncode|ncoded|ncodedc\w*)?\s+[A-Za-z0-9+/=]{8,})", std::regex::icase);
+    static const std::regex download(
+        R"(downloadstring|downloadfile|downloaddata|invoke-webrequest|\biwr\b|invoke-restmethod|\birm\b|start-bitstransfer|net\.webclient|bitsadmin|certutil.*-urlcache|https?://|/i:\s*https?)",
+        std::regex::icase);
+    static const std::regex hidden(R"((^|\s)[-/]w(i|in|ind|indo|indow|indows|indowst\w*)?\s+(h|hi|hid|hidd|hidde|hidden|1)\b)", std::regex::icase);
+    static const std::regex script(R"(\.(vbs|vbe|js|jse|wsf|wsh|hta|ps1|bat|cmd)$)", std::regex::icase);
+    std::vector<Finding> out;
+    for (const auto& it : items) {
+        const std::string host = baseName(it.file.path);
+        const bool ps = host == "powershell.exe" || host == "pwsh.exe";
+        if (!ps && host != "cmd.exe" && host != "wscript.exe" && host != "cscript.exe" && host != "mshta.exe" && host != "rundll32.exe" &&
+            host != "regsvr32.exe")
+            continue;
+        const std::string& cmd = it.command;
+        const bool enc = ps && std::regex_search(cmd, encoded);
+        const bool dl = std::regex_search(cmd, download);
+        const auto paths = writableArgs(cmd);
+        bool scriptThere = false;
+        for (const auto& p : paths) scriptThere = scriptThere || std::regex_search(p, script);
+        const bool hid = ps && std::regex_search(cmd, hidden);
+        if (!enc && !dl && paths.empty() && !hid) continue;
+
+        Finding f;
+        f.key = "script-host:" + it.kind + ":" + it.name;
+        f.attack = attackFor(it.kind);
+        std::string what;
+        if (enc) { what = "أمر PowerShell متشفّر"; f.attack.push_back("T1027"); f.attack.push_back("T1059.001"); }
+        else if (dl) { what = "أمر بينزّل حاجة من النت"; f.attack.push_back(ps ? "T1059.001" : "T1218"); }
+        else if (!paths.empty()) { what = scriptThere ? "سكريبت من فولدر أي حد يقدر يكتب فيه" : "ملف من فولدر أي حد يقدر يكتب فيه"; f.attack.push_back("T1218"); }
+        else { what = "PowerShell في شباك مخفي"; f.attack.push_back("T1564.003"); }
+        f.sev = (enc || dl || scriptThere) ? Sev::High : Sev::Med;
+        f.ioc = enc || dl;
+        f.title = std::string(kindName(it.kind)) + " «" + it.name + "»: بتشغّل " + what + " عن طريق " + host;
+        f.why = "البرنامج نفسه (" + host + ") موقّع من مايكروسوفت، فالفحص بالتوقيع مش بيشوف حاجة. الخطر في الأمر اللي بيتشغّل بيه، "
+                "وده الشكل اللي البرامج الضارة بتستخدمه علشان تفضل على الجهاز من غير ملف واضح.";
+        f.todo = "لو مش عارف مين عمل ده، صوّر الأمر واطلب متخصص قبل ما تمسحه. ماتشغّلش الأمر بإيدك.";
+        std::string shown = cmd.size() > 400 ? cmd.substr(0, 400) + "…" : cmd;
+        f.evidence = {"Name: " + it.name, "Where: " + it.where, "RunAs: " + it.runAs, "Program: " + it.file.path, "Command: " + shown};
+        for (const auto& p : paths) f.evidence.push_back("Writable path: " + p);
+        out.push_back(f);
+    }
+    return out;
+}
+
 std::string remoteTool(const std::string& text) {
     static const std::regex rx(
         "anydesk|teamviewer|rustdesk|screenconnect|connectwise|ultraviewer|supremo|splashtop|aeroadmin|ammyy|remoteutilities|rutserv|atera|"

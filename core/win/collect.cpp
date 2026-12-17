@@ -9,6 +9,8 @@
 #include <softpub.h>
 #include <wincrypt.h>
 #include <wintrust.h>
+#include <taskschd.h>
+#include <comdef.h>
 #include <mscat.h>
 
 #include <filesystem>
@@ -20,6 +22,9 @@
 #pragma comment(lib, "crypt32.lib")
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "wintrust.lib")
+#pragma comment(lib, "taskschd.lib")
+#pragma comment(lib, "ole32.lib")
+#pragma comment(lib, "oleaut32.lib")
 
 namespace horus::win {
 
@@ -278,6 +283,110 @@ std::vector<Autostart> services() {
         }
     }
     CloseServiceHandle(scm);
+    return out;
+}
+
+namespace {
+template <class T> struct Com {
+    T* p = nullptr;
+    ~Com() { if (p) p->Release(); }
+    T** put() { return &p; }
+    T* operator->() const { return p; }
+    explicit operator bool() const { return p != nullptr; }
+};
+struct Bstr {
+    BSTR b = nullptr;
+    ~Bstr() { SysFreeString(b); }
+    BSTR* put() { return &b; }
+    std::wstring str() const { return b ? std::wstring(b, SysStringLen(b)) : std::wstring(); }
+};
+}  // namespace
+
+static void readTaskFolder(ITaskFolder* folder, const std::string& sr, std::vector<Autostart>& out, int depth) {
+    if (depth > 16) return;
+    Bstr path;
+    folder->get_Path(path.put());
+    const std::wstring fp = path.str();
+    // Windows' own tasks live under \Microsoft\ and are left out, as v0.7 did
+    if (_wcsicmp(fp.c_str(), L"\\Microsoft") == 0 || _wcsnicmp(fp.c_str(), L"\\Microsoft\\", 11) == 0) return;
+
+    Com<IRegisteredTaskCollection> tasks;
+    if (SUCCEEDED(folder->GetTasks(TASK_ENUM_HIDDEN, tasks.put())) && tasks) {
+        LONG n = 0;
+        tasks->get_Count(&n);
+        for (LONG i = 1; i <= n; ++i) {
+            Com<IRegisteredTask> t;
+            if (FAILED(tasks->get_Item(_variant_t(i), t.put())) || !t) continue;
+            Bstr tpath;
+            t->get_Path(tpath.put());
+            VARIANT_BOOL enabled = VARIANT_TRUE;
+            t->get_Enabled(&enabled);
+            Com<ITaskDefinition> def;
+            if (FAILED(t->get_Definition(def.put())) || !def) continue;
+            std::string runAs;
+            Com<IPrincipal> pr;
+            if (SUCCEEDED(def->get_Principal(pr.put())) && pr) {
+                Bstr uid, gid;
+                pr->get_UserId(uid.put());
+                pr->get_GroupId(gid.put());
+                runAs = utf8(uid.str().empty() ? gid.str() : uid.str());
+                TASK_RUNLEVEL_TYPE lvl = TASK_RUNLEVEL_LUA;
+                pr->get_RunLevel(&lvl);
+                if (lvl == TASK_RUNLEVEL_HIGHEST) runAs += " (highest)";
+            }
+            if (runAs.empty()) runAs = "Current user";
+            Com<IActionCollection> acts;
+            if (FAILED(def->get_Actions(acts.put())) || !acts) continue;
+            LONG na = 0;
+            acts->get_Count(&na);
+            for (LONG a = 1; a <= na; ++a) {
+                Com<IAction> act;
+                if (FAILED(acts->get_Item(a, act.put())) || !act) continue;
+                TASK_ACTION_TYPE type;
+                if (FAILED(act->get_Type(&type)) || type != TASK_ACTION_EXEC) continue;   // COM handlers are for a later phase
+                Com<IExecAction> ex;
+                if (FAILED(act->QueryInterface(IID_IExecAction, reinterpret_cast<void**>(ex.put()))) || !ex) continue;
+                Bstr prog, args;
+                ex->get_Path(prog.put());
+                ex->get_Arguments(args.put());
+                std::string p = utf8(prog.str());
+                // the program field may be quoted or hold variables
+                std::string cmd = p.find(' ') != std::string::npos && p.front() != '"' ? "\"" + p + "\"" : p;
+                if (!args.str().empty()) cmd += " " + utf8(args.str());
+                Autostart s;
+                s.kind = "task";
+                s.name = utf8(tpath.str());
+                s.where = std::string("Task Scheduler") + (enabled == VARIANT_FALSE ? " (disabled)" : "");
+                s.command = cmd;
+                s.runAs = runAs;
+                s.file = fileInfo(exeFromCommand(expand(cmd), sr));
+                out.push_back(s);
+            }
+        }
+    }
+    Com<ITaskFolderCollection> subs;
+    if (SUCCEEDED(folder->GetFolders(0, subs.put())) && subs) {
+        LONG n = 0;
+        subs->get_Count(&n);
+        for (LONG i = 1; i <= n; ++i) {
+            Com<ITaskFolder> sub;
+            if (SUCCEEDED(subs->get_Item(_variant_t(i), sub.put())) && sub) readTaskFolder(sub.p, sr, out, depth + 1);
+        }
+    }
+}
+
+std::vector<Autostart> scheduledTasks() {
+    std::vector<Autostart> out;
+    const HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    {
+        Com<ITaskService> svc;
+        if (SUCCEEDED(CoCreateInstance(CLSID_TaskScheduler, nullptr, CLSCTX_INPROC_SERVER, IID_ITaskService, reinterpret_cast<void**>(svc.put()))) &&
+            SUCCEEDED(svc->Connect(_variant_t(), _variant_t(), _variant_t(), _variant_t()))) {
+            Com<ITaskFolder> root;
+            if (SUCCEEDED(svc->GetFolder(_bstr_t(L"\\"), root.put())) && root) readTaskFolder(root.p, systemRoot(), out, 0);
+        }
+    }
+    if (SUCCEEDED(init)) CoUninitialize();
     return out;
 }
 
