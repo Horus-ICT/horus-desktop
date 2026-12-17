@@ -19,6 +19,7 @@
 #include <wlanapi.h>
 #include <sddl.h>
 #include <netfw.h>
+#include <natupnp.h>
 #include <mscat.h>
 
 #include <algorithm>
@@ -896,6 +897,106 @@ horus::net::State netState() {
         }
     }
     return st;
+}
+
+std::vector<horus::home::Device> homeDevices() {
+    std::vector<horus::home::Device> out;
+    std::set<std::string> gws;
+    PMIB_IPFORWARD_TABLE2 rt = nullptr;
+    if (GetIpForwardTable2(AF_INET, &rt) == NO_ERROR) {
+        for (ULONG i = 0; i < rt->NumEntries; ++i) {
+            const auto& r = rt->Table[i];
+            if (r.DestinationPrefix.PrefixLength != 0) continue;
+            char ip[32];
+            inet_ntop(AF_INET, &r.NextHop.Ipv4.sin_addr, ip, sizeof ip);
+            if (std::string(ip) != "0.0.0.0") gws.insert(ip);
+        }
+        FreeMibTable(rt);
+    }
+    PMIB_IPNET_TABLE2 nt = nullptr;
+    if (GetIpNetTable2(AF_INET, &nt) == NO_ERROR) {
+        for (ULONG i = 0; i < nt->NumEntries; ++i) {
+            const auto& r = nt->Table[i];
+            if (r.State != NlnsReachable && r.State != NlnsStale && r.State != NlnsDelay && r.State != NlnsProbe && r.State != NlnsPermanent) continue;
+            if (r.PhysicalAddressLength != 6) continue;
+            const BYTE* m = r.PhysicalAddress;
+            const bool zero = !(m[0] | m[1] | m[2] | m[3] | m[4] | m[5]), bcast = (m[0] & m[1] & m[2] & m[3] & m[4] & m[5]) == 0xFF;
+            const bool mcast = m[0] == 0x01 && m[1] == 0x00 && m[2] == 0x5E;
+            if (zero || bcast || mcast) continue;
+            char ip[32];
+            inet_ntop(AF_INET, &r.Address.Ipv4.sin_addr, ip, sizeof ip);
+            const std::string s = ip;
+            if (s.rfind("224.", 0) == 0 || s.rfind("239.", 0) == 0 || s.rfind("255.", 0) == 0 || (s.size() > 4 && s.compare(s.size() - 4, 4, ".255") == 0)) continue;
+            char mac[24];
+            std::snprintf(mac, sizeof mac, "%02X-%02X-%02X-%02X-%02X-%02X", m[0], m[1], m[2], m[3], m[4], m[5]);
+            out.push_back({s, mac, gws.count(s) > 0});
+        }
+        FreeMibTable(nt);
+    }
+    return out;
+}
+
+namespace {
+struct UpnpJob {
+    std::vector<horus::home::PortMapping> maps;
+    bool router = false;
+    volatile LONG done = 0;
+};
+DWORD WINAPI upnpThread(LPVOID p) {
+    auto* job = static_cast<UpnpJob*>(p);
+    if (SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) {
+        Com<IUPnPNAT> nat;
+        if (SUCCEEDED(CoCreateInstance(__uuidof(UPnPNAT), nullptr, CLSCTX_INPROC_SERVER, __uuidof(IUPnPNAT), reinterpret_cast<void**>(nat.put()))) && nat) {
+            Com<IStaticPortMappingCollection> col;
+            // finds the router with SSDP on the local network and asks it over UPnP; nothing leaves the home network
+            if (SUCCEEDED(nat->get_StaticPortMappingCollection(col.put())) && col) {
+                job->router = true;
+                Com<IUnknown> unk;
+                Com<IEnumVARIANT> en;
+                if (SUCCEEDED(col->get__NewEnum(unk.put())) && unk && SUCCEEDED(unk->QueryInterface(IID_IEnumVARIANT, reinterpret_cast<void**>(en.put()))) && en) {
+                    for (;;) {
+                        VARIANT v;
+                        VariantInit(&v);
+                        ULONG got = 0;
+                        if (en->Next(1, &v, &got) != S_OK || !got) break;
+                        Com<IStaticPortMapping> m;
+                        if (v.vt == VT_DISPATCH && v.pdispVal) v.pdispVal->QueryInterface(__uuidof(IStaticPortMapping), reinterpret_cast<void**>(m.put()));
+                        VariantClear(&v);
+                        if (!m) continue;
+                        long ext = 0, in = 0;
+                        VARIANT_BOOL on = VARIANT_TRUE;
+                        Bstr proto, client, desc;
+                        m->get_ExternalPort(&ext);
+                        m->get_InternalPort(&in);
+                        m->get_Enabled(&on);
+                        m->get_Protocol(proto.put());
+                        m->get_InternalClient(client.put());
+                        m->get_Description(desc.put());
+                        job->maps.push_back({utf8(proto.str()), std::to_string(ext), utf8(client.str()), std::to_string(in), utf8(desc.str()), on != VARIANT_FALSE});
+                    }
+                }
+            }
+        }
+        CoUninitialize();
+    }
+    InterlockedExchange(&job->done, 1);
+    return 0;
+}
+}  // namespace
+
+std::vector<horus::home::PortMapping> portMappings(bool* routerAnswered, bool* timedOut) {
+    auto* job = new UpnpJob();   // left to the thread if it outlives the wait
+    HANDLE t = CreateThread(nullptr, 0, upnpThread, job, 0, nullptr);
+    std::vector<horus::home::PortMapping> out;
+    if (!t) { delete job; return out; }
+    const bool finished = WaitForSingleObject(t, 20000) == WAIT_OBJECT_0;
+    CloseHandle(t);
+    if (timedOut) *timedOut = !finished;
+    if (!finished) return out;   // the router did not answer in time; the job stays with its thread
+    out = job->maps;
+    if (routerAnswered) *routerAnswered = job->router;
+    delete job;
+    return out;
 }
 
 horus::intel::OsInfo osInfo() {

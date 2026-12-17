@@ -131,6 +131,9 @@ Pack parse(const std::string& text) {
         if (c.contains("ips") && c["ips"].is_array())
             for (const auto& x : c["ips"]) if (!str(x, "ip").empty()) p.c2Ips[str(x, "ip")] = label(x);
     }
+    if (j.contains("oui") && j["oui"].is_object())
+        for (const auto& [k, v] : j["oui"].items())
+            if (v.is_string() && k.size() == 6) p.oui[k] = v.get<std::string>();
     p.loaded = true;
     return p;
 }
