@@ -288,3 +288,34 @@ jobs:
           path: |
             inventory.txt
             findings.json
+
+  # the screens: build the WinUI 3 app, then drive the real window with UI Automation
+  app:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build the scanner
+        run: |
+          cmake -S . -B build -A x64
+          cmake --build build --config Release --target horus-scan
+      - name: Build the app (WinUI 3, Windows App SDK self-contained)
+        shell: pwsh
+        run: |
+          $msb = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+          Write-Host "MSBuild: $msb"
+          & $msb app/HorusShield.vcxproj /restore /p:Configuration=Release /p:Platform=x64 /m /v:minimal
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Copy-Item build/Release/horus-scan.exe build-app/x64/Release/
+          Get-ChildItem build-app/x64/Release | Select-Object Name, Length | Format-Table -AutoSize
+      - name: Drive the window
+        shell: powershell
+        run: |
+          # the intel pack first, so the app's scan has it (the app passes --update-intel as well)
+          & build-app/x64/Release/horus-scan.exe --update-intel --inventory | Select-String '^intel'
+          ./tools/ui-test.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: app-screens
+          path: app-screens
+

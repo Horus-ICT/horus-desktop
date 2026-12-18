@@ -1,0 +1,317 @@
+// The main screen: verdict, score and findings from the newest report; scans run horus-scan.exe (read only) and, for a full
+// scan, ask Windows to start it as administrator. The screens themselves never run elevated and make no network call.
+// Copyright (c) 2026 Horus ICT (horusict.com). All rights reserved. Proprietary and confidential.
+#include "pch.h"
+#include "MainWindow.xaml.h"
+#if __has_include("MainWindow.g.cpp")
+#include "MainWindow.g.cpp"
+#endif
+
+#include <shlobj.h>
+#include <nlohmann/json.hpp>
+
+using namespace winrt;
+using namespace Microsoft::UI::Xaml;
+using namespace Microsoft::UI::Xaml::Controls;
+using namespace Microsoft::UI::Xaml::Media;
+using namespace Microsoft::UI::Xaml::Automation;
+namespace fs = std::filesystem;
+using horus::ui::T;
+
+namespace
+{
+    std::wstring wide(const std::string& s)
+    {
+        if (s.empty()) return {};
+        const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+        std::wstring w(n, L'\0');
+        MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
+        return w;
+    }
+
+    fs::path appDir()
+    {
+        wchar_t* p = nullptr;
+        fs::path d;
+        if (SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &p) == S_OK) d = fs::path(p) / L"HorusShield";
+        CoTaskMemFree(p);
+        return d;
+    }
+
+    std::string slurp(const fs::path& p)
+    {
+        std::ifstream f(p, std::ios::binary);
+        std::ostringstream s;
+        s << f.rdbuf();
+        return s.str();
+    }
+
+    /** "2026-12-18T00:31:50Z" as local time "2026-12-18 02:31". */
+    std::wstring localTime(const std::wstring& iso)
+    {
+        SYSTEMTIME u{}, l{};
+        if (iso.size() < 19 || swscanf_s(iso.c_str(), L"%hu-%hu-%huT%hu:%hu:%hu", &u.wYear, &u.wMonth, &u.wDay, &u.wHour, &u.wMinute, &u.wSecond) != 6) return iso;
+        if (!SystemTimeToTzSpecificLocalTime(nullptr, &u, &l)) return iso;
+        wchar_t b[32];
+        swprintf_s(b, L"%04u-%02u-%02u %02u:%02u", l.wYear, l.wMonth, l.wDay, l.wHour, l.wMinute);
+        return b;
+    }
+
+    SolidColorBrush brush(uint8_t r, uint8_t g, uint8_t b) { return SolidColorBrush(Windows::UI::Color{ 255, r, g, b }); }
+
+    /** The newest report horus-scan.exe saved (it keeps the newest 12). */
+    HorusShield::implementation::Report loadNewest()
+    {
+        HorusShield::implementation::Report r;
+        std::error_code ec;
+        std::vector<fs::path> files;
+        for (const auto& e : fs::directory_iterator(appDir() / L"reports", ec))
+            if (e.path().extension() == L".json") files.push_back(e.path());
+        std::sort(files.begin(), files.end());
+        if (files.empty()) return r;
+        try
+        {
+            const auto j = nlohmann::json::parse(slurp(files.back()));
+            r.status = wide(j["verdict"].value("status", std::string()));
+            r.scannedAt = wide(j.value("scannedAt", std::string()));
+            r.score = j["score"].value("value", -1);
+            if (j["score"].contains("previous") && j["score"]["previous"].is_number()) r.previous = j["score"]["previous"].get<int>();
+            for (const auto& a : j["allowed"]) r.allowed.push_back(wide(a.get<std::string>()));
+            for (const auto& f : j["findings"])
+            {
+                HorusShield::implementation::Finding x;
+                x.key = wide(f.value("key", std::string()));
+                x.sev = wide(f.value("sev", std::string()));
+                x.ioc = f.value("ioc", false);
+                x.title = wide(f.value("title", std::string()));
+                x.why = wide(f.value("why", std::string()));
+                x.todo = wide(f.value("todo", std::string()));
+                for (const auto& e : f["evidence"]) x.evidence.push_back(wide(e.get<std::string>()));
+                r.findings.push_back(std::move(x));
+            }
+            r.loaded = true;
+        }
+        catch (...) {}
+        return r;
+    }
+}
+
+namespace winrt::HorusShield::implementation
+{
+    MainWindow::MainWindow()
+    {
+        InitializeComponent();
+        Title(L"Horus Shield");
+        // as large as 1120 x 820 but never larger than the screen's work area (1366 x 768 laptops are common)
+        {
+            auto area = Microsoft::UI::Windowing::DisplayArea::GetFromWindowId(AppWindow().Id(), Microsoft::UI::Windowing::DisplayAreaFallback::Primary);
+            const auto wa = area.WorkArea();
+            const int w = (std::min)(1120, static_cast<int>(wa.Width * 0.92)), h = (std::min)(820, static_cast<int>(wa.Height * 0.92));
+            AppWindow().MoveAndResize({ wa.X + (wa.Width - w) / 2, wa.Y + (wa.Height - h) / 2, w, h });
+        }
+
+        // the saved language, else Egyptian Arabic on an Arabic Windows and English otherwise (as the Android app)
+        m_lang = (PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_ARABIC) ? horus::ui::EG : horus::ui::EN;
+        try
+        {
+            const auto j = nlohmann::json::parse(slurp(appDir() / L"ui.json"));
+            const std::string l = j.value("lang", std::string());
+            m_lang = l == "ar" ? horus::ui::AR : l == "en" ? horus::ui::EN : l == "eg" ? horus::ui::EG : m_lang;
+        }
+        catch (...) {}
+        m_report = loadNewest();
+        LangBox().SelectedIndex(static_cast<int>(m_lang));
+        m_ready = true;
+        ApplyLanguage();
+    }
+
+    void MainWindow::OnLang(Windows::Foundation::IInspectable const&, SelectionChangedEventArgs const&)
+    {
+        if (!m_ready) return;
+        const int i = LangBox().SelectedIndex();
+        if (i < 0 || i > 2) return;
+        m_lang = static_cast<horus::ui::Lang>(i);
+        SaveLanguage();
+        ApplyLanguage();
+    }
+
+    void MainWindow::SaveLanguage()
+    {
+        std::error_code ec;
+        fs::create_directories(appDir(), ec);
+        std::ofstream o(appDir() / L"ui.json", std::ios::binary | std::ios::trunc);
+        o << "{\"lang\":\"" << (m_lang == horus::ui::AR ? "ar" : m_lang == horus::ui::EN ? "en" : "eg") << "\"}";
+    }
+
+    void MainWindow::OnScan(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { StartScan(false); }
+    void MainWindow::OnFullScan(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { StartScan(true); }
+
+    void MainWindow::StartScan(bool elevated)
+    {
+        if (m_busy) return;
+        m_busy = true;
+        m_status = T(m_lang, horus::ui::S_Scanning);
+        Render();
+        wchar_t exe[MAX_PATH];
+        GetModuleFileNameW(nullptr, exe, MAX_PATH);
+        const std::wstring scanner = (fs::path(exe).parent_path() / L"horus-scan.exe").wstring();
+        auto dq = DispatcherQueue();
+        auto weak = get_weak();
+        std::thread([weak, dq, scanner, elevated] {
+            // horus-scan.exe only reads; --update-intel fetches the public signed threat pack (nothing about the person is sent)
+            SHELLEXECUTEINFOW sei{};
+            sei.cbSize = sizeof sei;
+            sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+            sei.lpVerb = elevated ? L"runas" : L"open";
+            sei.lpFile = scanner.c_str();
+            sei.lpParameters = L"--update-intel";
+            sei.nShow = SW_HIDE;
+            int outcome = 1;
+            if (ShellExecuteExW(&sei) && sei.hProcess)
+            {
+                WaitForSingleObject(sei.hProcess, INFINITE);
+                DWORD code = 1;
+                GetExitCodeProcess(sei.hProcess, &code);
+                CloseHandle(sei.hProcess);
+                outcome = code == 0 ? 0 : 1;
+            }
+            else if (GetLastError() == ERROR_CANCELLED)
+            {
+                outcome = 2;
+            }
+            dq.TryEnqueue([weak, outcome] {
+                if (auto self = weak.get()) self->FinishScan(outcome);
+            });
+        }).detach();
+    }
+
+    void MainWindow::FinishScan(int outcome)
+    {
+        m_busy = false;
+        if (outcome == 0) m_report = loadNewest();
+        m_status = outcome == 0 ? L"" : outcome == 2 ? T(m_lang, horus::ui::S_Cancelled) : T(m_lang, horus::ui::S_Failed);
+        Render();
+    }
+
+    void MainWindow::ApplyLanguage()
+    {
+        using namespace horus::ui;
+        Root().FlowDirection(m_lang == EN ? FlowDirection::LeftToRight : FlowDirection::RightToLeft);
+        AppTitle().Text(T(m_lang, S_Title));
+        ScanButton().Content(box_value(T(m_lang, S_Scan)));
+        FullScanButton().Content(box_value(T(m_lang, S_FullScan)));
+        ToolTipService::SetToolTip(FullScanButton(), box_value(T(m_lang, S_FullScanTip)));
+        ScoreOf().Text(T(m_lang, S_ScoreOf));
+        FindingsTitle().Text(T(m_lang, S_Findings));
+        LangNote().Text(T(m_lang, S_FindingsLangNote));
+        Render();
+    }
+
+    void MainWindow::Render()
+    {
+        using namespace horus::ui;
+        ScanButton().IsEnabled(!m_busy);
+        FullScanButton().IsEnabled(!m_busy);
+        Busy().IsActive(m_busy);
+        const Report& r = m_report;
+        if (!r.loaded)
+        {
+            ScoreText().Text(L"--");
+            GradeText().Text(L"");
+            PreviousText().Text(L"");
+            Headline().Text(T(m_lang, S_NoScanYet));
+            Summary().Text(T(m_lang, S_NoScanYetText));
+        }
+        else
+        {
+            ScoreText().Text(std::to_wstring(r.score));
+            const S grade = r.score >= 85 ? S_GradeTop : r.score >= 70 ? S_GradeGood : r.score >= 50 ? S_GradeWork : S_GradeWeak;
+            GradeText().Text(T(m_lang, grade));
+            PreviousText().Text(r.previous >= 0 ? std::wstring(T(m_lang, S_Previous)) + std::to_wstring(r.previous) : L"");
+            const bool comp = r.status == L"compromised", susp = r.status == L"suspicious";
+            Headline().Text(T(m_lang, comp ? S_CompHead : susp ? S_SuspHead : S_CleanHead));
+            Summary().Text(T(m_lang, comp ? S_CompText : susp ? S_SuspText : S_CleanText));
+            ScoreText().Foreground(comp ? brush(0xF0, 0x8A, 0x7C) : susp ? brush(0xE3, 0xA4, 0x3A) : brush(0xD9, 0xB4, 0x5A));
+        }
+        std::wstring status = m_status;
+        if (status.empty() && r.loaded) status = std::wstring(T(m_lang, S_LastScan)) + localTime(r.scannedAt);
+        StatusText().Text(status);
+
+        std::wstring allowed;
+        for (const auto& a : r.allowed) allowed += (allowed.empty() ? L"" : L"، ") + a;
+        AllowedText().Text(allowed.empty() ? L"" : std::wstring(T(m_lang, S_Allowed)) + allowed);
+
+        auto list = FindingsList();
+        list.Children().Clear();
+        if (r.loaded && r.findings.empty())
+        {
+            TextBlock t;
+            t.Text(T(m_lang, S_NoFindings));
+            t.Foreground(brush(0x3F, 0xB6, 0x8B));
+            list.Children().Append(t);
+        }
+        for (const auto& f : r.findings)
+        {
+            const bool crit = f.sev == L"crit", high = f.sev == L"high", med = f.sev == L"med";
+            auto accent = crit ? brush(0xF0, 0x8A, 0x7C) : high ? brush(0xE3, 0xA4, 0x3A) : med ? brush(0xD9, 0xB4, 0x5A) : brush(0x8C, 0x98, 0xAE);
+            Border card;
+            card.Background(brush(0x16, 0x22, 0x3A));
+            card.BorderBrush(accent);
+            card.BorderThickness(ThicknessHelper::FromLengths(4, 0, 0, 0));
+            card.CornerRadius(CornerRadiusHelper::FromUniformRadius(10));
+            card.Padding(ThicknessHelper::FromLengths(16, 12, 16, 12));
+            StackPanel body;
+            body.Spacing(6);
+            // finding text is Egyptian Arabic: shown right to left in every language for now
+            body.FlowDirection(FlowDirection::RightToLeft);
+            TextBlock sev;
+            sev.Text(T(m_lang, crit ? S_Crit : high ? S_High : med ? S_Med : S_Low));
+            sev.Foreground(accent);
+            sev.FontSize(12);
+            sev.FontWeight(Microsoft::UI::Text::FontWeights::SemiBold());
+            TextBlock title;
+            title.Text(f.title);
+            title.TextWrapping(TextWrapping::Wrap);
+            title.FontSize(16);
+            title.FontWeight(Microsoft::UI::Text::FontWeights::SemiBold());
+            title.Foreground(brush(0xEE, 0xF1, 0xF6));
+            AutomationProperties::SetAutomationId(title, L"FindingTitle");   // one per card, for screen readers' lists and the UI test
+            TextBlock why;
+            why.Text(std::wstring(T(EG, S_Why)) + f.why);
+            why.TextWrapping(TextWrapping::Wrap);
+            why.Foreground(brush(0xC9, 0xD1, 0xDF));
+            TextBlock todo;
+            todo.Text(std::wstring(T(EG, S_Todo)) + f.todo);
+            todo.TextWrapping(TextWrapping::Wrap);
+            todo.Foreground(brush(0xE3, 0xC4, 0x7A));
+            body.Children().Append(sev);
+            body.Children().Append(title);
+            body.Children().Append(why);
+            body.Children().Append(todo);
+            if (!f.evidence.empty())
+            {
+                Expander ex;
+                ex.Header(box_value(T(m_lang, S_Evidence)));
+                ex.HorizontalAlignment(HorizontalAlignment::Stretch);
+                ex.HorizontalContentAlignment(HorizontalAlignment::Stretch);
+                StackPanel lines;
+                lines.FlowDirection(FlowDirection::LeftToRight);   // paths, hashes and commands read left to right
+                for (const auto& e : f.evidence)
+                {
+                    TextBlock t;
+                    t.Text(e);
+                    t.TextWrapping(TextWrapping::Wrap);
+                    t.IsTextSelectionEnabled(true);
+                    t.FontFamily(FontFamily(L"Cascadia Mono, Consolas"));
+                    t.FontSize(12);
+                    t.Foreground(brush(0x9A, 0xA6, 0xBC));
+                    lines.Children().Append(t);
+                }
+                ex.Content(lines);
+                body.Children().Append(ex);
+            }
+            card.Child(body);
+            list.Children().Append(card);
+        }
+    }
+}

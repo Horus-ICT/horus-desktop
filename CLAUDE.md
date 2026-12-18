@@ -9,7 +9,9 @@ Plan: the Claude doc "خطة Horus Shield للديسكتوب (ويندوز)".
 ## Layout
 - `core/` portable rules (no Windows calls): judged and tested on any OS. `core/include/horus/core.h` is the API.
 - `core/win/` Windows collectors (registry, services, files, Authenticode, SHA-256). Read only.
-- `cli/` `horus-scan.exe`: collectors + rules, JSON out (`--inventory` lists what was read).
+- `cli/` `horus-scan.exe`: collectors + rules, the report as JSON (`--inventory` lists what was read).
+- `app/` the screens (WinUI 3, C++/WinRT, MSBuild, Windows App SDK self-contained); they run `horus-scan.exe` and read its report, never elevated.
+- `tools/ui-test.ps1` drives the real window in CI (UI Automation).
 - `tests/` unit tests for the rules, with the cases Horus Sec v0.7 judged the same way.
 - `.github/workflows/build.yml`: core tests on Linux; MSVC build, tests and a scan of a real Windows runner on windows-latest.
 

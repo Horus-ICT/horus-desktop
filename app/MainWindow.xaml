@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="HorusShield.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Horus colours, the same as the Android app: navy background, navy surfaces, gold accents -->
+    <Grid x:Name="Root" Background="#0E1726" FlowDirection="RightToLeft" Padding="28,20,28,20" RowSpacing="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="AppTitle" FontSize="28" FontWeight="SemiBold" Foreground="#D9B45A" VerticalAlignment="Center" />
+            <ComboBox x:Name="LangBox" Grid.Column="1" MinWidth="130" SelectionChanged="OnLang" AutomationProperties.AutomationId="LangBox">
+                <ComboBoxItem Content="مصري" />
+                <ComboBoxItem Content="عربي" />
+                <ComboBoxItem Content="English" />
+            </ComboBox>
+        </Grid>
+
+        <Border Grid.Row="1" Background="#16223A" BorderBrush="#263452" BorderThickness="1" CornerRadius="14" Padding="24">
+            <Grid ColumnSpacing="28">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="160" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center" Spacing="2">
+                    <TextBlock x:Name="ScoreText" Text="--" FontSize="64" FontWeight="Bold" Foreground="#D9B45A" HorizontalAlignment="Center" AutomationProperties.AutomationId="ScoreText" />
+                    <TextBlock x:Name="ScoreOf" FontSize="14" Foreground="#9AA6BC" HorizontalAlignment="Center" />
+                    <TextBlock x:Name="GradeText" FontSize="16" FontWeight="SemiBold" Foreground="#EEF1F6" HorizontalAlignment="Center" />
+                    <TextBlock x:Name="PreviousText" FontSize="12" Foreground="#8C98AE" HorizontalAlignment="Center" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="10" VerticalAlignment="Center">
+                    <TextBlock x:Name="Headline" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="#EEF1F6" AutomationProperties.AutomationId="Headline" />
+                    <TextBlock x:Name="Summary" FontSize="14" TextWrapping="Wrap" Foreground="#C9D1DF" />
+                    <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,8,0,0">
+                        <Button x:Name="ScanButton" Click="OnScan" Background="#D9B45A" Foreground="#1A1405" Padding="20,10" FontWeight="SemiBold" AutomationProperties.AutomationId="ScanButton" />
+                        <Button x:Name="FullScanButton" Click="OnFullScan" Padding="16,10" AutomationProperties.AutomationId="FullScanButton" />
+                        <ProgressRing x:Name="Busy" IsActive="False" Width="28" Height="28" Foreground="#D9B45A" />
+                    </StackPanel>
+                    <TextBlock x:Name="StatusText" FontSize="12" TextWrapping="Wrap" Foreground="#9AA6BC" AutomationProperties.AutomationId="StatusText" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <StackPanel Grid.Row="2" Spacing="4">
+            <TextBlock x:Name="FindingsTitle" FontSize="18" FontWeight="SemiBold" Foreground="#EEF1F6" />
+            <TextBlock x:Name="AllowedText" FontSize="12" TextWrapping="Wrap" Foreground="#8C98AE" />
+            <TextBlock x:Name="LangNote" FontSize="12" Foreground="#8C98AE" />
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="FindingsList" Spacing="10" AutomationProperties.AutomationId="FindingsList" />
+        </ScrollViewer>
+    </Grid>
+</Window>
