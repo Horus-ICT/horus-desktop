@@ -23,20 +23,20 @@ bool unallowable(const Finding& f);
 
 struct Report {
     std::string status;     // "compromised", "suspicious" or "clean" (v0.7's three)
-    std::string headline, summary;
+    Text headline, summary;
     int score = 100;        // v0.7: 100 minus 25 per critical, 8 per high, 3 per medium, 1 per low (at most 6); at most 20 when compromised
-    std::string grade;
+    Text grade;
     int crit = 0, high = 0, med = 0, low = 0;
     std::vector<Finding> findings;   // sorted, most severe first
-    std::vector<std::string> allowed;   // titles of findings the allow list set aside, always shown
-    std::vector<std::string> refusedAllow;   // allow entries that matched an indicator no entry can hide
+    std::vector<Text> allowed;   // titles of findings the allow list set aside, always shown
+    std::vector<Text> refusedAllow;   // titles of indicators an allow entry matched but cannot hide
     int previousScore = -1;
 };
 
 /** Applies the allow list, sorts, and sets the verdict and score. */
 Report build(std::vector<Finding> findings, const AllowList& allow, int previousScore = -1);
 
-/** The report as JSON (UTF-8), with "findings" in the same shape as before. */
+/** The report as JSON (UTF-8). Every text a person reads is an object {"eg","ar","en"}. */
 std::string toJson(const Report& r, const std::string& scannedAt);
 
 }  // namespace horus::report

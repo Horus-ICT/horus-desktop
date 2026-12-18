@@ -25,6 +25,18 @@ function Find($root, [string]$id) {
     return $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $c)
 }
 function Text($root, [string]$id) { $e = Find $root $id; if ($e) { return $e.Current.Name } else { return $null } }
+# every finding card shows the report's title in the chosen language, in the report's order; English shows no Arabic letters
+function CardsMatch($win, [string]$lang) {
+    $c = New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty, 'FindingTitle')
+    $titles = @($win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $c) | ForEach-Object { $_.Current.Name })
+    if ($titles.Count -ne $saved.findings.Count) { throw "$lang : $($titles.Count) cards, the report has $($saved.findings.Count)" }
+    for ($i = 0; $i -lt $titles.Count; $i++) {
+        $want = $saved.findings[$i].title.$lang
+        if (-not $want -or $titles[$i] -ne $want) { throw "$lang : card $i shows '$($titles[$i])', the report says '$want'" }
+    }
+    if ($lang -eq 'en' -and ($titles -match '[\u0600-\u06FF]')) { throw "English cards show Arabic text" }
+    Write-Host "$lang : $($titles.Count) cards in the right language"
+}
 function Shot($p, [string]$name) {
     [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Start-Sleep 1
     $r = New-Object W+RECT; [W]::GetWindowRect($p.MainWindowHandle, [ref]$r) | Out-Null
@@ -76,6 +88,7 @@ $cond = New-Object System.Windows.Automation.PropertyCondition($AE::AutomationId
 $cards = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond).Count
 Write-Host "finding cards: $cards (report: $($saved.findings.Count))"
 if ($cards -ne $saved.findings.Count) { throw "Finding cards on screen ($cards) do not match the report ($($saved.findings.Count))" }
+CardsMatch $win 'eg'
 Shot $p '2-eg-after'
 Stop-Process $p -Force
 
@@ -92,6 +105,7 @@ foreach ($l in 'ar', 'en') {
     Write-Host "$l headline: $h"
     if ($h -ne $expect[$l][$saved.verdict.status]) { throw "Headline in $l is '$h'" }
     if ($h -match 'protected|محمي') { throw "The headline claims protection" }
+    CardsMatch $win $l
     Shot $p "3-$l"
     Stop-Process $p -Force
 }

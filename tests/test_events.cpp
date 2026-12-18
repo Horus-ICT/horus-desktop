@@ -1,5 +1,6 @@
 // Event-log rules, fed with events in the XML that Windows renders (EvtRender), including an Arabic Windows whose
 // group and message texts are Arabic: the rules read the named fields only.
+#include "lang.h"
 #include "horus/events.h"
 
 #include <cstdio>
@@ -78,6 +79,7 @@ int main() {
     bad.newServices = {svc, svcOk};
     bad.accounts = {created, addAdmin, addUsers};
     auto f = events::check(bad);
+    CHECK(threeLanguages(f));
     std::string keys;
     for (const auto& x : f) keys += x.key + ":" + std::to_string(static_cast<int>(x.sev)) + (x.ioc ? "!" : "") + "|";
     CHECK(keys == "logs-cleared:3!|failed-logons:2|rdp-remote-logons:2!|suspicious-powershell:2!|new-services-writable:0|new-admins:2|");
@@ -85,7 +87,7 @@ int main() {
         CHECK(f[0].evidence.size() == 2 && f[0].evidence[1].find("log: Windows PowerShell") != std::string::npos);
         CHECK(f[1].evidence[1] == "Source IP: 185.220.101.4" && f[1].evidence.size() == 3);
         CHECK(f[2].evidence.size() == 1 && f[2].evidence[0].find("41.33.12.5") != std::string::npos);
-        CHECK(f[3].title.rfind("2 ", 0) == 0);
+        CHECK(f[3].title.eg.rfind("2 ", 0) == 0 && f[3].title.en.rfind("2 suspicious PowerShell", 0) == 0);
         CHECK(f[4].evidence.size() == 1 && f[4].evidence[0].find("updsvc") != std::string::npos);
         CHECK(f[5].evidence.size() == 2 && f[5].evidence[0].find("S-1-5-21-9-1010") != std::string::npos);
     }
@@ -93,6 +95,7 @@ int main() {
     CHECK(events::check(medFail).size() == 1 && events::check(medFail)[0].sev == Sev::Med);
     events::Logs onlyCreated; onlyCreated.accounts = {created};
     CHECK(events::check(onlyCreated).size() == 1 && events::check(onlyCreated)[0].key == "new-accounts");
+    CHECK(threeLanguages(events::check(onlyCreated)));
 
     std::printf("%d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;

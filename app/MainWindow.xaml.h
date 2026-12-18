@@ -4,9 +4,13 @@
 
 namespace winrt::HorusShield::implementation
 {
+    /** One text in the three languages, indexed by horus::ui::Lang (EG, AR, EN). */
+    using Text3 = std::array<std::wstring, 3>;
+
     struct Finding
     {
-        std::wstring key, sev, title, why, todo;
+        std::wstring key, sev;
+        Text3 title, why, todo;
         bool ioc = false;
         std::vector<std::wstring> evidence;
     };
@@ -17,7 +21,7 @@ namespace winrt::HorusShield::implementation
         std::wstring status, scannedAt;
         int score = -1, previous = -1;
         std::vector<Finding> findings;
-        std::vector<std::wstring> allowed;
+        std::vector<Text3> allowed;
     };
 
     struct MainWindow : MainWindowT<MainWindow>

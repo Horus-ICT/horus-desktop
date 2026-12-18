@@ -30,6 +30,7 @@
 #include <winrt/Microsoft.UI.Xaml.Shapes.h>
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <sstream>

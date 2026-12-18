@@ -57,6 +57,14 @@ namespace
         return b;
     }
 
+    /** A text from the report: {"eg","ar","en"}, or a plain string in reports saved before the three languages (shown as it is). */
+    HorusShield::implementation::Text3 text3(const nlohmann::json& v)
+    {
+        if (v.is_string()) { const auto w = wide(v.get<std::string>()); return { w, w, w }; }
+        if (!v.is_object()) return {};
+        return { wide(v.value("eg", std::string())), wide(v.value("ar", std::string())), wide(v.value("en", std::string())) };
+    }
+
     SolidColorBrush brush(uint8_t r, uint8_t g, uint8_t b) { return SolidColorBrush(Windows::UI::Color{ 255, r, g, b }); }
 
     /** The newest report horus-scan.exe saved (it keeps the newest 12). */
@@ -76,16 +84,16 @@ namespace
             r.scannedAt = wide(j.value("scannedAt", std::string()));
             r.score = j["score"].value("value", -1);
             if (j["score"].contains("previous") && j["score"]["previous"].is_number()) r.previous = j["score"]["previous"].get<int>();
-            for (const auto& a : j["allowed"]) r.allowed.push_back(wide(a.get<std::string>()));
+            for (const auto& a : j["allowed"]) r.allowed.push_back(text3(a));
             for (const auto& f : j["findings"])
             {
                 HorusShield::implementation::Finding x;
                 x.key = wide(f.value("key", std::string()));
                 x.sev = wide(f.value("sev", std::string()));
                 x.ioc = f.value("ioc", false);
-                x.title = wide(f.value("title", std::string()));
-                x.why = wide(f.value("why", std::string()));
-                x.todo = wide(f.value("todo", std::string()));
+                x.title = text3(f["title"]);
+                x.why = text3(f["why"]);
+                x.todo = text3(f["todo"]);
                 for (const auto& e : f["evidence"]) x.evidence.push_back(wide(e.get<std::string>()));
                 r.findings.push_back(std::move(x));
             }
@@ -203,7 +211,6 @@ namespace winrt::HorusShield::implementation
         ToolTipService::SetToolTip(FullScanButton(), box_value(T(m_lang, S_FullScanTip)));
         ScoreOf().Text(T(m_lang, S_ScoreOf));
         FindingsTitle().Text(T(m_lang, S_Findings));
-        LangNote().Text(T(m_lang, S_FindingsLangNote));
         Render();
     }
 
@@ -238,7 +245,7 @@ namespace winrt::HorusShield::implementation
         StatusText().Text(status);
 
         std::wstring allowed;
-        for (const auto& a : r.allowed) allowed += (allowed.empty() ? L"" : L"، ") + a;
+        for (const auto& a : r.allowed) allowed += (allowed.empty() ? L"" : (m_lang == EN ? L", " : L"، ")) + a[m_lang];
         AllowedText().Text(allowed.empty() ? L"" : std::wstring(T(m_lang, S_Allowed)) + allowed);
 
         auto list = FindingsList();
@@ -262,26 +269,25 @@ namespace winrt::HorusShield::implementation
             card.Padding(ThicknessHelper::FromLengths(16, 12, 16, 12));
             StackPanel body;
             body.Spacing(6);
-            // finding text is Egyptian Arabic: shown right to left in every language for now
-            body.FlowDirection(FlowDirection::RightToLeft);
+            body.FlowDirection(m_lang == EN ? FlowDirection::LeftToRight : FlowDirection::RightToLeft);
             TextBlock sev;
             sev.Text(T(m_lang, crit ? S_Crit : high ? S_High : med ? S_Med : S_Low));
             sev.Foreground(accent);
             sev.FontSize(12);
             sev.FontWeight(Microsoft::UI::Text::FontWeights::SemiBold());
             TextBlock title;
-            title.Text(f.title);
+            title.Text(f.title[m_lang]);
             title.TextWrapping(TextWrapping::Wrap);
             title.FontSize(16);
             title.FontWeight(Microsoft::UI::Text::FontWeights::SemiBold());
             title.Foreground(brush(0xEE, 0xF1, 0xF6));
             AutomationProperties::SetAutomationId(title, L"FindingTitle");   // one per card, for screen readers' lists and the UI test
             TextBlock why;
-            why.Text(std::wstring(T(EG, S_Why)) + f.why);
+            why.Text(std::wstring(T(m_lang, S_Why)) + f.why[m_lang]);
             why.TextWrapping(TextWrapping::Wrap);
             why.Foreground(brush(0xC9, 0xD1, 0xDF));
             TextBlock todo;
-            todo.Text(std::wstring(T(EG, S_Todo)) + f.todo);
+            todo.Text(std::wstring(T(m_lang, S_Todo)) + f.todo[m_lang]);
             todo.TextWrapping(TextWrapping::Wrap);
             todo.Foreground(brush(0xE3, 0xC4, 0x7A));
             body.Children().Append(sev);

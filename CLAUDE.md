@@ -22,8 +22,8 @@ Plan: the Claude doc "خطة Horus Shield للديسكتوب (ويندوز)".
 3. Nothing about the person leaves the computer without recorded consent, and they see exactly what was sent. Any new
    network call needs a line in the PR saying what is sent, to whom and why. No AI calls with the person's data.
 4. Never say "you are protected"; say "no signs found".
-5. Every user-facing string in English, Arabic (MSA) and Egyptian Arabic (the core's titles are Egyptian Arabic for now,
-   like v0.7; the three languages come with the UI phase).
+5. Every user-facing string in English, Arabic (MSA) and Egyptian Arabic. Findings carry all three (`horus::Text`), and
+   `tests/lang.h` fails a finding that leaves one out.
 6. A change to a detection comes with a test that fails if the detection is weakened, and with an outside check
    (the runner scan, the isolated Windows VM lab, labelled samples). Real malware only in the isolated VM, never in CI.
 7. Never read, print or ask for signing keys or Actions secrets.
