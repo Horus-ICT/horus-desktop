@@ -61,7 +61,8 @@ $newest = Get-ChildItem (Join-Path $appDir 'reports') -Filter *.json | Sort-Obje
 $saved = (Get-Content $newest.FullName -Raw -Encoding UTF8 | ConvertFrom-Json)
 Write-Host "after: shown=$shown saved=$($saved.score.value) status=$($saved.verdict.status) headline=$(Text $win 'Headline')"
 if ($shown -ne $saved.score.value) { throw "Score on screen ($shown) is not the saved report's ($($saved.score.value))" }
-$cards = (Find $win 'FindingsList').FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition).Count
+$cond = New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty, 'FindingTitle')
+$cards = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond).Count
 Write-Host "finding cards: $cards (report: $($saved.findings.Count))"
 if ($cards -ne $saved.findings.Count) { throw "Finding cards on screen ($cards) do not match the report ($($saved.findings.Count))" }
 Shot $p '2-eg-after'

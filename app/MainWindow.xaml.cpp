@@ -14,6 +14,7 @@ using namespace winrt;
 using namespace Microsoft::UI::Xaml;
 using namespace Microsoft::UI::Xaml::Controls;
 using namespace Microsoft::UI::Xaml::Media;
+using namespace Microsoft::UI::Xaml::Automation;
 namespace fs = std::filesystem;
 using horus::ui::T;
 
@@ -257,6 +258,7 @@ namespace winrt::HorusShield::implementation
             title.FontSize(16);
             title.FontWeight(Microsoft::UI::Text::FontWeights::SemiBold());
             title.Foreground(brush(0xEE, 0xF1, 0xF6));
+            AutomationProperties::SetAutomationId(title, L"FindingTitle");   // one per card, for screen readers' lists and the UI test
             TextBlock why;
             why.Text(std::wstring(T(EG, S_Why)) + f.why);
             why.TextWrapping(TextWrapping::Wrap);
