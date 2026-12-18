@@ -1,4 +1,4 @@
-# Drives the real Horus Shield window with UI Automation (Windows PowerShell 5.1): presses "Scan", waits for the report,
+﻿# Drives the real Horus Shield window with UI Automation (Windows PowerShell 5.1): presses "Scan", waits for the report,
 # checks the score on screen is the score horus-scan.exe saved, and takes a screenshot per language.
 param([string]$App = "build-app\x64\Release\HorusShield.exe", [string]$Out = "app-screens")
 $ErrorActionPreference = 'Stop'
