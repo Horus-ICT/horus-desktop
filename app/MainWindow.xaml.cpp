@@ -46,6 +46,17 @@ namespace
         return s.str();
     }
 
+    /** "2026-12-18T00:31:50Z" as local time "2026-12-18 02:31". */
+    std::wstring localTime(const std::wstring& iso)
+    {
+        SYSTEMTIME u{}, l{};
+        if (iso.size() < 19 || swscanf_s(iso.c_str(), L"%hu-%hu-%huT%hu:%hu:%hu", &u.wYear, &u.wMonth, &u.wDay, &u.wHour, &u.wMinute, &u.wSecond) != 6) return iso;
+        if (!SystemTimeToTzSpecificLocalTime(nullptr, &u, &l)) return iso;
+        wchar_t b[32];
+        swprintf_s(b, L"%04u-%02u-%02u %02u:%02u", l.wYear, l.wMonth, l.wDay, l.wHour, l.wMinute);
+        return b;
+    }
+
     SolidColorBrush brush(uint8_t r, uint8_t g, uint8_t b) { return SolidColorBrush(Windows::UI::Color{ 255, r, g, b }); }
 
     /** The newest report horus-scan.exe saved (it keeps the newest 12). */
@@ -91,7 +102,13 @@ namespace winrt::HorusShield::implementation
     {
         InitializeComponent();
         Title(L"Horus Shield");
-        AppWindow().Resize({ 1120, 820 });
+        // as large as 1120 x 820 but never larger than the screen's work area (1366 x 768 laptops are common)
+        {
+            auto area = Microsoft::UI::Windowing::DisplayArea::GetFromWindowId(AppWindow().Id(), Microsoft::UI::Windowing::DisplayAreaFallback::Primary);
+            const auto wa = area.WorkArea();
+            const int w = (std::min)(1120, static_cast<int>(wa.Width * 0.92)), h = (std::min)(820, static_cast<int>(wa.Height * 0.92));
+            AppWindow().MoveAndResize({ wa.X + (wa.Width - w) / 2, wa.Y + (wa.Height - h) / 2, w, h });
+        }
 
         // the saved language, else Egyptian Arabic on an Arabic Windows and English otherwise (as the Android app)
         m_lang = (PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_ARABIC) ? horus::ui::EG : horus::ui::EN;
@@ -217,7 +234,7 @@ namespace winrt::HorusShield::implementation
             ScoreText().Foreground(comp ? brush(0xF0, 0x8A, 0x7C) : susp ? brush(0xE3, 0xA4, 0x3A) : brush(0xD9, 0xB4, 0x5A));
         }
         std::wstring status = m_status;
-        if (status.empty() && r.loaded) status = std::wstring(T(m_lang, S_LastScan)) + r.scannedAt;
+        if (status.empty() && r.loaded) status = std::wstring(T(m_lang, S_LastScan)) + localTime(r.scannedAt);
         StatusText().Text(status);
 
         std::wstring allowed;
