@@ -30,7 +30,18 @@ function Shot($p, [string]$name) {
     $r = New-Object W+RECT; [W]::GetWindowRect($p.MainWindowHandle, [ref]$r) | Out-Null
     $bmp = New-Object System.Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
     $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($r.L, $r.T, 0, 0, $bmp.Size)
-    $bmp.Save((Join-Path $Out "$name.png"), [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose()
+    $bmp.Save((Join-Path $Out "$name.png"), [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose()
+    # a small JPEG in the log too, for review where the artifact store cannot be reached
+    $w = 760; $h = [int]($bmp.Height * $w / $bmp.Width)
+    $small = New-Object System.Drawing.Bitmap $bmp, $w, $h
+    $ms = New-Object System.IO.MemoryStream
+    $enc = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
+    $ep = New-Object System.Drawing.Imaging.EncoderParameters 1
+    $ep.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality), 70L
+    $small.Save($ms, $enc, $ep)
+    $b64 = [Convert]::ToBase64String($ms.ToArray())
+    for ($i = 0; $i -lt $b64.Length; $i += 4000) { Write-Host ("IMG $name " + $b64.Substring($i, [Math]::Min(4000, $b64.Length - $i))) }
+    $small.Dispose(); $bmp.Dispose()
 }
 
 # 1. first start, Egyptian Arabic, no report yet: the window opens and says no scan yet
