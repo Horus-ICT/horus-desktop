@@ -318,7 +318,9 @@ jobs:
           $ev = Get-ChildItem $env:RUNNER_TEMP -Directory -Filter 'HorusShield-evidence-*' | Select-Object -First 1
           if (-not $ev) { Write-Error "No evidence pack was written"; exit 1 }
           $lines = Get-Content (Join-Path $ev.FullName 'manifest.sha256')
-          if ($lines.Count -lt 5) { Write-Error "The manifest is incomplete"; exit 1 }
+          foreach ($want in 'report.json', 'files.tsv', 'network.txt', 'README.txt') {
+            if (-not ($lines -match "  $([regex]::Escape($want))$")) { Write-Error "The manifest does not list $want"; exit 1 }
+          }
           foreach ($l in $lines) {
             $h, $n = $l -split '  ', 2
             if ((Get-FileHash -Algorithm SHA256 (Join-Path $ev.FullName $n)).Hash.ToLower() -ne $h) { Write-Error "Evidence file $n does not match its SHA-256"; exit 1 }
