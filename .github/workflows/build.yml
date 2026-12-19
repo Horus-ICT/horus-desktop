@@ -368,4 +368,29 @@ jobs:
         with:
           name: app-screens
           path: app-screens
+      # a test copy to try on a real PC: only after the window test passed. Unsigned (Windows shows SmartScreen);
+      # the signed installer is phase 5. The C++ runtime goes next to the programs so nothing has to be installed.
+      - name: Pack the preview
+        shell: pwsh
+        run: |
+          $dst = 'preview/HorusShield'
+          New-Item -ItemType Directory -Force $dst | Out-Null
+          Get-ChildItem build-app/x64/Release -Exclude *.pdb, *.lib, *.exp, *.ilk | Copy-Item -Destination $dst -Recurse
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory | Sort-Object FullName -Descending | Select-Object -First 1
+          Write-Host "C++ runtime from: $($crt.FullName)"
+          Get-ChildItem $crt.FullName -Filter *.dll | Where-Object { -not (Test-Path (Join-Path $dst $_.Name)) } | Copy-Item -Destination $dst
+          Copy-Item tools/preview-readme.txt "$dst/README.txt"
+          foreach ($f in 'HorusShield.exe', 'horus-scan.exe', 'vcruntime140.dll', 'msvcp140.dll') {
+            if (-not (Test-Path (Join-Path $dst $f))) { Write-Error "Preview is missing $f"; exit 1 }
+          }
+          # the packed scanner must start on its own from the packed folder
+          & "$dst/horus-scan.exe" --no-save | Out-Null
+          if ($LASTEXITCODE -ne 0) { Write-Error "The packed scanner did not run"; exit 1 }
+          "{0} files, {1:N1} MB" -f (Get-ChildItem $dst -Recurse -File).Count, ((Get-ChildItem $dst -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: HorusShield-preview
+          path: preview
+          retention-days: 30
 
