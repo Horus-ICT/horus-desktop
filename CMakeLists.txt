@@ -10,7 +10,7 @@ else()
 endif()
 
 # portable core: the rules, tested on every OS
-add_library(horus_core STATIC core/src/core.cpp core/src/intel.cpp core/src/events.cpp core/src/system.cpp core/src/net.cpp core/src/home.cpp core/src/files.cpp core/src/report.cpp core/src/msg.cpp core/src/url.cpp core/src/sha256.cpp)
+add_library(horus_core STATIC core/src/core.cpp core/src/intel.cpp core/src/events.cpp core/src/system.cpp core/src/net.cpp core/src/home.cpp core/src/files.cpp core/src/report.cpp core/src/msg.cpp core/src/url.cpp core/src/sha256.cpp core/src/bait.cpp)
 target_include_directories(horus_core PUBLIC core/include third_party)
 
 enable_testing()
@@ -48,12 +48,15 @@ target_link_libraries(msg_dump PRIVATE horus_core)
 add_executable(test_url tests/test_url.cpp)
 target_link_libraries(test_url PRIVATE horus_core)
 add_test(NAME url COMMAND test_url)
+add_executable(test_bait tests/test_bait.cpp)
+target_link_libraries(test_bait PRIVATE horus_core)
+add_test(NAME bait COMMAND test_bait)
 add_executable(link_dump tests/link_dump.cpp)   # for the Windows-vs-Android link parity and the link benchmark
 target_link_libraries(link_dump PRIVATE horus_core)
 
 # Windows collectors and the command-line scanner
 if(WIN32)
-  add_library(horus_win STATIC core/win/collect.cpp core/win/intel_win.cpp core/win/events_win.cpp)
+  add_library(horus_win STATIC core/win/collect.cpp core/win/intel_win.cpp core/win/events_win.cpp core/win/bait_win.cpp)
   target_link_libraries(horus_win PUBLIC horus_core advapi32 bcrypt crypt32 shell32 wintrust winhttp wevtapi)
   add_executable(test_win_intel tests/test_win_intel.cpp)
   target_link_libraries(test_win_intel PRIVATE horus_win)
