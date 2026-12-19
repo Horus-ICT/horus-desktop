@@ -10,7 +10,7 @@ else()
 endif()
 
 # portable core: the rules, tested on every OS
-add_library(horus_core STATIC core/src/core.cpp core/src/intel.cpp core/src/events.cpp core/src/system.cpp core/src/net.cpp core/src/home.cpp core/src/files.cpp core/src/report.cpp)
+add_library(horus_core STATIC core/src/core.cpp core/src/intel.cpp core/src/events.cpp core/src/system.cpp core/src/net.cpp core/src/home.cpp core/src/files.cpp core/src/report.cpp core/src/msg.cpp)
 target_include_directories(horus_core PUBLIC core/include third_party)
 
 enable_testing()
@@ -39,6 +39,12 @@ add_test(NAME files COMMAND test_files)
 add_executable(test_report tests/test_report.cpp)
 target_link_libraries(test_report PRIVATE horus_core)
 add_test(NAME report COMMAND test_report)
+add_executable(test_msg tests/test_msg.cpp)
+target_link_libraries(test_msg PRIVATE horus_core)
+target_compile_definitions(test_msg PRIVATE DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
+add_test(NAME msg COMMAND test_msg)
+add_executable(msg_dump tests/msg_dump.cpp)   # for the Windows-vs-Android parity job
+target_link_libraries(msg_dump PRIVATE horus_core)
 
 # Windows collectors and the command-line scanner
 if(WIN32)

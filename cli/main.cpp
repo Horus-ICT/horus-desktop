@@ -6,6 +6,7 @@
 #include "../core/win/intel_win.h"
 #include "../core/win/events_win.h"
 #include "horus/report.h"
+#include "horus/msg.h"
 
 #include <algorithm>
 #include <ctime>
@@ -62,6 +63,17 @@ int main(int argc, char** argv) {
         if (std::strcmp(argv[i], "--inventory") == 0) inventory = true;
         else if (std::strcmp(argv[i], "--update-intel") == 0) updateIntel = true;   // the only internet call: GET the public pack, nothing sent
         else if (std::strcmp(argv[i], "--no-save") == 0) noSave = true;
+        else if (std::strcmp(argv[i], "--check-message") == 0 && i + 1 < argc) {
+            // a pasted message, read from a UTF-8 file: judged on the computer, nothing scanned, nothing sent
+            std::ifstream in(argv[i + 1], std::ios::binary);
+            if (!in) { std::fprintf(stderr, "cannot read %s\n", argv[i + 1]); return 2; }
+            std::stringstream text;
+            text << in.rdbuf();
+            std::string t = text.str();
+            if (t.compare(0, 3, "\xEF\xBB\xBF") == 0) t = t.substr(3);   // a byte-order mark from Notepad
+            std::printf("%s\n", horus::msg::toJson(horus::msg::check(t)).c_str());
+            return 0;
+        }
     }
     std::string intelWhy;
     const auto pack = updateIntel ? horus::win::intel::update(&intelWhy) : horus::win::intel::loadCached(&intelWhy);

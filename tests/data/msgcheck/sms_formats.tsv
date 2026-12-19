@@ -1,0 +1,30 @@
+# Hand-written by Horus ICT in the formats real senders use in Egypt (not an outside source; the outside check is
+# aslc_eg_msa.tsv). Columns: scam (1/0), note, text. Numbers and codes are made up.
+0	bank OTP	رمز التحقق الخاص بك هو 482913. لا تشاركه مع أي شخص. البنك لن يطلب منك هذا الرمز أبداً.
+0	bank OTP en	Your OTP for the transaction of EGP 1,250.00 at AMAZON.EG is 551902. Do not share this code with anyone. Bank staff will never ask for it.
+0	WhatsApp code	Your WhatsApp code: 318-204. Don't share this code with others
+0	instapay OTP	كود التفعيل الخاص بانستاباي هو 7731. لا تعطِ هذا الكود لأحد حتى لو ادعى أنه من البنك.
+0	card debit	تم خصم 350.00 جنيه من بطاقتك المنتهية بـ 4417 لدى كارفور. الرصيد المتاح 12,430.55 جنيه. للاستفسار 19623
+0	wallet receipt	تم تحويل 200 جنيه إلى 01001234567 بنجاح. رصيدك الحالي 815 جنيه. فودافون كاش
+0	wallet in	تم استلام 1000 جنيه من 01112345678 على محفظتك. الرصيد 1,840 جنيه.
+0	delivery	طلبك رقم 88213 في الطريق إليك، المندوب هيوصل خلال ساعة. الدفع عند الاستلام 245 جنيه.
+0	telecom bill	عميلنا العزيز، فاتورتك 312 جنيه مستحقة يوم 15. ادفع من تطبيق My Vodafone أو أي منفذ فوري.
+0	family money	ممكن تحوّلي 300 جنيه على فودافون كاش لحد ما أقبض؟ هرجعهملك أول الشهر
+0	appointment	تذكير: ميعادك مع د. سامح بكرة الساعة 6 مساءً. للإلغاء اتصل 0223456789
+0	promo code	استخدم كود الخصم EID25 واحصل على خصم 25% على أول طلب من طلبات.
+0	confirm code en	Use code 551902 to confirm your payment of EGP 450 at Jumia.
+1	whatsapp code	السلام عليكم، أنا بعتلك كود بالغلط على رقمك، ممكن تبعتهولي؟ ابعتلي الكود اللي وصلك في رسالة
+1	instapay prize	مبروك! رقمك فاز بـ 50,000 جنيه في سحب انستاباي. لاستلام الجائزة حوّل 500 جنيه رسوم على 01098765432
+1	bank mobile	عميل البنك الأهلي: تم إيقاف بطاقتك مؤقتاً. لإعادة التفعيل اتصل فوراً على 01234567890 خلال 24 ساعة
+1	mistake	حوّلتلك 1500 جنيه بالغلط على فودافون كاش، أرجوك رجّعهم على الرقم ده عشان دي فلوس علاج
+1	remote	من خدمة عملاء البنك: لتحديث التطبيق نزّل برنامج AnyDesk وابعتلنا الرقم اللي هيظهرلك
+1	card details	Your account has been suspended. To restore access, reply with your card number and CVV within 24 hours.
+1	code en	Hi, I sent my code to your number by mistake, can you send me the 6 digit code you just got?
+0	official link	فودافون: مبروك! كسبت 1 جيجا هدية. لمعرفة التفاصيل ادخل على https://web.vodafone.com.eg/ar/offers
+0	bank app	البنك الأهلي المصري: لتفعيل خدمة الإنترنت البنكي ادخل على تطبيق الأهلي موبايل. لا تشارك الرقم السري مع أي شخص.
+0	promo enter	ادخل كود الخصم RAMADAN30 في التطبيق واحصل على توصيل مجاني لحد يوم الخميس.
+0	delivery link	طلبك من نون اتشحن. تابع الشحنة من هنا https://www.noon.com/egypt-ar/track
+1	prize link	مبروك كسبت 50000 جنيه من فودافون كاش ادخل على http://vodafone-cash-gift.top/claim واكتب الرقم السري
+1	parcel link	عندك شحنة متوقفة في الجمارك. ادفع الرسوم من هنا http://egypt-post-delivery.xyz/pay خلال 24 ساعة
+1	update link	البنك الأهلي: سيتم إيقاف حسابك خلال 24 ساعة. حدث بياناتك من هنا http://nbe-update.online
+1	prize link en	Congratulations! You won an iPhone 16 in the Jumia draw. Claim your prize here: http://jumia-winners.click/claim
