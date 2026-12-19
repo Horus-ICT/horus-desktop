@@ -67,7 +67,7 @@ std::vector<horus::kids::BrowserDns> browserDns() {
     // Firefox: network.trr.mode 2 (DoH first) or 3 (DoH only), in each profile's prefs.js
     std::error_code ec;
     const std::filesystem::path profiles = roaming + L"\\Mozilla\\Firefox\\Profiles";
-    static const std::regex mode(R"(user_pref\("network\.trr\.mode",\s*(\d+)\))"), uri(R"(user_pref\("network\.trr\.uri",\s*"([^"]*)"\))");
+    static const std::regex mode(R"re(user_pref\("network\.trr\.mode",\s*(\d+)\))re"), uri(R"re(user_pref\("network\.trr\.uri",\s*"([^"]*)"\))re");
     for (auto it = std::filesystem::directory_iterator(profiles, ec); !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
         const std::string prefs = slurp(it->path() / "prefs.js");
         std::smatch m, u;
