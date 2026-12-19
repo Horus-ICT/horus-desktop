@@ -1,0 +1,84 @@
+name: Link check (Windows vs Android, benchmark)
+
+# The Windows link check must judge every benchmark link exactly as the Android app's own UrlCheck.kt does offline,
+# with the same signed threat pack; and the numbers it reaches against outside labels (OpenPhish, phishunt.io via the
+# pack's phish-state.json, Tranco) are printed. Runs on pull requests that touch the link check, daily, and on demand.
+on:
+  schedule:
+    - cron: "17 7 * * *"
+  workflow_dispatch: {}
+  pull_request:
+    paths:
+      - "core/src/url.cpp"
+      - "core/src/msg.cpp"
+      - "core/src/intel.cpp"
+      - "core/src/sha256.cpp"
+      - "core/include/horus/url.h"
+      - "core/include/horus/intel.h"
+      - "tests/link_dump.cpp"
+      - "tools/link_parity.py"
+      - ".github/workflows/link-eval.yml"
+
+concurrency:
+  group: link-eval-${{ github.event.pull_request.number || 'main' }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  links:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: Horus-ICT/horus-mobile
+          ref: b12d8fcb3969c59caad54f56e17bd032fa6ade16   # main with UrlCheck.kt as of 2026-12-17; bump when the phone's check changes
+          path: mobile
+      - name: Build the dump tool
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target link_dump test_url -j 4
+          build/test_url
+      - name: The signed pack and the labelled links
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          # the public pack both apps download (the shipped scanner verifies its signature; here it is only read)
+          curl -sSfL -o pack.json https://github.com/Horus-ICT/horus-intel/releases/download/intel/horus-intel.json
+          python3 mobile/tools/link_eval.py build eval
+          # the Windows check is offline for now: every link judged without opening it
+          mkdir -p off && cp eval/eval-meta.json off/
+          awk -F'\t' 'BEGIN{OFS="\t"} NF>=5 {$4="0"; print}' eval/eval-in.tsv > off/eval-in.tsv
+          echo "links: $(wc -l < off/eval-in.tsv)"
+      - name: Windows vs Android, link by link
+        run: |
+          python3 tools/link_parity.py mobile pack.json kt
+          kotlinc -version
+          kotlinc kt/*.kt -include-runtime -d urlcheck.jar 2>&1 | grep -v '^warning' || true
+          java -cp urlcheck.jar com.horusict.shield.DumpKt kt/intel.tsv off/eval-in.tsv > android.tsv
+          build/link_dump pack.json off/eval-in.tsv > off/eval-out.tsv
+          # verdict, domain, in-list, and the count of each signal level must match on every link
+          cut -f1,2,4,5,6,7,8 android.tsv > a.tsv
+          cut -f1,2,4,5,6,7,8 off/eval-out.tsv > w.tsv
+          echo "links: $(wc -l < a.tsv) android, $(wc -l < w.tsv) windows"
+          test "$(wc -l < a.tsv)" -ge 500
+          if ! diff a.tsv w.tsv > diff.txt; then
+            echo "$(grep -c '^<' diff.txt) links judged differently:"; head -60 diff.txt
+            paste <(cut -f1,5 off/eval-in.tsv) <(cut -f2 android.tsv) <(cut -f2 off/eval-out.tsv) | awk -F'\t' '$3 != $4' | head -20
+            exit 1
+          fi
+          echo "same verdict, domain and signals on every link"
+      - name: Benchmark (offline)
+        run: python3 mobile/tools/link_eval.py report off
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: link-eval
+          path: |
+            off/eval-report.md
+            off/eval-report.json
+            android.tsv
+            off/eval-out.tsv
