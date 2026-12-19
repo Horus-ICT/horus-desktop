@@ -128,6 +128,27 @@ jobs:
           if ($off.reach -ne 'skipped' -or $off.pageRead) { Write-Error "Without --online something was opened"; exit 1 }
       # two harmless test tasks shaped like malware persistence (an encoded PowerShell that prints a word, a VBS from Temp
       # that does not exist); they are never run (one-time trigger far ahead) and are removed after the scan
+      # a QR code from a real picture file through Windows' own decoder (WIC): the photo-like code (scaled, rotated, blurred)
+      # holds a fake Fawry link, which the link check calls a risk without opening it; a PNG that is not a code says so
+      - name: QR check (horus-scan --check-qr)
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $exe = "build/Release/horus-scan.exe"
+          $q = (& $exe --check-qr tests/data/qr/photo.png) -join "`n" | ConvertFrom-Json
+          $s = (& $exe --check-qr tests/data/qr/scam.png) -join "`n" | ConvertFrom-Json
+          Write-Host "photo: found=$($q.found) kind=$($q.kind) text=$($q.text) link verdict=$($q.link.verdict)"
+          Write-Host "scam: kind=$($s.kind) text=$($s.text) link verdict=$($s.link.verdict)"
+          if (-not $q.found -or $q.kind -ne 'link' -or $q.text -ne 'https://fawry-gift.top/claim') { Write-Error "The photo-like QR was not read"; exit 1 }
+          if ($s.text -ne 'http://nbe-eg.verify-account.top/login?id=1' -or $s.link.verdict -ne 'danger') { Write-Error "The fake bank QR was not called danger"; exit 1 }
+          if ($q.link.verdict -eq 'trusted') { Write-Error "A fake Fawry link was trusted"; exit 1 }
+          $blank = "$env:RUNNER_TEMP\blank.png"
+          Add-Type -AssemblyName System.Drawing
+          $bmp = New-Object System.Drawing.Bitmap 200, 200
+          $g = [System.Drawing.Graphics]::FromImage($bmp); $g.Clear([System.Drawing.Color]::White); $g.Dispose()
+          $bmp.Save($blank, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+          $b = (& $exe --check-qr $blank) -join "`n" | ConvertFrom-Json
+          if ($b.found) { Write-Error "A blank picture was read as a QR code"; exit 1 }
       - name: Plant test tasks
         shell: pwsh
         run: |
