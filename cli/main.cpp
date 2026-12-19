@@ -3,6 +3,7 @@
 // Copyright (c) 2026 Horus ICT (horusict.com). All rights reserved. Proprietary and confidential.
 #include "horus/qr.h"
 #include "horus/fix.h"
+#include "horus/update.h"
 #include "../core/win/fix_win.h"
 #include "../core/win/image_win.h"
 #include "horus/core.h"
@@ -102,6 +103,23 @@ int main(int argc, char** argv) {
             const auto r = horus::win::undo(argv[i + 1]);
             std::printf("%s\n", fixJson(r).c_str());
             return r.ok ? 0 : 1;
+        }
+        if (std::strcmp(argv[i], "--check-update") == 0) {
+            // GET latest.json from GitHub (nothing about the person is sent); nothing is downloaded or installed while no
+            // release signer is pinned (horus/update.h)
+            nlohmann::json j = {{"current", horus::update::kVersion}};
+            try {
+                const auto o = horus::update::choose(horus::win::intel::download(horus::update::kLatestUrl, 64 * 1024), horus::update::kVersion);
+                j["available"] = o.available;
+                if (o.available) { j["version"] = o.version; j["setup"] = o.url; } else j["why"] = o.why;
+            } catch (const std::exception& e) {
+                j["available"] = false;
+                j["why"] = e.what();
+            }
+            j["installable"] = false;
+            j["reason"] = std::string(horus::update::kSigner).empty() ? "no release signer is pinned yet (code signing)" : "";
+            std::printf("%s\n", j.dump().c_str());
+            return 0;
         }
         if (std::strcmp(argv[i], "--journal") == 0) { std::printf("%s\n", horus::win::journalJson().c_str()); return 0; }
         if (std::strcmp(argv[i], "--inventory") == 0) inventory = true;
