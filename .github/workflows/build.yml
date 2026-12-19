@@ -117,12 +117,12 @@ jobs:
           # online (only with --online): redirects followed with header requests, the domain's age from RDAP, the page read
           # as text; and never a connection to this PC or the local network
           function O([string]$u) { (& $exe --check-link $u --online) -join "`n" | ConvertFrom-Json }
-          $gh = O "http://github.com/"; $lh = O "http://localhost:8080/admin"; $lo = O "http://127.0.0.1:1/"
-          Write-Host "github online: $($gh.verdict) reach=$($gh.reach) chain=$($gh.chain -join ' -> ') age=$($gh.ageDays) page=$($gh.pageRead)"
+          $gh = O "http://wikipedia.org/"; $lh = O "http://localhost:8080/admin"; $lo = O "http://127.0.0.1:1/"
+          Write-Host "wikipedia online: $($gh.verdict) reach=$($gh.reach) chain=$($gh.chain -join ' -> ') age=$($gh.ageDays) page=$($gh.pageRead)"
           Write-Host "localhost: reach=$($lh.reach); 127.0.0.1: reach=$($lo.reach)"
-          if ($gh.reach -ne 'ok' -or $gh.chain.Count -lt 2 -or $gh.finalUrl -notmatch '^https://github.com') { Write-Error "Redirects were not followed"; exit 1 }
+          if ($gh.reach -ne 'ok' -or $gh.chain.Count -lt 2 -or $gh.finalUrl -notmatch '^https://(www\.)?wikipedia.org') { Write-Error "Redirects were not followed"; exit 1 }
           if ($gh.ageDays -lt 3650) { Write-Error "The domain's age was not read from RDAP"; exit 1 }
-          if ($gh.verdict -ne 'trusted') { Write-Error "github.com online was not trusted" ; exit 1 }
+          if ($gh.verdict -ne 'trusted') { Write-Error "wikipedia.org online was not trusted (github.com would not be: anyone can publish there)" ; exit 1 }
           if ($lh.reach -ne 'local' -or $lo.reach -ne 'local') { Write-Error "The local-target guard let a private address through"; exit 1 }
           $off = L "https://github.com"
           if ($off.reach -ne 'skipped' -or $off.pageRead) { Write-Error "Without --online something was opened"; exit 1 }
