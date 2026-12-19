@@ -1,6 +1,8 @@
 // horus-scan: runs the Windows collectors and the core rules, prints the report (verdict, score, findings) as JSON. Read only:
 // the only things written are the report history in %LOCALAPPDATA%\HorusShield\reports and the verified intel cache.
 // Copyright (c) 2026 Horus ICT (horusict.com). All rights reserved. Proprietary and confidential.
+#include "horus/qr.h"
+#include "../core/win/image_win.h"
 #include "horus/core.h"
 #include "../core/win/collect.h"
 #include "../core/win/intel_win.h"
@@ -63,7 +65,7 @@ static void saveReport(const stdfs::path& dir, const std::string& stamp, const s
 int main(int argc, char** argv) {
     SetConsoleOutputCP(CP_UTF8);
     bool inventory = false, updateIntel = false, noSave = false;
-    std::string checkLink, usbRoot;
+    std::string checkLink, usbRoot, checkQr;
     bool online = false;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--inventory") == 0) inventory = true;
@@ -71,6 +73,7 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--no-save") == 0) noSave = true;
         else if (std::strcmp(argv[i], "--usb-root") == 0 && i + 1 < argc) usbRoot = argv[++i];   // CI: a folder judged as if it were a flash drive
         else if (std::strcmp(argv[i], "--check-link") == 0 && i + 1 < argc) checkLink = argv[++i];   // judged offline, nothing opened or sent
+        else if (std::strcmp(argv[i], "--check-qr") == 0 && i + 1 < argc) checkQr = argv[++i];   // a picture file: the code is read on the PC, nothing inside is opened
         else if (std::strcmp(argv[i], "--online") == 0) online = true;   // with --check-link: header requests to the link, its domain to rdap.org, the page as text
         else if (std::strcmp(argv[i], "--check-message") == 0 && i + 1 < argc) {
             // a pasted message, read from a UTF-8 file: judged on the computer, nothing scanned, nothing sent
@@ -86,6 +89,34 @@ int main(int argc, char** argv) {
     }
     std::string intelWhy;
     const auto pack = updateIntel ? horus::win::intel::update(&intelWhy) : horus::win::intel::loadCached(&intelWhy);
+    if (!checkQr.empty()) {
+        // a QR code from a picture: read here, sorted, and a link inside goes through the same link check (offline unless
+        // --online); words go through the message check; Wi-Fi, phone and app codes are only shown
+        std::vector<uint8_t> grey;
+        int w = 0, h = 0;
+        const int wn = MultiByteToWideChar(CP_UTF8, 0, checkQr.c_str(), -1, nullptr, 0);
+        std::wstring wpath(wn > 0 ? wn - 1 : 0, L'\0');
+        if (wn > 1) MultiByteToWideChar(CP_UTF8, 0, checkQr.c_str(), -1, wpath.data(), wn);
+        if (!horus::win::loadGrey(wpath, grey, w, h)) { std::fprintf(stderr, "cannot read the picture %s\n", checkQr.c_str()); return 2; }
+        nlohmann::ordered_json j;
+        const std::string raw = horus::qr::decode(grey, w, h);
+        j["found"] = !raw.empty();
+        if (!raw.empty()) {
+            const auto p = horus::qr::classify(raw);
+            j["kind"] = horus::qr::kindName(p.kind);
+            j["text"] = p.text;
+            if (p.kind == horus::qr::Kind::Wifi) { j["wifiName"] = p.wifiName; j["wifiOpen"] = p.wifiOpen; }
+            if (p.kind == horus::qr::Kind::App) j["scheme"] = p.scheme;
+            if (p.kind == horus::qr::Kind::Link) {
+                const horus::win::WinNet net;
+                j["link"] = nlohmann::ordered_json::parse(horus::url::toJson(horus::url::check(p.link, pack, online ? &net : nullptr)));
+            } else if (p.kind == horus::qr::Kind::Text || p.kind == horus::qr::Kind::Sms) {
+                j["message"] = nlohmann::ordered_json::parse(horus::msg::toJson(horus::msg::check(p.text)));
+            }
+        }
+        std::printf("%s\n", j.dump(2).c_str());
+        return 0;
+    }
     if (!checkLink.empty()) {
         // the link is never opened: the address alone against the phone's lists and the verified pack
         const horus::win::WinNet net;
