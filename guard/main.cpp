@@ -1,0 +1,193 @@
+// horus-guard.exe: the Horus Shield guard. A tray icon that looks every few seconds at what changed (camera or microphone
+// use, new start-up programs, remote sessions, contact with known attacker servers) and says so in a Windows notification.
+// It only reads; it sends nothing anywhere; it runs as the person, never elevated. Alerts are also written, one JSON per
+// line, to %LOCALAPPDATA%\HorusShield\guard.log so the app (and the CI test) can show them.
+// Copyright (c) 2026 Horus ICT (horusict.com). All rights reserved. Proprietary and confidential.
+#include "horus/guard.h"
+#include "../core/win/guard_win.h"
+#include "../core/win/intel_win.h"
+
+#include <windows.h>
+#include <shellapi.h>
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <atomic>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <mutex>
+#include <sstream>
+#include <string>
+#include <thread>
+
+namespace {
+
+constexpr UINT WM_TRAY = WM_APP + 1, WM_ALERT = WM_APP + 2;
+constexpr UINT ID_OPEN = 1, ID_PAUSE = 2, ID_EXIT = 3;
+
+HWND g_wnd = nullptr;
+NOTIFYICONDATAW g_icon{};
+std::atomic<bool> g_paused{false}, g_stop{false};
+int g_lang = 0;   // 0 Egyptian, 1 MSA, 2 English (ui.json, as the app)
+std::mutex g_lock;
+std::vector<horus::guard::Alert> g_pending;
+
+std::wstring wide(const std::string& s) {
+    if (s.empty()) return {};
+    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    std::wstring w(n, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
+    return w;
+}
+std::filesystem::path home() { return std::filesystem::path(horus::win::intel::cacheDir()).parent_path(); }
+const std::string& pick(const horus::Text& t) { return g_lang == 1 ? t.ar : g_lang == 2 ? t.en : t.eg; }
+const wchar_t* say(const wchar_t* eg, const wchar_t* ar, const wchar_t* en) { return g_lang == 1 ? ar : g_lang == 2 ? en : eg; }
+
+void readLanguage() {
+    std::ifstream f(home() / L"ui.json", std::ios::binary);
+    std::stringstream s;
+    s << f.rdbuf();
+    try {
+        const std::string l = nlohmann::json::parse(s.str()).value("lang", std::string());
+        g_lang = l == "ar" ? 1 : l == "en" ? 2 : l == "eg" ? 0 : (PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_ARABIC ? 0 : 2);
+    } catch (...) { g_lang = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_ARABIC ? 0 : 2; }
+}
+
+void logAlert(const horus::guard::Alert& a) {
+    SYSTEMTIME t;
+    GetSystemTime(&t);
+    char iso[32];
+    std::snprintf(iso, sizeof iso, "%04u-%02u-%02uT%02u:%02u:%02uZ", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    const char* sev = a.sev == horus::Sev::Crit ? "crit" : a.sev == horus::Sev::High ? "high" : a.sev == horus::Sev::Med ? "med" : "low";
+    nlohmann::json j = {{"at", iso}, {"key", a.key}, {"sev", sev}, {"title", {{"eg", a.title.eg}, {"ar", a.title.ar}, {"en", a.title.en}}},
+                        {"body", {{"eg", a.body.eg}, {"ar", a.body.ar}, {"en", a.body.en}}}, {"evidence", a.evidence}};
+    std::error_code ec;
+    std::filesystem::create_directories(home(), ec);
+    const auto p = home() / L"guard.log";
+    if (std::filesystem::file_size(p, ec) > 1024 * 1024) std::filesystem::rename(p, home() / L"guard.old.log", ec);   // keep it small
+    std::ofstream(p, std::ios::binary | std::ios::app) << j.dump() << "\n";
+}
+
+void notify(const horus::guard::Alert& a) {
+    NOTIFYICONDATAW n = g_icon;
+    n.uFlags = NIF_INFO;
+    wcsncpy_s(n.szInfoTitle, wide(pick(a.title)).c_str(), _TRUNCATE);
+    wcsncpy_s(n.szInfo, wide(pick(a.body)).c_str(), _TRUNCATE);
+    n.dwInfoFlags = (a.sev == horus::Sev::Crit || a.sev == horus::Sev::High) ? NIIF_WARNING : NIIF_INFO;
+    Shell_NotifyIconW(NIM_MODIFY, &n);
+}
+
+void watch(DWORD intervalMs) {
+    // the pack (for C2) is read and verified once, in the background; until then the C2 look is skipped
+    auto pack = std::make_shared<horus::intel::Pack>();
+    std::thread([pack] { *pack = horus::win::intel::loadCached(); }).join();
+    horus::guard::Snapshot before = horus::win::guardSnapshot(*pack, true);
+    ULONGLONG lastC2 = GetTickCount64();
+    while (!g_stop) {
+        for (DWORD waited = 0; waited < intervalMs && !g_stop; waited += 250) Sleep(250);
+        if (g_stop) break;
+        if (g_paused) continue;
+        const bool c2 = GetTickCount64() - lastC2 >= 300000;   // the network state every 5 minutes, the rest every look
+        if (c2) lastC2 = GetTickCount64();
+        horus::guard::Snapshot now = horus::win::guardSnapshot(*pack, c2);
+        if (!c2) now.c2 = before.c2;
+        auto alerts = horus::guard::compare(before, now);
+        before = std::move(now);
+        if (alerts.empty()) continue;
+        for (const auto& a : alerts) logAlert(a);
+        {
+            std::lock_guard<std::mutex> g(g_lock);
+            g_pending.insert(g_pending.end(), alerts.begin(), alerts.end());
+        }
+        PostMessageW(g_wnd, WM_ALERT, 0, 0);
+    }
+}
+
+void openApp() {
+    wchar_t exe[MAX_PATH];
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    const auto app = std::filesystem::path(exe).parent_path() / L"HorusShield.exe";
+    ShellExecuteW(nullptr, L"open", app.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_ALERT) {
+        std::vector<horus::guard::Alert> a;
+        {
+            std::lock_guard<std::mutex> g(g_lock);
+            a.swap(g_pending);
+        }
+        if (!a.empty()) notify(a.size() == 1 ? a[0] : *std::max_element(a.begin(), a.end(), [](auto& x, auto& y) { return x.sev < y.sev; }));
+        return 0;
+    }
+    if (m == WM_TRAY) {
+        if (LOWORD(l) == NIN_BALLOONUSERCLICK || LOWORD(l) == WM_LBUTTONDBLCLK) openApp();
+        if (LOWORD(l) == WM_RBUTTONUP || LOWORD(l) == WM_CONTEXTMENU) {
+            HMENU menu = CreatePopupMenu();
+            AppendMenuW(menu, MF_STRING, ID_OPEN, say(L"افتح حورس شيلد", L"افتح حورس شيلد", L"Open Horus Shield"));
+            AppendMenuW(menu, MF_STRING | (g_paused ? MF_CHECKED : 0), ID_PAUSE, say(L"وقّف المراقبة مؤقتًا", L"أوقف المراقبة مؤقتًا", L"Pause watching"));
+            AppendMenuW(menu, MF_STRING, ID_EXIT, say(L"اقفل الحارس", L"أغلق الحارس", L"Close the guard"));
+            POINT p;
+            GetCursorPos(&p);
+            SetForegroundWindow(h);
+            const UINT c = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | (g_lang != 2 ? TPM_LAYOUTRTL : 0), p.x, p.y, 0, h, nullptr);
+            DestroyMenu(menu);
+            if (c == ID_OPEN) openApp();
+            if (c == ID_PAUSE) g_paused = !g_paused;
+            if (c == ID_EXIT) DestroyWindow(h);
+        }
+        return 0;
+    }
+    if (m == WM_DESTROY) {
+        g_stop = true;
+        Shell_NotifyIconW(NIM_DELETE, &g_icon);
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcW(h, m, w, l);
+}
+
+}  // namespace
+
+int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
+    // one guard per person
+    HANDLE one = CreateMutexW(nullptr, TRUE, L"Local\\HorusShieldGuard");
+    if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
+    DWORD interval = 5000;
+    int argc = 0;
+    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    for (int i = 1; argv && i + 1 < argc; ++i)
+        if (std::wcscmp(argv[i], L"--interval-ms") == 0) interval = (std::max)(500ul, static_cast<DWORD>(_wtoi(argv[i + 1])));   // CI only
+    readLanguage();
+
+    WNDCLASSW wc{};
+    wc.lpfnWndProc = proc;
+    wc.hInstance = inst;
+    wc.lpszClassName = L"HorusShieldGuard";
+    RegisterClassW(&wc);
+    g_wnd = CreateWindowW(wc.lpszClassName, L"Horus Shield guard", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, inst, nullptr);
+
+    g_icon.cbSize = sizeof g_icon;
+    g_icon.hWnd = g_wnd;
+    g_icon.uID = 1;
+    g_icon.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
+    g_icon.uCallbackMessage = WM_TRAY;
+    g_icon.hIcon = LoadIconW(nullptr, IDI_SHIELD);
+    wcsncpy_s(g_icon.szTip, say(L"حارس حورس شغال", L"حارس حورس يعمل", L"Horus guard is watching"), _TRUNCATE);
+    Shell_NotifyIconW(NIM_ADD, &g_icon);
+    g_icon.uVersion = NOTIFYICON_VERSION_4;
+    Shell_NotifyIconW(NIM_SETVERSION, &g_icon);
+
+    std::thread t(watch, interval);
+    MSG msg;
+    while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+    g_stop = true;
+    t.join();
+    if (one) CloseHandle(one);
+    return 0;
+}

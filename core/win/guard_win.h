@@ -1,0 +1,11 @@
+// The guard's snapshot on Windows: light reads only (no file hashing or signature checks), so it can run every few seconds.
+#pragma once
+#include "horus/guard.h"
+#include "horus/intel.h"
+
+namespace horus::win {
+
+/** Camera and microphone use now, start-up programs and remote sessions; C2 contact only when [withC2] (it reads the network state). */
+horus::guard::Snapshot guardSnapshot(const horus::intel::Pack& pack, bool withC2);
+
+}  // namespace horus::win
