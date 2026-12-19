@@ -10,7 +10,7 @@ else()
 endif()
 
 # portable core: the rules, tested on every OS
-add_library(horus_core STATIC core/src/core.cpp core/src/intel.cpp core/src/events.cpp core/src/system.cpp core/src/net.cpp core/src/home.cpp core/src/files.cpp core/src/report.cpp core/src/msg.cpp core/src/url.cpp core/src/sha256.cpp core/src/usb.cpp)
+add_library(horus_core STATIC core/src/core.cpp core/src/intel.cpp core/src/events.cpp core/src/system.cpp core/src/net.cpp core/src/home.cpp core/src/files.cpp core/src/report.cpp core/src/msg.cpp core/src/url.cpp core/src/sha256.cpp core/src/kids.cpp core/src/usb.cpp)
 target_include_directories(horus_core PUBLIC core/include third_party)
 
 enable_testing()
@@ -48,6 +48,9 @@ target_link_libraries(msg_dump PRIVATE horus_core)
 add_executable(test_url tests/test_url.cpp)
 target_link_libraries(test_url PRIVATE horus_core)
 add_test(NAME url COMMAND test_url)
+add_executable(test_kids tests/test_kids.cpp)
+target_link_libraries(test_kids PRIVATE horus_core)
+add_test(NAME kids COMMAND test_kids)
 add_executable(test_usb tests/test_usb.cpp)
 target_link_libraries(test_usb PRIVATE horus_core)
 add_test(NAME usb COMMAND test_usb)
@@ -56,7 +59,7 @@ target_link_libraries(link_dump PRIVATE horus_core)
 
 # Windows collectors and the command-line scanner
 if(WIN32)
-  add_library(horus_win STATIC core/win/collect.cpp core/win/intel_win.cpp core/win/events_win.cpp core/win/net_win.cpp core/win/usb_win.cpp)
+  add_library(horus_win STATIC core/win/collect.cpp core/win/intel_win.cpp core/win/events_win.cpp core/win/kids_win.cpp core/win/net_win.cpp core/win/usb_win.cpp)
   target_link_libraries(horus_win PUBLIC horus_core advapi32 bcrypt crypt32 shell32 wintrust winhttp wevtapi ws2_32)
   add_executable(test_win_intel tests/test_win_intel.cpp)
   target_link_libraries(test_win_intel PRIVATE horus_win)
