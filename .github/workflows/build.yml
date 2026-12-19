@@ -91,6 +91,20 @@ jobs:
           $line = (& $exe --update-intel --inventory | Select-String '^intel\t').Line
           if ($line -notmatch 'loaded=1') { Write-Error "Re-download failed"; exit 1 }
           Write-Host "intel: verified, tampering refused"
+      # the link check from the real Windows build with the verified pack: a fake bank link is danger, the bank's own
+      # site is trusted (official), a site in the pack's popular list is trusted; nothing is opened
+      - name: Link check (horus-scan --check-link)
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $exe = "build/Release/horus-scan.exe"
+          function L([string]$u) { (& $exe --check-link $u) -join "`n" | ConvertFrom-Json }
+          $fake = L "https://nbe-eg.verify-account.top/login"; $bank = L "https://www.nbe.com.eg"; $pop = L "https://cnn.com"; $bad = L "javascript:alert(1)"
+          Write-Host "fake bank: $($fake.verdict) ($($fake.signals.Count) signals: $($fake.signals[0].text.en))"
+          Write-Host "bank: $($bank.verdict); popular: $($pop.verdict); not a link: ok=$($bad.ok)"
+          if ($fake.verdict -ne 'danger' -or -not $fake.signals[0].text.eg -or -not $fake.signals[0].text.ar) { Write-Error "The fake bank link was not called danger"; exit 1 }
+          if ($bank.verdict -ne 'trusted' -or $pop.verdict -ne 'trusted') { Write-Error "An official or popular site was not trusted (popular list read from the pack?)"; exit 1 }
+          if ($bad.ok) { Write-Error "javascript: was taken as a link"; exit 1 }
       # two harmless test tasks shaped like malware persistence (an encoded PowerShell that prints a word, a VBS from Temp
       # that does not exist); they are never run (one-time trigger far ahead) and are removed after the scan
       - name: Plant test tasks

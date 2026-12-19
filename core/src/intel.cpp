@@ -131,6 +131,31 @@ Pack parse(const std::string& text) {
         if (c.contains("ips") && c["ips"].is_array())
             for (const auto& x : c["ips"]) if (!str(x, "ip").empty()) p.c2Ips[str(x, "ip")] = label(x);
     }
+    if (j.contains("c2") && j["c2"].is_object()) {
+        const auto& c = j["c2"];
+        if (c.contains("domains") && c["domains"].is_array())
+            for (const auto& x : c["domains"]) if (!str(x, "d").empty()) p.c2DomainTags[lower(str(x, "d"))] = x.value("tag", std::string("malware"));
+        if (c.contains("ips") && c["ips"].is_array())
+            for (const auto& x : c["ips"]) if (!str(x, "ip").empty()) p.c2IpTags[str(x, "ip")] = x.value("tag", std::string("malware"));
+    }
+    if (j.contains("malware") && j["malware"].is_object() && j["malware"].contains("urls") && j["malware"]["urls"].is_array())
+        for (const auto& u : j["malware"]["urls"]) if (u.is_string()) p.malwareUrls.insert(lower(u.get<std::string>()));
+    if (j.contains("community") && j["community"].is_object() && j["community"].contains("domains") && j["community"]["domains"].is_array())
+        for (const auto& x : j["community"]["domains"]) {
+            const std::string d = lower(str(x, "d"));
+            if (d.find('.') != std::string::npos) p.communityDomains.insert(d);
+        }
+    auto bloom = [&](const char* key, Bloom& b) {
+        if (!j.contains(key) || !j[key].is_object() || !j[key].contains("bits")) return;
+        try {
+            const auto& o = j[key];
+            b.m = o.value("m", uint64_t{0});
+            b.k = o.value("k", 0);
+            b.bits = base64Decode(o["bits"].get<std::string>());
+        } catch (...) { b = Bloom{}; }
+    };
+    bloom("phishing", p.phishing);
+    bloom("popular", p.popular);
     if (j.contains("oui") && j["oui"].is_object())
         for (const auto& [k, v] : j["oui"].items())
             if (v.is_string() && k.size() == 6) p.oui[k] = v.get<std::string>();

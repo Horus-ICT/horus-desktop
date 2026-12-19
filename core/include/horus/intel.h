@@ -4,6 +4,8 @@
 #pragma once
 #include "horus/core.h"
 
+#include <array>
+#include <cstdint>
 #include <map>
 #include <set>
 #include <string>
@@ -57,6 +59,18 @@ struct OsInfo {
 };
 
 /** What the Windows scan uses from a verified pack. */
+/**
+ * Bloom filter built by horus-intel (build_intel.py bloom()), as the Android app reads it: SHA-256 of the item,
+ * h1 = bytes 0-7, h2 = bytes 8-15 (big-endian, unsigned), bit j = (h1 mod m + i * (h2 mod m)) mod m for i < k;
+ * byte j/8, mask 1 << (j % 8). "false" is always right; "true" is wrong about 1 time in 10,000.
+ */
+struct Bloom {
+    uint64_t m = 0;
+    int k = 0;
+    std::string bits;
+    bool has(const std::string& item) const;
+};
+
 struct Pack {
     std::string generatedAt;                       // ISO 8601, compared to refuse an older pack (no rollback)
     std::set<std::string> malwareSha256;           // lowercase hex
@@ -70,11 +84,21 @@ struct Pack {
     std::map<std::string, std::string> c2Domains;     // domain -> "tag, source"
     std::map<std::string, std::string> c2Ips;         // ip -> "tag, source"
     std::map<std::string, std::string> oui;           // first 6 hex digits of a MAC (uppercase) -> maker
+    // for the link check, as the Android app uses them
+    std::map<std::string, std::string> c2DomainTags;  // domain -> tag only (the phone's wording)
+    std::map<std::string, std::string> c2IpTags;
+    std::set<std::string> malwareUrls;                // URLhaus, lowercase, without the scheme
+    std::set<std::string> communityDomains;           // scam sites users reported and the Horus team confirmed
+    Bloom phishing;                                   // active phishing domains (phishunt.io, kept 30 days)
+    Bloom popular;                                    // the most visited domains; only ever used to call a site well known
     bool loaded = false;
 };
 
 /** Parses a pack's JSON (already verified). Throws std::exception on malformed input; schema must be 1. */
 Pack parse(const std::string& json);
+
+/** SHA-256 of bytes, portable (the Windows collectors use BCrypt for files). */
+std::array<uint8_t, 32> sha256(const std::string& data);
 
 /** Base64 (standard alphabet, padding optional, whitespace ignored); throws on bad input. */
 std::string base64Decode(const std::string& in);
