@@ -151,6 +151,87 @@ namespace winrt::HorusShield::implementation
         o << "{\"lang\":\"" << (m_lang == horus::ui::AR ? "ar" : m_lang == horus::ui::EN ? "en" : "eg") << "\"}";
     }
 
+    void MainWindow::OnTabPc(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(false); }
+    void MainWindow::OnTabMsg(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(true); }
+
+    void MainWindow::ShowPage(bool message)
+    {
+        m_onMessage = message;
+        PcPage().Visibility(message ? Visibility::Collapsed : Visibility::Visible);
+        MsgPage().Visibility(message ? Visibility::Visible : Visibility::Collapsed);
+        // the open tab in gold, the other one plain
+        auto on = [](Button const& b) { b.Background(brush(0xD9, 0xB4, 0x5A)); b.Foreground(brush(0x1A, 0x14, 0x05)); };
+        auto off = [](Button const& b) { b.Background(brush(0x16, 0x22, 0x3A)); b.Foreground(brush(0xC9, 0xD1, 0xDF)); };
+        message ? (on(TabMsg()), off(TabPc())) : (on(TabPc()), off(TabMsg()));
+        if (message) MsgBox().Focus(FocusState::Programmatic);
+    }
+
+    void MainWindow::OnCheckMessage(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        const std::wstring w{ MsgBox().Text() };
+        const bool blank = w.find_first_not_of(L" \t\r\n") == std::wstring::npos;
+        m_msgEmpty = blank;
+        m_msgChecked = !blank;
+        if (!blank)
+        {
+            // UTF-16 from the text box to UTF-8 for the core; judged here, sent nowhere
+            const int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+            std::string u(static_cast<size_t>(n), '\0');
+            WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), u.data(), n, nullptr, nullptr);
+            m_msg = horus::msg::check(u);
+        }
+        RenderMessage();
+    }
+
+    void MainWindow::OnClearMessage(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        MsgBox().Text(L"");
+        m_msgChecked = m_msgEmpty = false;
+        RenderMessage();
+        MsgBox().Focus(FocusState::Programmatic);
+    }
+
+    void MainWindow::RenderMessage()
+    {
+        using namespace horus::ui;
+        auto box = MsgResult();
+        box.Children().Clear();
+        if (!m_msgChecked && !m_msgEmpty) { MsgCard().Visibility(Visibility::Collapsed); return; }
+        MsgCard().Visibility(Visibility::Visible);
+        box.FlowDirection(m_lang == EN ? FlowDirection::LeftToRight : FlowDirection::RightToLeft);
+        auto line = [&](std::wstring const& text, SolidColorBrush const& color, double size, bool bold, wchar_t const* id) {
+            TextBlock t;
+            t.Text(text);
+            t.TextWrapping(TextWrapping::Wrap);
+            t.FontSize(size);
+            t.Foreground(color);
+            if (bold) t.FontWeight(Microsoft::UI::Text::FontWeights::SemiBold());
+            if (id) AutomationProperties::SetAutomationId(t, id);
+            t.IsTextSelectionEnabled(true);
+            box.Children().Append(t);
+        };
+        if (m_msgEmpty)
+        {
+            MsgCard().BorderBrush(brush(0x26, 0x34, 0x52));
+            line(T(m_lang, S_MsgEmpty), brush(0xC9, 0xD1, 0xDF), 14, false, L"MsgVerdict");
+            return;
+        }
+        const auto& m = m_msg;
+        const bool danger = m.verdict == "danger", susp = m.verdict == "suspicious";
+        auto accent = danger ? brush(0xF0, 0x8A, 0x7C) : susp ? brush(0xE3, 0xA4, 0x3A) : brush(0x9A, 0xA6, 0xBC);
+        MsgCard().BorderBrush(accent);
+        MsgCard().Background(danger ? brush(0x2A, 0x17, 0x1C) : brush(0x16, 0x22, 0x3A));
+        line(T(m_lang, danger ? S_MsgDanger : susp ? S_MsgSusp : S_MsgNone), accent, 20, true, L"MsgVerdict");
+        if (!danger && !susp) line(T(m_lang, S_MsgNoneText), brush(0xC9, 0xD1, 0xDF), 14, false, nullptr);
+        for (const auto& s : m.signals)
+        {
+            const std::string& t = m_lang == AR ? s.text.ar : m_lang == EN ? s.text.en : s.text.eg;
+            line(wide(t), s.level == "bad" ? brush(0xEE, 0xF1, 0xF6) : brush(0xC9, 0xD1, 0xDF), 14, false, L"MsgSignal");
+        }
+        if (danger) line(T(m_lang, S_MsgDangerTodo), accent, 14, true, nullptr);
+        if (!m.link.empty()) line(std::wstring(T(m_lang, S_MsgLink)) + wide(m.link), brush(0x8C, 0x98, 0xAE), 12, false, L"MsgLink");
+    }
+
     void MainWindow::OnScan(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { StartScan(false); }
     void MainWindow::OnFullScan(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { StartScan(true); }
 
@@ -211,7 +292,15 @@ namespace winrt::HorusShield::implementation
         ToolTipService::SetToolTip(FullScanButton(), box_value(T(m_lang, S_FullScanTip)));
         ScoreOf().Text(T(m_lang, S_ScoreOf));
         FindingsTitle().Text(T(m_lang, S_Findings));
+        TabPc().Content(box_value(T(m_lang, S_TabPc)));
+        TabMsg().Content(box_value(T(m_lang, S_TabMsg)));
+        MsgIntro().Text(T(m_lang, S_MsgIntro));
+        MsgBox().PlaceholderText(T(m_lang, S_MsgPlaceholder));
+        MsgCheckButton().Content(box_value(T(m_lang, S_MsgCheck)));
+        MsgClearButton().Content(box_value(T(m_lang, S_MsgClear)));
+        ShowPage(m_onMessage);
         Render();
+        RenderMessage();
     }
 
     void MainWindow::Render()

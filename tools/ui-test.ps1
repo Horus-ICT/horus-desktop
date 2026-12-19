@@ -37,6 +37,38 @@ function CardsMatch($win, [string]$lang) {
     if ($lang -eq 'en' -and ($titles -match '[\u0600-\u06FF]')) { throw "English cards show Arabic text" }
     Write-Host "$lang : $($titles.Count) cards in the right language"
 }
+# the message tab: a scam is called danger and a bank code SMS is left alone, in the chosen language
+$msgVerdict = @{
+  eg = @{ danger = 'خطر: دي غالبًا رسالة نصب'; none = 'ملقيناش علامات نصب في كلام الرسالة' }
+  ar = @{ danger = 'خطر: هذه رسالة نصب على الأرجح'; none = 'لم نجد علامات نصب في نص الرسالة' }
+  en = @{ danger = 'Danger: this is most likely a scam message'; none = 'No scam signs found in the message text' }
+}
+function Press($win, [string]$id) {
+    $e = Find $win $id; if (-not $e) { throw "$id not found" }
+    $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 1
+}
+function CheckMessage($win, [string]$lang, [string]$text) {
+    $box = Find $win 'MsgBox'; if (-not $box) { throw "MsgBox not found" }
+    $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($text)
+    Press $win 'MsgCheckButton'
+    $c = New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty, 'MsgSignal')
+    return @{ verdict = (Text $win 'MsgVerdict'); signals = @($win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $c) | ForEach-Object { $_.Current.Name }) }
+}
+function MessageTab($p, $win, [string]$lang) {
+    Press $win 'TabMsg'
+    $scam = CheckMessage $win $lang 'مبروك كسبت جايزة 50 ألف جنيه، حول 300 جنيه رسوم على فودافون كاش واستلم من هنا http://vodafone-gift.top/claim'
+    Write-Host "$lang scam: $($scam.verdict) ($($scam.signals.Count) signals)"
+    if ($scam.verdict -ne $msgVerdict[$lang].danger -or $scam.signals.Count -lt 2) { throw "$lang : the scam message was not called danger" }
+    if ($lang -eq 'en' -and ($scam.signals -match '[\u0600-\u06FF]')) { throw "English signals show Arabic text" }
+    if ($lang -ne 'en' -and -not ($scam.signals -match '[\u0600-\u06FF]')) { throw "$lang signals are not in Arabic" }
+    if ((Text $win 'MsgLink') -notmatch 'vodafone-gift\.top/claim') { throw "$lang : the message's link is not shown" }
+    Shot $p "4-$lang-message"
+    $otp = CheckMessage $win $lang 'رمز التحقق الخاص بك هو 482913. لا تشاركه مع أي شخص.'
+    Write-Host "$lang bank code: $($otp.verdict)"
+    if ($otp.verdict -ne $msgVerdict[$lang].none -or $otp.signals.Count -ne 0) { throw "$lang : a real bank code SMS was flagged" }
+    if ($otp.verdict -match 'safe|آمن|protected|محمي') { throw "The message verdict claims safety" }
+    Press $win 'TabPc'
+}
 function Shot($p, [string]$name) {
     [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Start-Sleep 1
     $r = New-Object W+RECT; [W]::GetWindowRect($p.MainWindowHandle, [ref]$r) | Out-Null
@@ -90,6 +122,7 @@ Write-Host "finding cards: $cards (report: $($saved.findings.Count))"
 if ($cards -ne $saved.findings.Count) { throw "Finding cards on screen ($cards) do not match the report ($($saved.findings.Count))" }
 CardsMatch $win 'eg'
 Shot $p '2-eg-after'
+MessageTab $p $win 'eg'
 Stop-Process $p -Force
 
 # 3. the same report in MSA and English: headline in that language, nothing claims "protected"
@@ -107,6 +140,7 @@ foreach ($l in 'ar', 'en') {
     if ($h -match 'protected|محمي') { throw "The headline claims protection" }
     CardsMatch $win $l
     Shot $p "3-$l"
+    MessageTab $p $win $l
     Stop-Process $p -Force
 }
 Write-Host "ui test passed"
