@@ -40,7 +40,7 @@ std::string slurp(const std::filesystem::path& p) {
     s << f.rdbuf();
     return s.str();
 }
-std::filesystem::path recordPath() { return std::filesystem::path(cacheDir()).parent_path() / L"bait.json"; }
+std::filesystem::path recordPath() { return std::filesystem::path(intel::cacheDir()).parent_path() / L"bait.json"; }
 }  // namespace
 
 std::string placeBait() {
