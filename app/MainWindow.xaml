@@ -8,7 +8,6 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -25,7 +24,21 @@
             </ComboBox>
         </Grid>
 
-        <Border Grid.Row="1" Background="#16223A" BorderBrush="#263452" BorderThickness="1" CornerRadius="14" Padding="24">
+        <!-- two jobs: check this PC, or check a message someone sent you -->
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8">
+            <Button x:Name="TabPc" Click="OnTabPc" Padding="18,8" CornerRadius="18" AutomationProperties.AutomationId="TabPc" />
+            <Button x:Name="TabMsg" Click="OnTabMsg" Padding="18,8" CornerRadius="18" AutomationProperties.AutomationId="TabMsg" />
+        </StackPanel>
+
+        <Grid Grid.Row="2">
+        <Grid x:Name="PcPage" RowSpacing="16">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Background="#16223A" BorderBrush="#263452" BorderThickness="1" CornerRadius="14" Padding="24">
             <Grid ColumnSpacing="28">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="160" />
@@ -50,13 +63,37 @@
             </Grid>
         </Border>
 
-        <StackPanel Grid.Row="2" Spacing="4">
+        <StackPanel Grid.Row="1" Spacing="4">
             <TextBlock x:Name="FindingsTitle" FontSize="18" FontWeight="SemiBold" Foreground="#EEF1F6" />
             <TextBlock x:Name="AllowedText" FontSize="12" TextWrapping="Wrap" Foreground="#8C98AE" />
         </StackPanel>
 
-        <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto">
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
             <StackPanel x:Name="FindingsList" Spacing="10" AutomationProperties.AutomationId="FindingsList" />
         </ScrollViewer>
+        </Grid>
+
+        <!-- message check: the words of a pasted message, judged on this PC (core/src/msg.cpp, the Android app's rules) -->
+        <Grid x:Name="MsgPage" RowSpacing="12" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <TextBlock x:Name="MsgIntro" FontSize="14" TextWrapping="Wrap" Foreground="#C9D1DF" />
+            <TextBox x:Name="MsgBox" Grid.Row="1" Height="150" AcceptsReturn="True" TextWrapping="Wrap" TextReadingOrder="DetectFromContent"
+                     ScrollViewer.VerticalScrollBarVisibility="Auto" AutomationProperties.AutomationId="MsgBox" />
+            <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="12">
+                <Button x:Name="MsgCheckButton" Click="OnCheckMessage" Background="#D9B45A" Foreground="#1A1405" Padding="20,10" FontWeight="SemiBold" AutomationProperties.AutomationId="MsgCheckButton" />
+                <Button x:Name="MsgClearButton" Click="OnClearMessage" Padding="16,10" AutomationProperties.AutomationId="MsgClearButton" />
+            </StackPanel>
+            <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto">
+                <Border x:Name="MsgCard" Visibility="Collapsed" Background="#16223A" BorderThickness="2" CornerRadius="14" Padding="20">
+                    <StackPanel x:Name="MsgResult" Spacing="10" />
+                </Border>
+            </ScrollViewer>
+        </Grid>
+        </Grid>
     </Grid>
 </Window>

@@ -11,6 +11,8 @@ enum S {
     S_Title, S_Scan, S_FullScan, S_FullScanTip, S_Scanning, S_NoScanYet, S_NoScanYetText, S_ScoreOf, S_Previous, S_Findings,
     S_NoFindings, S_Allowed, S_Crit, S_High, S_Med, S_Low, S_Why, S_Todo, S_Evidence, S_Failed, S_Cancelled, S_LastScan,
     S_CleanHead, S_CleanText, S_SuspHead, S_SuspText, S_CompHead, S_CompText, S_GradeTop, S_GradeGood, S_GradeWork, S_GradeWeak,
+    S_TabPc, S_TabMsg, S_MsgIntro, S_MsgPlaceholder, S_MsgCheck, S_MsgClear, S_MsgDanger, S_MsgSusp, S_MsgNone, S_MsgNoneText,
+    S_MsgDangerTodo, S_MsgLink, S_MsgEmpty,
     S_Count
 };
 
@@ -47,6 +49,23 @@ inline const wchar_t* const kStrings[S_Count][3] = {
     /* S_GradeGood */ {L"كويس", L"جيد", L"Good"},
     /* S_GradeWork */ {L"محتاج شغل", L"يحتاج إلى تحسين", L"Needs work"},
     /* S_GradeWeak */ {L"ضعيف", L"ضعيف", L"Weak"},
+    /* S_TabPc */ {L"فحص الجهاز", L"فحص الجهاز", L"This PC"},
+    /* S_TabMsg */ {L"فحص رسالة", L"فحص رسالة", L"Check a message"},
+    /* S_MsgIntro */ {L"جالك SMS أو رسالة واتساب أو إيميل شاكك فيه؟ انسخ كلامه والزقه هنا. حورس بيقراه على جهازك بس، ومش بيبعته لأي حد.",
+                      L"وصلتك رسالة SMS أو واتساب أو بريد إلكتروني تشك فيها؟ انسخ نصها والصقه هنا. يقرؤها حورس على جهازك فقط، ولا يرسلها إلى أحد.",
+                      L"Got an SMS, WhatsApp message or e-mail you are unsure about? Copy its text and paste it here. Horus reads it on this PC only and sends it nowhere."},
+    /* S_MsgPlaceholder */ {L"الزق الرسالة هنا", L"الصق الرسالة هنا", L"Paste the message here"},
+    /* S_MsgCheck */ {L"افحص الرسالة", L"افحص الرسالة", L"Check the message"},
+    /* S_MsgClear */ {L"امسح", L"مسح", L"Clear"},
+    /* S_MsgDanger */ {L"خطر: دي غالبًا رسالة نصب", L"خطر: هذه رسالة نصب على الأرجح", L"Danger: this is most likely a scam message"},
+    /* S_MsgSusp */ {L"مشبوهة: متعملش اللي بتطلبه", L"مشبوهة: لا تنفّذ ما تطلبه", L"Suspicious: do not do what it asks"},
+    /* S_MsgNone */ {L"ملقيناش علامات نصب في كلام الرسالة", L"لم نجد علامات نصب في نص الرسالة", L"No scam signs found in the message text"},
+    /* S_MsgNoneText */ {L"حورس قرا كلام الرسالة على جهازك بس، وملقاش فيها طلب كود أو باسورد، ولا طلب فلوس علشان جايزة أو رسوم. ده مش معناه إن اللي باعتها هو اللي بيقول عليه: لو الرسالة طالبة حاجة تخص فلوسك أو حسابك اتأكد من الجهة من تطبيقها أو رقمها الرسمي.",
+                         L"قرأ حورس كلمات الرسالة على جهازك فقط، ولم يجد فيها طلب رمز أو كلمة مرور، ولا طلب مال مقابل جائزة أو رسوم. هذا لا يثبت أن المرسل هو من يدّعي: إن طلبت الرسالة شيئًا يخص مالك أو حسابك فتأكد من الجهة عبر تطبيقها أو رقمها الرسمي.",
+                         L"Horus read the words of the message, on this PC only, and found no request for a code or password and no money asked for a prize or a fee. That does not prove the sender is who they claim: if it asks for anything about your money or account, check with the organisation through its official app or number."},
+    /* S_MsgDangerTodo */ {L"متردش عليها، ومتكلمش أي رقم فيها، ومتفتحش اللينكات اللي فيها.", L"لا ترد عليها، ولا تتصل بأي رقم فيها، ولا تفتح روابطها.", L"Do not reply, do not call any number in it, and do not open its links."},
+    /* S_MsgLink */ {L"اللينك اللي في الرسالة: ", L"الرابط الموجود في الرسالة: ", L"Link in the message: "},
+    /* S_MsgEmpty */ {L"الزق كلام الرسالة الأول.", L"الصق نص الرسالة أولًا.", L"Paste the message text first."},
 };
 
 inline const wchar_t* T(Lang l, S s) { return kStrings[s][l]; }
