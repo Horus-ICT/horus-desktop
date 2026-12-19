@@ -29,8 +29,11 @@ struct Net {
     virtual ~Net() = default;
     /** The host's addresses as text ("192.168.1.1", "::1"); empty when the name does not resolve now. */
     virtual std::vector<std::string> resolve(const std::string& host) const = 0;
-    /** One request, never following redirects, no cookies; HEAD reads no body, GET at most [maxBytes]. */
-    virtual Response request(const std::string& method, const std::string& url, const std::string& accept, size_t maxBytes) const = 0;
+    /**
+     * One request, no cookies; HEAD reads no body, GET at most [maxBytes]. Redirects are not followed unless [follow]
+     * (only the RDAP lookup: rdap.org sends the question on to the registry's own server, as the phone's default GET does).
+     */
+    virtual Response request(const std::string& method, const std::string& url, const std::string& accept, size_t maxBytes, bool follow = false) const = 0;
 };
 
 /** "local", "public" or "unresolved", as the phone's targetKind: a name that does not resolve now is never public. */

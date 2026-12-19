@@ -69,7 +69,7 @@ std::vector<std::string> WinNet::resolve(const std::string& host) const {
     return out;
 }
 
-horus::url::Net::Response WinNet::request(const std::string& method, const std::string& url, const std::string& accept, size_t maxBytes) const {
+horus::url::Net::Response WinNet::request(const std::string& method, const std::string& url, const std::string& accept, size_t maxBytes, bool follow) const {
     Response r;
     const std::wstring wurl = wide(url);
     // split the URL in place: host, path and query (pointers into wurl)
@@ -90,7 +90,11 @@ horus::url::Net::Response WinNet::request(const std::string& method, const std::
     Handle req(WinHttpOpenRequest(conn.h, wide(method).c_str(), obj.empty() ? L"/" : obj.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
                                   uc.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0));
     if (!req.h) return r;
-    DWORD off = WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
+    DWORD off = (follow ? 0 : WINHTTP_DISABLE_REDIRECTS) | WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
+    if (follow) {   // only to another https address
+        DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+        WinHttpSetOption(req.h, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof policy);
+    }
     WinHttpSetOption(req.h, WINHTTP_OPTION_DISABLE_FEATURE, &off, sizeof off);
     const std::wstring hdr = accept.empty() ? L"" : L"Accept: " + wide(accept);
     if (!WinHttpSendRequest(req.h, hdr.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : hdr.c_str(), hdr.empty() ? 0 : static_cast<DWORD>(-1), WINHTTP_NO_REQUEST_DATA, 0, 0, 0))

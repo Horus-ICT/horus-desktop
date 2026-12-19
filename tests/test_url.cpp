@@ -131,7 +131,7 @@ int main() {
         std::map<std::string, Response> web;   // "METHOD url"
         mutable std::vector<std::string> asked;
         std::vector<std::string> resolve(const std::string& h) const override { auto it = dns.find(h); return it == dns.end() ? std::vector<std::string>{} : it->second; }
-        Response request(const std::string& m, const std::string& u, const std::string&, size_t) const override {
+        Response request(const std::string& m, const std::string& u, const std::string&, size_t, bool) const override {
             asked.push_back(m + " " + u);
             auto it = web.find(m + " " + u);
             return it == web.end() ? Response{} : it->second;

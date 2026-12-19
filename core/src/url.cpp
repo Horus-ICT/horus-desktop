@@ -548,8 +548,9 @@ int ageFromRdap(const std::string& body) {
             for (const auto& e : o["events"]) {
                 if (!e.is_object() || e.value("eventAction", std::string()) != "registration") continue;
                 const std::string d = e.value("eventDate", std::string()).substr(0, 10);
+                if (d.size() != 10 || d[4] != '-' || d[7] != '-') continue;
                 int y = 0, m = 0, dd = 0;
-                if (std::sscanf(d.c_str(), "%d-%d-%d", &y, &m, &dd) != 3) continue;
+                try { y = std::stoi(d.substr(0, 4)); m = std::stoi(d.substr(5, 2)); dd = std::stoi(d.substr(8, 2)); } catch (...) { continue; }
                 // days from civil (Howard Hinnant), then days since
                 auto days = [](int yy, unsigned mm, unsigned ddd) {
                     yy -= mm <= 2;
@@ -957,7 +958,7 @@ Result check(const std::string& input, const intel::Pack& pack, const Net* net) 
                      "The site did not answer. It may be down; scam pages are taken down quickly."});
     int age = -1;
     if (net && !fIp && res.reach != "local") {
-        const auto r = net->request("GET", "https://rdap.org/domain/" + freg, "application/rdap+json", 1'000'000);
+        const auto r = net->request("GET", "https://rdap.org/domain/" + freg, "application/rdap+json", 1'000'000, true);
         if (r.ok && r.code == 200) age = ageFromRdap(r.body);
         res.ageDays = age;
         if (age >= 0) {
