@@ -269,6 +269,36 @@ jobs:
             Write-Host "defender exclusion caught"
           } else { Write-Host "Defender not running on this runner: exclusion check skipped" }
           Write-Host "firewall rule caught"
+          # the bait file: placed on request, quiet while untouched, ransomware's sign once changed or renamed
+          $pb = (& $exe --place-bait) -join "`n" | ConvertFrom-Json
+          if (-not $pb.placed -or -not (Test-Path -LiteralPath $pb.path)) { Write-Error "The bait file was not placed"; exit 1 }
+          $b0 = (& $exe --no-save) -join "`n" | ConvertFrom-Json
+          if ($b0.findings | Where-Object { $_.key -like 'bait-*' }) { Write-Error "An untouched bait was flagged"; exit 1 }
+          Add-Content -LiteralPath $pb.path 'encrypted by test'
+          $b1 = (& $exe --no-save) -join "`n" | ConvertFrom-Json
+          if (-not ($b1.findings | Where-Object { $_.key -eq 'bait-changed' -and $_.sev -eq 'crit' -and $_.ioc })) { Write-Error "A changed bait was not caught"; exit 1 }
+          Move-Item -LiteralPath $pb.path ($pb.path + '.locked')
+          $b2 = (& $exe --no-save) -join "`n" | ConvertFrom-Json
+          if (-not ($b2.findings | Where-Object { $_.key -eq 'bait-changed' })) { Write-Error "A renamed bait was not caught"; exit 1 }
+          Remove-Item -LiteralPath ($pb.path + '.locked'); Remove-Item (Join-Path $env:LOCALAPPDATA 'HorusShield\bait.json')
+          Write-Host "bait file: placed, quiet, changed and renamed caught"
+          # the evidence pack: every file listed in manifest.sha256 with its true SHA-256
+          & $exe --no-save --evidence $env:RUNNER_TEMP | Out-Null
+          $ev = Get-ChildItem $env:RUNNER_TEMP -Directory -Filter 'HorusShield-evidence-*' | Select-Object -First 1
+          if (-not $ev) { Write-Error "No evidence pack was written"; exit 1 }
+          $lines = Get-Content (Join-Path $ev.FullName 'manifest.sha256')
+          if ($lines.Count -lt 5) { Write-Error "The manifest is incomplete"; exit 1 }
+          foreach ($l in $lines) {
+            $h, $n = $l -split '  ', 2
+            if ((Get-FileHash -Algorithm SHA256 (Join-Path $ev.FullName $n)).Hash.ToLower() -ne $h) { Write-Error "Evidence file $n does not match its SHA-256"; exit 1 }
+          }
+          Write-Host "evidence pack: $($lines.Count) files, all match manifest.sha256"
+          # kids mode: the runner's account is an administrator, which a child's account must not be; and the normal scan
+          # (not a child's PC) does not judge it
+          $kf = (& $exe --no-save --kids) -join "`n" | ConvertFrom-Json
+          if (-not ($kf.findings | Where-Object { $_.key -eq 'kids-admin' -and $_.sev -eq 'high' })) { Write-Error "Kids mode did not see the administrator account"; exit 1 }
+          if ($f.findings | Where-Object { $_.key -like 'kids-*' }) { Write-Error "Kids checks ran without kids mode"; exit 1 }
+          Write-Host "kids mode: $(($kf.findings | Where-Object { $_.key -like 'kids-*' }).key -join ', ')"
           # the USB worm signs in the planted folder, read as if it were a flash drive
           $uf = (& $exe --no-save --usb-root (Join-Path $env:RUNNER_TEMP 'horus-usb')) -join "`n" | ConvertFrom-Json
           $want = 'usb-shortcut:TEST::Documents.lnk', 'usb-double-ext:TEST::invoice.pdf.exe', 'usb-autorun:TEST:'
