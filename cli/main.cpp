@@ -9,6 +9,8 @@
 #include "horus/report.h"
 #include "horus/msg.h"
 #include "horus/url.h"
+#include "horus/usb.h"
+#include "../core/win/usb_win.h"
 
 #include <algorithm>
 #include <ctime>
@@ -61,12 +63,13 @@ static void saveReport(const stdfs::path& dir, const std::string& stamp, const s
 int main(int argc, char** argv) {
     SetConsoleOutputCP(CP_UTF8);
     bool inventory = false, updateIntel = false, noSave = false;
-    std::string checkLink;
+    std::string checkLink, usbRoot;
     bool online = false;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--inventory") == 0) inventory = true;
         else if (std::strcmp(argv[i], "--update-intel") == 0) updateIntel = true;   // the only internet call: GET the public pack, nothing sent
         else if (std::strcmp(argv[i], "--no-save") == 0) noSave = true;
+        else if (std::strcmp(argv[i], "--usb-root") == 0 && i + 1 < argc) usbRoot = argv[++i];   // CI: a folder judged as if it were a flash drive
         else if (std::strcmp(argv[i], "--check-link") == 0 && i + 1 < argc) checkLink = argv[++i];   // judged offline, nothing opened or sent
         else if (std::strcmp(argv[i], "--online") == 0) online = true;   // with --check-link: header requests to the link, its domain to rdap.org, the page as text
         else if (std::strcmp(argv[i], "--check-message") == 0 && i + 1 < argc) {
@@ -188,6 +191,8 @@ int main(int argc, char** argv) {
     fs.insert(fs.end(), fwf.begin(), fwf.end());
     auto hosts = horus::checkScriptHosts(items);
     fs.insert(fs.end(), hosts.begin(), hosts.end());
+    auto usbf = horus::usb::check(horus::win::usbEntries(usbRoot), pack);
+    fs.insert(fs.end(), usbf.begin(), usbf.end());
     // the person's allow list: finding keys and SHA-256 hashes only; strong indicators cannot be hidden by it
     std::string allowErr;
     const std::string allowText = slurp(appDir() / "allowlist.json");
