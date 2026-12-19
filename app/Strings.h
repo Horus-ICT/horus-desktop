@@ -15,6 +15,8 @@ enum S {
     S_MsgDangerTodo, S_MsgLink, S_MsgEmpty,
     S_TabLink, S_LinkIntro, S_LinkPlaceholder, S_LinkCheck, S_LinkPaste, S_LinkDanger, S_LinkSusp, S_LinkTrusted, S_LinkUnknown,
     S_LinkTrustedText, S_LinkUnknownText, S_LinkOffline, S_LinkBad, S_LinkLoading,
+    S_LinkOnline, S_LinkOnlineText, S_LinkOnlineDone, S_LinkAge, S_LinkWent, S_LinkLocal, S_LinkUnreachable,
+    S_QrButton, S_QrNone, S_QrBadImage, S_QrFrom, S_QrWifi, S_QrWifiOpen, S_QrPhone, S_QrSms, S_QrEmail, S_QrApp, S_QrText, S_QrPictures,
     S_Count
 };
 
@@ -91,6 +93,29 @@ inline const wchar_t* const kStrings[S_Count][3] = {
     /* S_LinkBad */ {L"ده مش لينك نقدر نفحصه. الزق عنوان بيبدأ بـ http أو https.", L"هذا ليس رابطًا يمكن فحصه. الصق عنوانًا يبدأ بـ http أو https.",
                      L"That is not a link we can check. Paste an address that starts with http or https."},
     /* S_LinkLoading */ {L"بنجهّز قوايم التهديدات...", L"جارٍ تجهيز قوائم التهديدات...", L"Loading the threat lists..."},
+    /* S_LinkOnline */ {L"افحص أونلاين", L"الفحص عبر الإنترنت", L"Check online"},
+    /* S_LinkOnlineText */ {L"لما تشغّله: حورس نفسه (مش متصفحك) بيسأل موقع اللينك عن تحويلاته بس، وبيبعت اسم الموقع لـ rdap.org عشان يعرف عمره، وبيقرا كلام الصفحة لو مش موقع رسمي. مفيش أي حاجة عنك بتتبعت. ولما يبقى مقفول، العنوان بيتفحص على الجهاز بس.",
+                            L"عند تشغيله: يسأل حورس نفسه (لا متصفحك) موقع الرابط عن تحويلاته فقط، ويرسل اسم الموقع إلى rdap.org لمعرفة عمره، ويقرأ نص الصفحة إن لم يكن موقعًا رسميًا. لا يُرسل أي شيء عنك. وعند إيقافه يُفحص العنوان على الجهاز فقط.",
+                            L"When on: Horus itself (not your browser) asks the link's site where it redirects, sends the site's name to rdap.org to learn its age, and reads the page's text unless it is an official site. Nothing about you is sent. When off, only the address is checked, on this PC."},
+    /* S_LinkOnlineDone */ {L"حورس فتح الموقع بنفسه من غير متصفح: اتتبعت التحويلات واتعرف عمر الموقع، وكلام الصفحة اتقرا لو مش موقع رسمي.",
+                            L"فتح حورس الموقع بنفسه دون متصفح: تُتبّعت التحويلات وعُرف عمر الموقع، وقُرئ نص الصفحة إن لم يكن موقعًا رسميًا.",
+                            L"Horus opened the site itself, without a browser: redirects were followed, the site's age was looked up, and the page's text was read unless it is an official site."},
+    /* S_LinkAge */ {L"عمر الموقع بالأيام: ", L"عمر الموقع بالأيام: ", L"Site age in days: "},
+    /* S_LinkWent */ {L"اللينك بيحوّلك على: ", L"يحوّلك الرابط إلى: ", L"The link takes you to: "},
+    /* S_LinkLocal */ {L"اللينك بيودّي على جهاز جوه شبكتك أو على الجهاز نفسه، فحورس مافتحوش.", L"يشير الرابط إلى جهاز داخل شبكتك أو إلى الجهاز نفسه، فلم يفتحه حورس.", L"The link points into your own network or to this PC, so Horus did not open it."},
+    /* S_LinkUnreachable */ {L"الموقع ماردّش، فاتفحص العنوان بس.", L"لم يستجب الموقع، فَفُحص العنوان فقط.", L"The site did not answer, so only the address was checked."},
+    /* S_QrButton */ {L"QR من صورة...", L"رمز QR من صورة...", L"QR from a picture..."},
+    /* S_QrNone */ {L"ملقيناش كود QR في الصورة دي. جرّب صورة أوضح أو أقرب للكود.", L"لم نجد رمز QR في هذه الصورة. جرّب صورة أوضح أو أقرب إلى الرمز.", L"No QR code found in this picture. Try a clearer picture, closer to the code."},
+    /* S_QrBadImage */ {L"مش قادرين نقرا الصورة دي.", L"تعذّرت قراءة هذه الصورة.", L"This picture could not be read."},
+    /* S_QrFrom */ {L"اللي في الكود: ", L"محتوى الرمز: ", L"What the code holds: "},
+    /* S_QrWifi */ {L"الكود ده بيوصّلك بشبكة واي فاي اسمها: ", L"هذا الرمز يوصلك بشبكة واي فاي اسمها: ", L"This code joins a Wi-Fi network named: "},
+    /* S_QrWifiOpen */ {L"الشبكة مفتوحة من غير باسورد: أي حد قريب يقدر يشوف اللي بتبعته عليها.", L"الشبكة مفتوحة بلا كلمة مرور: يستطيع أي شخص قريب رؤية ما ترسله عليها.", L"The network is open, with no password: anyone nearby can see what you send over it."},
+    /* S_QrPhone */ {L"الكود ده رقم تليفون. متتصلش غير لو عارف الرقم ده بتاع مين.", L"هذا الرمز رقم هاتف. لا تتصل إلا إن كنت تعرف صاحبه.", L"This code is a phone number. Only call it if you know whose number it is."},
+    /* S_QrSms */ {L"الكود ده بيجهّز رسالة SMS. اتأكد من الرقم والكلام قبل ما تبعت، الرسايل دي ممكن تبقى بفلوس.", L"هذا الرمز يجهّز رسالة نصية. تأكد من الرقم والنص قبل الإرسال، فقد تكون هذه الرسائل مدفوعة.", L"This code prepares a text message. Check the number and the words before sending; such messages can cost money."},
+    /* S_QrEmail */ {L"الكود ده عنوان إيميل. متبعتش عليه بيانات أو باسوردات.", L"هذا الرمز عنوان بريد إلكتروني. لا ترسل إليه بيانات أو كلمات مرور.", L"This code is an e-mail address. Do not send it data or passwords."},
+    /* S_QrApp */ {L"الكود ده بيفتح تطبيق أو أمر مش موقع، وحورس مش هيفتحه. متفتحوش غير لو واثق في مصدره. نوعه: ", L"هذا الرمز يفتح تطبيقًا أو أمرًا لا موقعًا، ولن يفتحه حورس. لا تفتحه إلا إن كنت تثق بمصدره. نوعه: ", L"This code opens an app or a command, not a site, and Horus will not open it. Only open it if you trust where it came from. Kind: "},
+    /* S_QrText */ {L"الكود ده فيه كلام مش لينك. لو شكله رسالة، افحصه من «فحص رسالة».", L"هذا الرمز يحوي نصًا لا رابطًا. إن بدا رسالة، فافحصه من «فحص رسالة».", L"This code holds words, not a link. If it reads like a message, check it in \x201C" L"Check a message\x201D."},
+    /* S_QrPictures */ {L"صور", L"صور", L"Pictures"},
 };
 
 inline const wchar_t* T(Lang l, S s) { return kStrings[s][l]; }

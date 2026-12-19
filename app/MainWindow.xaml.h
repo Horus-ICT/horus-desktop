@@ -3,6 +3,7 @@
 #include "Strings.h"
 #include "horus/msg.h"
 #include "horus/url.h"
+#include "horus/qr.h"
 #include <memory>
 #include <mutex>
 
@@ -40,6 +41,8 @@ namespace winrt::HorusShield::implementation
         void OnTabLink(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnCheckLink(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnPasteLink(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnQrPicture(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnLinkOnline(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnCheckMessage(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnClearMessage(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
 
@@ -48,7 +51,9 @@ namespace winrt::HorusShield::implementation
         void FinishScan(int outcome);   // 0 done, 1 failed, 2 cancelled in the Windows prompt
         void ApplyLanguage();
         void Render();
-        void SaveLanguage();
+        void SaveLanguage();   // ui.json: the language and the online switch
+        void CheckLink(std::string const& url);
+        void CheckQr(std::vector<uint8_t> grey, int width, int height, bool read);
         void ShowPage(int page);   // 0 this PC, 1 message, 2 link
         void RenderLink();
         std::shared_ptr<const horus::intel::Pack> Pack();   // the verified cached pack, read once (empty if there is none)
@@ -62,6 +67,9 @@ namespace winrt::HorusShield::implementation
         int m_page = 0;
         bool m_linkChecked = false, m_linkBusy = false;
         horus::url::Result m_link;
+        bool m_online = false;         // the person turned the online link check on (remembered); off by default
+        int m_qrState = 0;             // 0 none, 1 the code holds no link (m_qr), 2 no code in the picture, 3 unreadable picture
+        horus::qr::Payload m_qr;
         std::mutex m_packLock;
         std::shared_ptr<const horus::intel::Pack> m_pack;
         bool m_msgChecked = false;     // a message was checked (m_msg holds it)

@@ -93,7 +93,60 @@ function LinkTab($p, $win, [string]$lang) {
     $bank = CheckLink $win 'https://www.nbe.com.eg'
     Write-Host "$lang bank site: $($bank.verdict)"
     if ($bank.verdict -ne $linkVerdict[$lang].trusted) { throw "$lang : the bank's own site was not a well-known site" }
+    if ((Text $win 'LinkHow') -ne $linkHow[$lang].offline) { throw "$lang : the offline check does not say only the address was checked" }
+    QrTab $p $win $lang
+    if ($lang -eq 'eg') { OnlineCheck $p $win }
     Press $win 'TabPc'
+}
+# a screenshot of a QR code pasted from the clipboard: the photo-like code (scaled, rotated, blurred) holds a fake Fawry
+# link, which lands in the box and is never called a well-known site; a blank picture says no code was found
+$linkHow = @{
+  eg = @{ offline = 'اتفحص العنوان بس: الموقع ماتفتحش، فالتحويلات وعمر الموقع والصفحة نفسها ماتفحصوش.'; qrNone = 'ملقيناش كود QR في الصورة دي. جرّب صورة أوضح أو أقرب للكود.' }
+  ar = @{ offline = 'فُحص العنوان فقط: لم يُفتح الموقع، فلم تُفحص التحويلات ولا عمر الموقع ولا الصفحة نفسها.'; qrNone = 'لم نجد رمز QR في هذه الصورة. جرّب صورة أوضح أو أقرب إلى الرمز.' }
+  en = @{ offline = 'Only the address was checked: the site was not opened, so redirects, the site''s age and the page itself were not checked.'; qrNone = 'No QR code found in this picture. Try a clearer picture, closer to the code.' }
+}
+function PastePicture($win, $img) {
+    [System.Windows.Forms.Clipboard]::SetImage($img)
+    $box = Find $win 'LinkBox'
+    $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('')
+    Press $win 'LinkPasteButton'
+    for ($i = 0; $i -lt 30; $i++) { $v = Text $win 'LinkVerdict'; if ($v -and $v -ne $null) { break }; Start-Sleep 1 }
+    return $v
+}
+function QrTab($p, $win, [string]$lang) {
+    $photo = [System.Drawing.Image]::FromFile((Resolve-Path (Join-Path $PSScriptRoot '..\tests\data\qr\photo.png')))
+    $v = PastePicture $win $photo
+    $photo.Dispose()
+    $box = (Find $win 'LinkBox').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
+    Write-Host "$lang QR photo: box=$box verdict=$v"
+    if ($box -ne 'https://fawry-gift.top/claim') { throw "$lang : the QR code in the pasted picture was not read" }
+    if ($v -eq $linkVerdict[$lang].trusted) { throw "$lang : a fake Fawry link from a QR code was called a well-known site" }
+    Shot $p "6-$lang-qr"
+    $blank = New-Object System.Drawing.Bitmap 240, 240
+    $g = [System.Drawing.Graphics]::FromImage($blank); $g.Clear([System.Drawing.Color]::White); $g.Dispose()
+    $v = PastePicture $win $blank
+    $blank.Dispose()
+    Write-Host "$lang blank picture: $v"
+    if ($v -ne $linkHow[$lang].qrNone) { throw "$lang : a blank picture was not reported as having no code" }
+    [System.Windows.Forms.Clipboard]::Clear()
+}
+# online (off by default): turned on, a known site is followed and its age read; the choice is remembered; then off again
+function OnlineCheck($p, $win) {
+    $sw = Find $win 'LinkOnline'; if (-not $sw) { throw "LinkOnline not found" }
+    $tp = $sw.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+    if ($tp.Current.ToggleState -ne 'Off') { throw "Online link check is on by default" }
+    $tp.Toggle(); Start-Sleep 1
+    if (-not ((Get-Content (Join-Path $appDir 'ui.json') -Raw) -match '"online":true')) { throw "The online switch was not remembered" }
+    $wiki = CheckLink $win 'http://wikipedia.org/'
+    for ($i = 0; $i -lt 40 -and -not (Text $win 'LinkAge'); $i++) { Start-Sleep 1 }
+    $age = Text $win 'LinkAge'; $final = Text $win 'LinkFinal'
+    Write-Host "online wikipedia: $($wiki.verdict) | $final | $age"
+    if ($wiki.verdict -ne $linkVerdict['eg'].trusted -or -not $age -or -not $final) { throw "The online check did not follow the redirect and read the site's age" }
+    Shot $p '7-eg-online'
+    $lh = CheckLink $win 'http://localhost:8080/admin'
+    if (-not (Text $win 'LinkReach')) { throw "A link into this PC was not stopped by the local-target guard" }
+    $tp.Toggle(); Start-Sleep 1
+    if (-not ((Get-Content (Join-Path $appDir 'ui.json') -Raw) -match '"online":false')) { throw "Turning online off was not remembered" }
 }
 function Shot($p, [string]$name) {
     [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Start-Sleep 1
