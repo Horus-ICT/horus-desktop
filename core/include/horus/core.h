@@ -28,13 +28,29 @@ struct Autostart {
 
 enum class Sev { Low, Med, High, Crit };
 
+/**
+ * Words a person reads, in the three languages Horus speaks: Egyptian Arabic (v0.7's voice), Modern Standard Arabic and
+ * English. Every finding fills all three; the screens pick one.
+ */
+struct Text {
+    std::string eg, ar, en;
+};
+
+/** Joins pieces of text language by language; a plain string (a name, a number) goes into all three as it is. */
+inline Text operator+(const Text& a, const Text& b) { return {a.eg + b.eg, a.ar + b.ar, a.en + b.en}; }
+inline Text operator+(const Text& a, const std::string& s) { return {a.eg + s, a.ar + s, a.en + s}; }
+inline Text operator+(const std::string& s, const Text& a) { return {s + a.eg, s + a.ar, s + a.en}; }
+
+/** A name quoted the way each language quotes: «name» in Arabic, "name" in English. */
+inline Text quoted(const std::string& name) { return {"«" + name + "»", "«" + name + "»", "\"" + name + "\""}; }
+
 struct Finding {
     std::string key;            // stable id, used by the allowlist
     Sev sev = Sev::Low;
     bool ioc = false;           // an indicator of compromise, not only a weakness
-    std::string title;          // Egyptian Arabic, like v0.7 (English and MSA come with the UI phase)
-    std::string why;
-    std::string todo;
+    Text title;
+    Text why;
+    Text todo;
     std::vector<std::string> evidence;
     std::vector<std::string> attack;   // MITRE ATT&CK technique ids
 };

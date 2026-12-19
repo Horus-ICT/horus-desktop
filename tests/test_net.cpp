@@ -1,4 +1,5 @@
 // Network settings: hosts/proxy, C2 contact (with the pack's C2 lists), weak Wi-Fi, trusted roots.
+#include "lang.h"
 #include "horus/net.h"
 
 #include <cstdio>
@@ -34,11 +35,13 @@ int main() {
     bad.proxyEnable = true;
     bad.autoConfigUrl = "http://wpad.example/proxy.pac";
     auto r = checkRedirect(bad);
+    CHECK(threeLanguages(r));
     CHECK(r.size() == 1 && r[0].evidence.size() == 3 && r[0].evidence[0] == "hosts: 185.10.10.10 www.banquemisr.com");
 
     bad.dnsCache = {"api.copy9.com.", "Copy9.com", "notcopy9.com", "evil.example"};
     bad.connections.push_back({"svch0st.exe", "69.64.74.239", 443});
     auto c = checkC2(bad, pack);
+    CHECK(threeLanguages(c));
     CHECK(c.size() == 1 && c[0].sev == Sev::Crit && c[0].ioc);
     if (c.size() == 1) {
         CHECK(c[0].evidence.size() == 4);   // the connection, api.copy9.com (by its parent), Copy9.com (any case), evil.example; not notcopy9.com
@@ -50,6 +53,7 @@ int main() {
     bad.wifi.push_back({"Old", "WPA2PSK", "TKIP", "auto"});
     bad.wifi.push_back({"Guest", "open", "none", "auto"});
     auto w = checkWifi(bad);
+    CHECK(threeLanguages(w));
     CHECK(w.size() == 1 && w[0].evidence.size() == 2);
 
     // roots: a fake "DigiCert" not in the program is caught (v0.7 passed it by name); localhost and an Egyptian e-signature root are low
@@ -58,6 +62,7 @@ int main() {
     bad.roots.push_back({"LocalMachine\\Root", "CN=Egypt Trust Sealing CA, OU=National ID 29001010101010, E=a@b.eg", "CN=Egypt Trust Sealing CA, OU=National ID 29001010101010, E=a@b.eg", "EEEE", "", "", false, false});
     bad.roots.push_back({"LocalMachine\\Root", "CN=shop.example", "CN=Some Issuing CA", "FFFF", "", "2020-01-01", false, false});
     auto rt = checkRoots(bad);
+    CHECK(threeLanguages(rt));
     CHECK(rt.size() == 4);
     if (rt.size() == 4) {
         CHECK(rt[0].key == "cert:CCCC" && rt[0].sev == Sev::Med);
@@ -69,6 +74,7 @@ int main() {
     noList.roots = {{"LocalMachine\\Root", "CN=Horus Test Root", "CN=Horus Test Root", "1111", "", "", std::nullopt, false},
                     {"LocalMachine\\Root", "CN=GlobalSign Root CA", "CN=GlobalSign Root CA", "2222", "", "", std::nullopt, false}};
     auto nl = checkRoots(noList);
+    CHECK(threeLanguages(nl));
     CHECK(nl.size() == 1 && nl[0].evidence.back().rfind("Judged by name", 0) == 0);
 
     std::printf("%d passed, %d failed\n", passed, failed);

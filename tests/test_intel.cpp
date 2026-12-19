@@ -1,4 +1,5 @@
 // Portable intel tests: parsing, base64, rollback rule, host list, known-malware findings, and the pinned public key.
+#include "lang.h"
 #include "horus/intel.h"
 
 #include <cstdio>
@@ -51,6 +52,7 @@ int main() {
     FileInfo good = bad; good.sha256 = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
     std::vector<Autostart> items = {{"run", "U", "HKCU\\...\\Run", bad.path, "Current user", bad}, {"run", "G", "HKCU\\...\\Run", good.path, "Current user", good}};
     auto f = intel::checkKnownMalware(items, pack);
+    CHECK(threeLanguages(f));
     CHECK(f.size() == 1 && f[0].sev == Sev::Crit && f[0].ioc && f[0].key == "known-malware:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
     CHECK(intel::checkKnownMalware(items, intel::Pack{}).empty());
 
@@ -64,6 +66,7 @@ int main() {
         std::vector<intel::DriverItem> d = {{"IOBIOS", false, vul}, {"ACPI", true, ok}, {"rk", true, uns}, {"old", false, gone}};
         intel::KernelProtection kp; kp.blocklist = false; kp.hvci = false;
         auto f = intel::checkDrivers(d, pack, kp);
+        CHECK(threeLanguages(f));
         CHECK(f.size() == 3);
         if (f.size() == 3) {
             CHECK(f[0].key == "lol-driver:IOBIOS" && f[0].sev == Sev::High && !f[0].ioc);
@@ -73,6 +76,7 @@ int main() {
         // a malicious entry is critical
         auto mal = pack; mal.drivers.begin()->second.category = "malicious";
         auto m = intel::checkDrivers({d[0]}, mal, {});
+        CHECK(threeLanguages(m));
         CHECK(m.size() == 1 && m[0].sev == Sev::Crit && m[0].ioc);
         // no pack: only the signature rule; blocklist unknown or on: nothing
         CHECK(intel::checkDrivers(d, intel::Pack{}, {}).size() == 1);
@@ -80,6 +84,7 @@ int main() {
         CHECK(intel::checkDrivers({d[1]}, pack, on).empty());
         intel::KernelProtection offOnly; offOnly.blocklist = false;
         auto b = intel::checkDrivers({d[1]}, pack, offOnly);
+        CHECK(threeLanguages(b));
         CHECK(b.size() == 1 && b[0].sev == Sev::Med);
     }
 
@@ -115,6 +120,7 @@ int main() {
             {"Google Chrome Beta", "100.0", "", ""},                    // the match is anchored: not this one
         };
         auto k = intel::checkKev(apps, kp);
+        CHECK(threeLanguages(k));
         CHECK(k.size() == 2);
         if (k.size() == 2) {
             CHECK(k[0].key == "kev:WinRAR" && k[0].sev == Sev::Crit && k[0].evidence.size() == 4 && k[0].evidence[1].rfind("CVE-2025-6218", 0) == 0);
@@ -153,6 +159,7 @@ int main() {
             {"Adobe Flash Player 32 NPAPI", "32.0.0.465", "", ""},                             // static
         };
         auto e = intel::checkEol(apps, ep, today);
+        CHECK(threeLanguages(e));
         CHECK(e.size() == 1 && e[0].key == "eol-apps" && e[0].sev == Sev::Med && e[0].evidence.size() == 4);
         if (e.size() == 1 && e[0].evidence.size() == 4) {
             CHECK(e[0].evidence[0].rfind("Microsoft Office 2021: ", 0) == 0);
@@ -179,7 +186,8 @@ int main() {
         intel::OsInfo w10 = w11; w10.build = 19045; w10.ubr = 7943; w10.editionId = "Core";
         CHECK(keys(intel::checkWindows(w10, ep, today)) == "os-eol:1|");                     // past end, still updated (ESU): medium
         intel::OsInfo w10old = w10; w10old.ubr = 6456;
-        CHECK(keys(intel::checkWindows(w10old, ep, today)) == "os-eol:2|os-patches:2|");      // past end, no updates since: high
+        CHECK(keys(intel::checkWindows(w10old, ep, today)) == "os-eol:2|os-patches:2|");
+        CHECK(threeLanguages(intel::checkWindows(w10old, ep, today)) && threeLanguages(intel::checkWindows(w10, ep, today)));      // past end, no updates since: high
         intel::OsInfo srv = w10old; srv.installationType = "Server";
         CHECK(intel::checkWindows(srv, ep, today).empty());
         intel::OsInfo ins = w10old; ins.insider = true;

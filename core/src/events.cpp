@@ -44,9 +44,11 @@ std::vector<Finding> check(const Logs& l) {
         f.key = "logs-cleared";
         f.sev = Sev::Crit;
         f.ioc = true;
-        f.title = "حد مسح سجلات Windows";
-        f.why = "مسح السجلات من أقوى علامات الاختراق: المهاجم بيمسح آثاره.";
-        f.todo = "لو إنت مش اللي مسحتها، افصل الجهاز عن النت واطلب محقق رقمي.";
+        f.title = {"حد مسح سجلات Windows", "قام أحدهم بمسح سجلات Windows", "Someone cleared the Windows logs"};
+        f.why = {"مسح السجلات من أقوى علامات الاختراق: المهاجم بيمسح آثاره.", "مسح السجلات من أقوى علامات الاختراق: المهاجم يمحو آثاره.",
+                 "Clearing the logs is one of the strongest signs of a break-in: the attacker is wiping their tracks."};
+        f.todo = {"لو إنت مش اللي مسحتها، افصل الجهاز عن النت واطلب محقق رقمي.", "إذا لم تكن أنت من مسحها، فافصل الجهاز عن الإنترنت واطلب محققًا رقميًا.",
+                  "If you did not clear them, disconnect the computer from the internet and get a digital forensics expert."};
         for (size_t i = 0; i < l.cleared.size() && i < 8; ++i) {
             const auto& e = l.cleared[i];
             f.evidence.push_back("Event " + std::to_string(e.id) + " (" + e.log + ") at " + when(e) + (get(e, "Channel").empty() ? "" : "  log: " + get(e, "Channel")) +
@@ -64,9 +66,13 @@ std::vector<Finding> check(const Logs& l) {
         Finding f;
         f.key = "failed-logons";
         f.sev = l.failedLogons >= 100 ? Sev::High : Sev::Med;
-        f.title = std::to_string(l.failedLogons) + " محاولة دخول فاشلة في آخر " + std::to_string(l.days) + " يوم";
-        f.why = "عدد كبير من المحاولات الفاشلة غالبًا معناه تخمين باسورد.";
-        f.todo = "غيّر باسورد حسابك، واقفل Remote Desktop لو مش بتستخدمه.";
+        const std::string tries = std::to_string(l.failedLogons), days = std::to_string(l.days);
+        f.title = {tries + " محاولة دخول فاشلة في آخر " + days + " يوم", tries + " محاولة تسجيل دخول فاشلة في آخر " + days + " يومًا",
+                   tries + " failed sign-in attempts in the last " + days + " days"};
+        f.why = {"عدد كبير من المحاولات الفاشلة غالبًا معناه تخمين باسورد.", "العدد الكبير من المحاولات الفاشلة يعني غالبًا تخمين كلمة المرور.",
+                 "Many failed attempts usually mean someone is guessing the password."};
+        f.todo = {"غيّر باسورد حسابك، واقفل Remote Desktop لو مش بتستخدمه.", "غيّر كلمة مرور حسابك، وأوقف سطح المكتب البعيد إذا لم تكن تستخدمه.",
+                  "Change your account password, and turn Remote Desktop off if you don't use it."};
         f.evidence = {"Event 4625 x " + std::to_string(l.failedLogons)};
         int n = 0;
         for (const auto& ip : ips) if (n++ < 5) f.evidence.push_back("Source IP: " + ip);
@@ -85,9 +91,14 @@ std::vector<Finding> check(const Logs& l) {
         f.key = "rdp-remote-logons";
         f.sev = Sev::High;
         f.ioc = true;
-        f.title = std::to_string(rdp.size()) + " دخول على الجهاز عن طريق Remote Desktop من جهاز تاني";
-        f.why = "دخول Remote Desktop من عنوان تاني معناه إن حد اشتغل على الجهاز عن بُعد.";
-        f.todo = "اتأكد إنك عارف كل دخول. لو لأ، غيّر الباسورد واقفل Remote Desktop من الإعدادات.";
+        const std::string n = std::to_string(rdp.size());
+        f.title = {n + " دخول على الجهاز عن طريق Remote Desktop من جهاز تاني", n + " تسجيل دخول إلى الجهاز عبر سطح المكتب البعيد من جهاز آخر",
+                   n + " Remote Desktop sign-ins from another computer"};
+        f.why = {"دخول Remote Desktop من عنوان تاني معناه إن حد اشتغل على الجهاز عن بُعد.", "الدخول عبر سطح المكتب البعيد من عنوان آخر يعني أن أحدًا عمل على الجهاز عن بُعد.",
+                 "A Remote Desktop sign-in from another address means someone worked on this computer remotely."};
+        f.todo = {"اتأكد إنك عارف كل دخول. لو لأ، غيّر الباسورد واقفل Remote Desktop من الإعدادات.",
+                  "تأكد من أنك تعرف كل عملية دخول. وإن لم تكن تعرفها، فغيّر كلمة المرور وأوقف سطح المكتب البعيد من الإعدادات.",
+                  "Make sure you know each sign-in. If not, change the password and turn Remote Desktop off in Settings."};
         for (size_t i = 0; i < rdp.size() && i < 6; ++i) f.evidence.push_back(rdp[i]);
         f.attack = {"T1021.001"};
         out.push_back(f);
@@ -108,9 +119,14 @@ std::vector<Finding> check(const Logs& l) {
         f.key = "suspicious-powershell";
         f.sev = Sev::High;
         f.ioc = true;
-        f.title = std::to_string(ps.size()) + " أمر PowerShell مشبوه اتنفذ على الجهاز";
-        f.why = "أوامر بتنزّل حاجات من النت أو بتفك تشفير كود هي أشهر طريقة لتشغيل البرامج الضارة.";
-        f.todo = "لو مش إنت اللي شغّلتها، دي علامة خطيرة. اعمل فحص كامل واطلب مراجعة متخصص.";
+        const std::string n = std::to_string(ps.size());
+        f.title = {n + " أمر PowerShell مشبوه اتنفذ على الجهاز", n + " أمر PowerShell مريب نُفّذ على الجهاز", n + " suspicious PowerShell commands ran on the computer"};
+        f.why = {"أوامر بتنزّل حاجات من النت أو بتفك تشفير كود هي أشهر طريقة لتشغيل البرامج الضارة.",
+                 "الأوامر التي تنزّل أشياء من الإنترنت أو تفك تشفير شيفرة هي أشهر طريقة لتشغيل البرامج الضارة.",
+                 "Commands that download from the internet or decode hidden code are the most common way malware is run."};
+        f.todo = {"لو مش إنت اللي شغّلتها، دي علامة خطيرة. اعمل فحص كامل واطلب مراجعة متخصص.",
+                  "إذا لم تكن أنت من شغّلها فهذه علامة خطيرة. أجرِ فحصًا كاملًا واطلب مراجعة من مختص.",
+                  "If you did not run them, this is a serious sign. Run a full scan and ask an expert to review."};
         for (size_t i = 0; i < ps.size() && i < 3; ++i) f.evidence.push_back(ps[i]);
         f.attack = {"T1059.001"};
         out.push_back(f);
@@ -124,9 +140,12 @@ std::vector<Finding> check(const Logs& l) {
         Finding f;
         f.key = "new-services-writable";
         f.sev = Sev::Low;
-        f.title = "خدمات أو درايفرات اتسطبت مؤخرًا من فولدر مؤقت أو فولدر المستخدم (" + std::to_string(svc.size()) + ")";
-        f.why = "برامج زي HWiNFO بتعمل كده بشكل طبيعي، لكن ده نفس أسلوب البرامج الضارة.";
-        f.todo = "اتأكد إنك عارف كل اسم في القايمة.";
+        f.title = Text{"خدمات أو درايفرات اتسطبت مؤخرًا من فولدر مؤقت أو فولدر المستخدم (",
+                       "خدمات أو برامج تشغيل ثُبّتت مؤخرًا من مجلد مؤقت أو مجلد المستخدم (",
+                       "Services or drivers recently installed from a temporary or user folder ("} + std::to_string(svc.size()) + ")";
+        f.why = {"برامج زي HWiNFO بتعمل كده بشكل طبيعي، لكن ده نفس أسلوب البرامج الضارة.", "برامج مثل HWiNFO تفعل ذلك بشكل طبيعي، لكنه أيضًا أسلوب البرامج الضارة.",
+                 "Tools like HWiNFO do this normally, but it is also how malware works."};
+        f.todo = {"اتأكد إنك عارف كل اسم في القايمة.", "تأكد من أنك تعرف كل اسم في القائمة.", "Make sure you know every name on the list."};
         for (size_t i = 0; i < svc.size() && i < 5; ++i) f.evidence.push_back(svc[i]);
         f.attack = {"T1543.003"};
         out.push_back(f);
@@ -143,10 +162,19 @@ std::vector<Finding> check(const Logs& l) {
         Finding f;
         f.key = admins.empty() ? "new-accounts" : "new-admins";
         f.sev = admins.empty() ? Sev::Med : Sev::High;
-        f.title = admins.empty() ? "حسابات جديدة اتعملت على الجهاز في آخر " + std::to_string(l.days) + " يوم (" + std::to_string(created.size()) + ")"
-                                 : "حد اتضاف لمجموعة الـ Administrators في آخر " + std::to_string(l.days) + " يوم (" + std::to_string(admins.size()) + ")";
-        f.why = "المهاجمين بيعملوا حساب جديد أو بيدّوا حساب صلاحيات Administrator علشان يرجعوا للجهاز بعدين.";
-        f.todo = "اتأكد إنك عارف كل حساب. لو لأ، امسحه من الإعدادات > الحسابات، وغيّر باسورد حسابك.";
+        const std::string days = std::to_string(l.days), nc = std::to_string(created.size()), na = std::to_string(admins.size());
+        f.title = admins.empty() ? Text{"حسابات جديدة اتعملت على الجهاز في آخر " + days + " يوم (" + nc + ")",
+                                        "حسابات جديدة أُنشئت على الجهاز في آخر " + days + " يومًا (" + nc + ")",
+                                        "New accounts were created on the computer in the last " + days + " days (" + nc + ")"}
+                                 : Text{"حد اتضاف لمجموعة الـ Administrators في آخر " + days + " يوم (" + na + ")",
+                                        "أُضيف أحدهم إلى مجموعة المسؤولين (Administrators) في آخر " + days + " يومًا (" + na + ")",
+                                        "Someone was added to the Administrators group in the last " + days + " days (" + na + ")"};
+        f.why = {"المهاجمين بيعملوا حساب جديد أو بيدّوا حساب صلاحيات Administrator علشان يرجعوا للجهاز بعدين.",
+                 "ينشئ المهاجمون حسابًا جديدًا أو يمنحون حسابًا صلاحيات المسؤول ليعودوا إلى الجهاز لاحقًا.",
+                 "Attackers create an account, or give one administrator rights, so they can come back later."};
+        f.todo = {"اتأكد إنك عارف كل حساب. لو لأ، امسحه من الإعدادات > الحسابات، وغيّر باسورد حسابك.",
+                  "تأكد من أنك تعرف كل حساب. وإن لم تكن تعرفه، فاحذفه من الإعدادات > الحسابات، وغيّر كلمة مرور حسابك.",
+                  "Make sure you know every account. If not, remove it in Settings > Accounts and change your password."};
         for (const auto& a : admins) f.evidence.push_back("Added to Administrators: " + a);
         for (const auto& c : created) f.evidence.push_back("Created: " + c);
         f.attack = {"T1136.001", "T1098"};

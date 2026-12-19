@@ -12,7 +12,7 @@ using namespace horus::report;
 
 static Finding F(const std::string& key, Sev s, bool ioc, const std::string& sha = "") {
     Finding f;
-    f.key = key; f.sev = s; f.ioc = ioc; f.title = key;
+    f.key = key; f.sev = s; f.ioc = ioc; f.title = {key, key, key};
     if (!sha.empty()) f.evidence = {"Path: x", "SHA256: " + sha};
     return f;
 }
@@ -20,12 +20,13 @@ static Finding F(const std::string& key, Sev s, bool ioc, const std::string& sha
 int main() {
     // clean machine
     auto c = build({}, {});
-    CHECK(c.status == "clean" && c.score == 100 && c.grade == "ممتاز" && c.headline == "ملقيناش علامات اختراق");
+    CHECK(c.status == "clean" && c.score == 100 && c.grade.eg == "ممتاز" && c.headline.eg == "ملقيناش علامات اختراق" &&
+          c.headline.ar == "لم نجد علامات اختراق" && c.headline.en == "No signs of a break-in found");
     // weaknesses only: 8 + 3 + 3 + min(9,6) = 20 -> 80
     std::vector<Finding> weak = {F("firewall-off:Public", Sev::High, false), F("eol-apps", Sev::Med, false), F("risky-extensions", Sev::Med, false)};
     for (int i = 0; i < 9; ++i) weak.push_back(F("low" + std::to_string(i), Sev::Low, false));
     auto w = build(weak, {});
-    CHECK(w.status == "clean" && w.score == 80 && w.grade == "كويس" && w.findings[0].sev == Sev::High && w.low == 9);
+    CHECK(w.status == "clean" && w.score == 80 && w.grade.en == "Good" && w.findings[0].sev == Sev::High && w.low == 9);
     // an indicator at high: suspicious
     auto s = build({F("script-host:task:\\X", Sev::High, true), F("eol-apps", Sev::Med, false)}, {});
     CHECK(s.status == "suspicious" && s.score == 89);
@@ -34,7 +35,7 @@ int main() {
     CHECK(d.status == "suspicious" && d.score == 75);
     // strong indicator: compromised, score capped at 20
     auto k = build({F("c2-contact", Sev::Crit, true)}, {});
-    CHECK(k.status == "compromised" && k.score == 20 && k.grade == "ضعيف");
+    CHECK(k.status == "compromised" && k.score == 20 && k.grade.ar == "ضعيف");
 
     // allow list: by key and by hash; strong indicators refused and still reported
     std::string err;
@@ -54,6 +55,9 @@ int main() {
     CHECK(j["verdict"]["status"] == "compromised" && j["score"]["value"] == 20 && j["score"]["previous"].is_null());
     CHECK(j["findings"].size() == 3 && j["findings"][0]["sev"] == "crit" && j["allowed"].size() == 2 && j["refusedAllow"].size() == 2);
     CHECK(nlohmann::json::parse(toJson(build({}, {}, 64), "x"))["score"]["previous"] == 64);
+    // every text a person reads is in the three languages
+    CHECK(j["findings"][0]["title"]["en"] == "c2-contact" && j["allowed"][0].contains("ar") && j["verdict"]["headline"]["en"].get<std::string>().find("break-in") != std::string::npos);
+    CHECK(j["score"]["grade"]["eg"] == "ضعيف" && j["score"]["grade"]["en"] == "Weak");
 
     std::printf("%d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;

@@ -53,7 +53,6 @@
         <StackPanel Grid.Row="2" Spacing="4">
             <TextBlock x:Name="FindingsTitle" FontSize="18" FontWeight="SemiBold" Foreground="#EEF1F6" />
             <TextBlock x:Name="AllowedText" FontSize="12" TextWrapping="Wrap" Foreground="#8C98AE" />
-            <TextBlock x:Name="LangNote" FontSize="12" Foreground="#8C98AE" />
         </StackPanel>
 
         <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto">

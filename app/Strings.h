@@ -1,5 +1,5 @@
 // The screens' words in Egyptian Arabic, Modern Standard Arabic and English (rule 5). The findings' own text comes from the
-// scanner in Egyptian Arabic for now; their MSA and English versions are the next step of the UI phase.
+// scanner's report, which carries all three.
 // Never "you are protected": the clean verdict says no signs were found.
 #pragma once
 
@@ -11,7 +11,7 @@ enum S {
     S_Title, S_Scan, S_FullScan, S_FullScanTip, S_Scanning, S_NoScanYet, S_NoScanYetText, S_ScoreOf, S_Previous, S_Findings,
     S_NoFindings, S_Allowed, S_Crit, S_High, S_Med, S_Low, S_Why, S_Todo, S_Evidence, S_Failed, S_Cancelled, S_LastScan,
     S_CleanHead, S_CleanText, S_SuspHead, S_SuspText, S_CompHead, S_CompText, S_GradeTop, S_GradeGood, S_GradeWork, S_GradeWeak,
-    S_FindingsLangNote, S_Count
+    S_Count
 };
 
 inline const wchar_t* const kStrings[S_Count][3] = {
@@ -47,7 +47,6 @@ inline const wchar_t* const kStrings[S_Count][3] = {
     /* S_GradeGood */ {L"كويس", L"جيد", L"Good"},
     /* S_GradeWork */ {L"محتاج شغل", L"يحتاج إلى تحسين", L"Needs work"},
     /* S_GradeWeak */ {L"ضعيف", L"ضعيف", L"Weak"},
-    /* S_FindingsLangNote */ {L"", L"نص النتائج باللهجة المصرية في هذه النسخة.", L"Finding details are in Egyptian Arabic in this version."},
 };
 
 inline const wchar_t* T(Lang l, S s) { return kStrings[s][l]; }

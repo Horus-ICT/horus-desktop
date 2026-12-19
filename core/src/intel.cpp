@@ -151,13 +151,25 @@ std::vector<Finding> checkDrivers(const std::vector<DriverItem>& drivers, const 
             f.key = "lol-driver:" + d.name;
             f.sev = mal ? Sev::Crit : Sev::High;
             f.ioc = mal;
-            f.title = mal ? "درايفر ضار معروف على الجهاز: " + d.name : "درايفر فيه ثغرة معروفة بيستخدمها المهاجمين لقفل الحماية: " + d.name;
-            f.why = mal ? "الدرايفر ده متسجل في LOLDrivers كدرايفر ضار."
-                        : "المهاجمين بيجيبوا الدرايفر ده معاهم أو بيلاقوه على الجهاز، ويستغلوا الثغرة اللي فيه علشان يوصلوا لقلب النظام ويقفلوا برامج "
-                          "الحماية. الأسلوب ده اسمه BYOVD، وبرامج الفدية بتستخدمه كتير.";
-            f.todo = mal ? "اعتبر الجهاز مخترق: ماتدخلش على حساباتك منه، واطلب متخصص."
-                         : "شوف البرنامج اللي سطّب الدرايفر ده (غالبًا برنامج قديم لكارت الشاشة أو المروحة أو اللعب) وحدّثه أو امسحه. وفعّل "
-                           "«قايمة حظر الدرايفرات اللي فيها ثغرات» من أمن Windows > أمان الجهاز > عزل النواة.";
+            f.title = (mal ? Text{"درايفر ضار معروف على الجهاز: ", "برنامج تشغيل (درايفر) ضار معروف على الجهاز: ", "Known malicious driver on the computer: "}
+                           : Text{"درايفر فيه ثغرة معروفة بيستخدمها المهاجمين لقفل الحماية: ", "برنامج تشغيل (درايفر) فيه ثغرة معروفة يستخدمها المهاجمون لإيقاف الحماية: ",
+                                  "Driver with a known flaw attackers use to switch protection off: "}) + d.name;
+            f.why = mal ? Text{"الدرايفر ده متسجل في LOLDrivers كدرايفر ضار.", "هذا الدرايفر مسجّل في LOLDrivers بوصفه درايفرًا ضارًا.",
+                               "LOLDrivers lists this driver as malicious."}
+                        : Text{"المهاجمين بيجيبوا الدرايفر ده معاهم أو بيلاقوه على الجهاز، ويستغلوا الثغرة اللي فيه علشان يوصلوا لقلب النظام ويقفلوا برامج "
+                               "الحماية. الأسلوب ده اسمه BYOVD، وبرامج الفدية بتستخدمه كتير.",
+                               "يجلب المهاجمون هذا الدرايفر معهم أو يجدونه على الجهاز، ويستغلون ثغرته للوصول إلى قلب النظام وإيقاف برامج "
+                               "الحماية. ويُسمّى هذا الأسلوب BYOVD، وتستخدمه برامج الفدية كثيرًا.",
+                               "Attackers bring this driver along or find it on the computer, and use its flaw to reach the core of the system and switch "
+                               "security software off. The technique is called BYOVD, and ransomware uses it a lot."};
+            f.todo = mal ? Text{"اعتبر الجهاز مخترق: ماتدخلش على حساباتك منه، واطلب متخصص.", "اعتبر الجهاز مخترقًا: لا تدخل إلى حساباتك منه، واطلب مختصًا.",
+                                "Treat the computer as compromised: don't sign in to your accounts on it, and get an expert."}
+                         : Text{"شوف البرنامج اللي سطّب الدرايفر ده (غالبًا برنامج قديم لكارت الشاشة أو المروحة أو اللعب) وحدّثه أو امسحه. وفعّل "
+                                "«قايمة حظر الدرايفرات اللي فيها ثغرات» من أمن Windows > أمان الجهاز > عزل النواة.",
+                                "اعرف البرنامج الذي ثبّت هذا الدرايفر (غالبًا برنامج قديم لبطاقة الرسومات أو المروحة أو الألعاب) وحدّثه أو احذفه. وفعّل "
+                                "«قائمة حظر برامج التشغيل المعرّضة للخطر من Microsoft» من أمن Windows > أمان الجهاز > عزل النواة.",
+                                "Find the program that installed this driver (often an old graphics card, fan or gaming tool) and update or remove it. Then turn on "
+                                "\"Microsoft Vulnerable Driver Blocklist\" in Windows Security > Device security > Core isolation."};
             f.evidence = {"Driver: " + d.name + (d.running ? " (running)" : " (not running)"), "Path: " + d.file.path, "Signer: " + d.file.signer,
                           "SHA256: " + h, "LOLDrivers: " + hit->second.name + " (" + hit->second.category + ")" +
                                               (hit->second.id.empty() ? "" : " https://www.loldrivers.io/drivers/" + hit->second.id)};
@@ -170,9 +182,13 @@ std::vector<Finding> checkDrivers(const std::vector<DriverItem>& drivers, const 
             f.key = "driver:" + d.name;
             f.sev = Sev::High;
             f.ioc = true;
-            f.title = "درايفر مش موقّع: " + d.name + (userWritable(d.file.path) ? " من فولدر أي حد يقدر يكتب فيه" : "");
-            f.why = "الدرايفرات بتشتغل في قلب النظام، وWindows الحديث مش بيقبل درايفر مش موقّع غير لو حد قفل الحماية دي. ده شكل الـ rootkit.";
-            f.todo = "دوّر على الـ SHA256 في VirusTotal واطلب متخصص قبل ما تمسحه.";
+            f.title = Text{"درايفر مش موقّع: ", "برنامج تشغيل (درايفر) غير موقّع: ", "Unsigned driver: "} + d.name +
+                      (userWritable(d.file.path) ? Text{" من فولدر أي حد يقدر يكتب فيه", " من مجلد يستطيع أي أحد الكتابة فيه", " from a folder anyone can write to"} : Text{});
+            f.why = {"الدرايفرات بتشتغل في قلب النظام، وWindows الحديث مش بيقبل درايفر مش موقّع غير لو حد قفل الحماية دي. ده شكل الـ rootkit.",
+                     "تعمل الدرايفرات في قلب النظام، ولا يقبل Windows الحديث درايفرًا غير موقّع إلا إذا أوقف أحد هذه الحماية. وهذا شكل الـ rootkit.",
+                     "Drivers run in the core of the system, and modern Windows refuses unsigned ones unless someone switched that protection off. This is what a rootkit looks like."};
+            f.todo = {"دوّر على الـ SHA256 في VirusTotal واطلب متخصص قبل ما تمسحه.", "ابحث عن قيمة SHA256 في VirusTotal واطلب مختصًا قبل حذفه.",
+                      "Look up the SHA256 on VirusTotal and ask an expert before removing it."};
             f.evidence = {"Driver: " + d.name + (d.running ? " (running)" : " (not running)"), "Path: " + d.file.path, "Signature: " + d.file.signature,
                           "SHA256: " + d.file.sha256};
             f.attack = {"T1014", "T1543.003"};
@@ -183,9 +199,14 @@ std::vector<Finding> checkDrivers(const std::vector<DriverItem>& drivers, const 
         Finding f;
         f.key = "driver-blocklist-off";
         f.sev = vulnerablePresent ? Sev::High : Sev::Med;
-        f.title = "قايمة مايكروسوفت لحظر الدرايفرات اللي فيها ثغرات مقفولة";
-        f.why = "القايمة دي بتمنع Windows إنه يشغّل الدرايفرات اللي المهاجمين بيستغلوها لقفل برامج الحماية.";
-        f.todo = "فعّلها من أمن Windows > أمان الجهاز > عزل النواة > «قايمة حظر برامج التشغيل المعرّضة للخطر من Microsoft».";
+        f.title = {"قايمة مايكروسوفت لحظر الدرايفرات اللي فيها ثغرات مقفولة", "قائمة Microsoft لحظر برامج التشغيل المعرّضة للخطر متوقفة",
+                   "Microsoft's vulnerable driver blocklist is off"};
+        f.why = {"القايمة دي بتمنع Windows إنه يشغّل الدرايفرات اللي المهاجمين بيستغلوها لقفل برامج الحماية.",
+                 "تمنع هذه القائمة Windows من تشغيل الدرايفرات التي يستغلها المهاجمون لإيقاف برامج الحماية.",
+                 "The list stops Windows from loading the drivers attackers use to switch security software off."};
+        f.todo = {"فعّلها من أمن Windows > أمان الجهاز > عزل النواة > «قايمة حظر برامج التشغيل المعرّضة للخطر من Microsoft».",
+                  "فعّلها من أمن Windows > أمان الجهاز > عزل النواة > «قائمة حظر برامج التشغيل المعرّضة للخطر من Microsoft».",
+                  "Turn it on in Windows Security > Device security > Core isolation > \"Microsoft Vulnerable Driver Blocklist\"."};
         f.evidence = {"VulnerableDriverBlocklistEnable = 0", std::string("Memory integrity: ") + (!kp.hvci.has_value() ? "unknown" : *kp.hvci ? "on" : "off")};
         f.attack = {"T1068"};
         out.push_back(f);
@@ -257,10 +278,16 @@ std::vector<Finding> checkKev(const std::vector<InstalledApp>& apps, const Pack&
             Finding f;
             f.key = "kev:" + app.name;
             f.sev = ransom ? Sev::Crit : Sev::High;
-            f.title = app.name + " (" + ver + ") فيه ثغرات بتتستغل في هجمات حقيقية دلوقتي (" + std::to_string(cves.size()) + ")" +
-                      (ransom ? "، منها ثغرات بتستخدمها عصابات الفدية" : "");
-            f.why = "الثغرات دي في كتالوج CISA للثغرات اللي اتأكد إنها بتتستغل فعلًا، يعني مش احتمال نظري. أي ملف أو صفحة مجهزة ممكن تشغّل كود على جهازك.";
-            f.todo = "حدّث " + app.name + " لآخر نسخة دلوقتي" + (fix.empty() ? "" : " (على الأقل " + fix + ")") + ".";
+            const std::string n = std::to_string(cves.size());
+            f.title = Text{app.name + " (" + ver + ") فيه ثغرات بتتستغل في هجمات حقيقية دلوقتي (" + n + ")",
+                           app.name + " (" + ver + ") فيه ثغرات تُستغل في هجمات حقيقية الآن (" + n + ")",
+                           app.name + " (" + ver + ") has flaws being exploited in real attacks now (" + n + ")"} +
+                      (ransom ? Text{"، منها ثغرات بتستخدمها عصابات الفدية", "، منها ثغرات تستخدمها عصابات الفدية", ", some used by ransomware gangs"} : Text{});
+            f.why = {"الثغرات دي في كتالوج CISA للثغرات اللي اتأكد إنها بتتستغل فعلًا، يعني مش احتمال نظري. أي ملف أو صفحة مجهزة ممكن تشغّل كود على جهازك.",
+                     "هذه الثغرات مدرجة في كتالوج CISA للثغرات التي ثبت استغلالها فعلًا، أي أنها ليست احتمالًا نظريًا. ويمكن لأي ملف أو صفحة معدّة أن تشغّل شيفرة على جهازك.",
+                     "These flaws are in CISA's catalogue of vulnerabilities confirmed to be exploited, so this is not a theoretical risk. A crafted file or page can run code on your computer."};
+            f.todo = Text{"حدّث " + app.name + " لآخر نسخة دلوقتي", "حدّث " + app.name + " إلى أحدث إصدار الآن", "Update " + app.name + " to the latest version now"} +
+                     (fix.empty() ? Text{} : Text{" (على الأقل " + fix + ")", " (على الأقل " + fix + ")", " (at least " + fix + ")"}) + ".";
             f.evidence = {"Installed: " + s.name + " " + ver};
             for (size_t i = 0; i < cves.size() && i < 6; ++i) {
                 const auto* r = cves[i];
@@ -269,7 +296,7 @@ std::vector<Finding> checkKev(const std::vector<InstalledApp>& apps, const Pack&
                 if (r->epss >= 0) line += " [EPSS " + std::to_string(static_cast<int>(r->epss * 100 + 0.5)) + "%]";
                 f.evidence.push_back(line);
             }
-            if (cves.size() > 6) f.evidence.push_back("+ " + std::to_string(cves.size() - 6) + " CVE تانيين");
+            if (cves.size() > 6) f.evidence.push_back("+ " + std::to_string(cves.size() - 6) + " more CVEs");
             if (!fix.empty()) f.evidence.push_back("Fixed in: " + fix + " or later");
             f.attack = {"T1203", "T1190"};
             out.push_back(f);
@@ -302,7 +329,7 @@ std::vector<Finding> checkEol(const std::vector<InstalledApp>& apps, const Pack&
             if (cyc.empty()) continue;
             for (const auto& [c, eol] : pr.cycles) {
                 if (c != cyc) continue;
-                if (!eol.empty() && eol < today) add(pr.label + " " + cyc + ": " + s.name + " " + s.version + "  (الدعم انتهى " + eol + ")");
+                if (!eol.empty() && eol < today) add(pr.label + " " + cyc + ": " + s.name + " " + s.version + "  (support ended " + eol + ")");
                 break;
             }
         }
@@ -311,15 +338,18 @@ std::vector<Finding> checkEol(const std::vector<InstalledApp>& apps, const Pack&
         std::regex rx;
         try { rx = std::regex(st.match, std::regex::icase | std::regex::ECMAScript); } catch (...) { continue; }
         for (const auto& s : apps)
-            if (std::regex_search(s.name, rx)) { add(st.label + ": " + s.name + " " + s.version + "  (الدعم انتهى " + st.eol + ")"); break; }
+            if (std::regex_search(s.name, rx)) { add(st.label + ": " + s.name + " " + s.version + "  (support ended " + st.eol + ")"); break; }
     }
     if (lines.empty()) return out;
     Finding f;
     f.key = "eol-apps";
     f.sev = Sev::Med;
-    f.title = "برامج الشركة بطّلت تطلّعلها تحديثات أمنية (" + std::to_string(lines.size()) + ")";
-    f.why = "أي ثغرة تتكشف في البرامج دي هتفضل مفتوحة على طول، لأن مفيش تحديث جاي.";
-    f.todo = "شيلها لو مش محتاجها، أو رقّيها لنسخة مدعومة.";
+    f.title = Text{"برامج الشركة بطّلت تطلّعلها تحديثات أمنية (", "برامج توقفت شركاتها عن إصدار تحديثات أمنية لها (",
+                   "Programs no longer getting security updates from their makers ("} + std::to_string(lines.size()) + ")";
+    f.why = {"أي ثغرة تتكشف في البرامج دي هتفضل مفتوحة على طول، لأن مفيش تحديث جاي.", "أي ثغرة تُكتشف في هذه البرامج ستبقى مفتوحة دائمًا، لأنه لا تحديث قادم.",
+             "Any flaw found in these programs will stay open for good, because no update is coming."};
+    f.todo = {"شيلها لو مش محتاجها، أو رقّيها لنسخة مدعومة.", "أزلها إذا لم تكن تحتاجها، أو رقّها إلى إصدار مدعوم.",
+              "Remove them if you don't need them, or upgrade to a supported version."};
     f.evidence = lines;
     f.attack = {"T1203"};
     out.push_back(f);
@@ -369,11 +399,21 @@ std::vector<Finding> checkWindows(const OsInfo& os, const Pack& pack, const std:
         Finding f;
         f.key = "os-eol";
         f.sev = stillUpdated ? Sev::Med : Sev::High;
-        f.title = "نسخة Windows دي (" + wc->label + ") بطّلت تاخد تحديثات أمنية من " + wc->eol +
-                  (stillUpdated ? "، والجهاز لسه بياخد تحديثات غالبًا عن طريق اشتراك ESU" : "");
-        f.why = stillUpdated ? "الجهاز لسه بيوصله تحديثات بعد ما الدعم العادي خلص، وده بيحصل باشتراك التحديثات الإضافية (ESU). لما الاشتراك يخلص، أي ثغرة جديدة هتفضل مفتوحة."
-                             : "أي ثغرة جديدة في النظام هتفضل مفتوحة. ده أخطر من أي برنامج قديم، لأنه النظام كله.";
-        f.todo = "حدّث Windows لآخر إصدار من Windows Update، أو رقّي لـ Windows 11 لو الجهاز Windows 10.";
+        f.title = Text{"نسخة Windows دي (" + wc->label + ") بطّلت تاخد تحديثات أمنية من " + wc->eol,
+                       "إصدار Windows هذا (" + wc->label + ") توقف عن تلقي التحديثات الأمنية منذ " + wc->eol,
+                       "This version of Windows (" + wc->label + ") stopped getting security updates on " + wc->eol} +
+                  (stillUpdated ? Text{"، والجهاز لسه بياخد تحديثات غالبًا عن طريق اشتراك ESU", "، وما زال الجهاز يتلقى تحديثات غالبًا عبر اشتراك ESU",
+                                       ", and the computer still gets updates, probably through an ESU subscription"}
+                                : Text{});
+        f.why = stillUpdated ? Text{"الجهاز لسه بيوصله تحديثات بعد ما الدعم العادي خلص، وده بيحصل باشتراك التحديثات الإضافية (ESU). لما الاشتراك يخلص، أي ثغرة جديدة هتفضل مفتوحة.",
+                                    "ما زالت التحديثات تصل إلى الجهاز بعد انتهاء الدعم العادي، وهذا يحدث باشتراك التحديثات الأمنية الموسّعة (ESU). وعند انتهاء الاشتراك ستبقى أي ثغرة جديدة مفتوحة.",
+                                    "Updates still arrive after normal support ended, which happens with an Extended Security Updates (ESU) subscription. When it runs out, every new flaw will stay open."}
+                             : Text{"أي ثغرة جديدة في النظام هتفضل مفتوحة. ده أخطر من أي برنامج قديم، لأنه النظام كله.",
+                                    "ستبقى أي ثغرة جديدة في النظام مفتوحة. وهذا أخطر من أي برنامج قديم، لأنه النظام بأكمله.",
+                                    "Every new flaw in the system will stay open. That is worse than any old program, because it is the whole system."};
+        f.todo = {"حدّث Windows لآخر إصدار من Windows Update، أو رقّي لـ Windows 11 لو الجهاز Windows 10.",
+                  "حدّث Windows إلى أحدث إصدار من Windows Update، أو رقّه إلى Windows 11 إذا كان الجهاز يعمل بنظام Windows 10.",
+                  "Update Windows to the latest version through Windows Update, or upgrade to Windows 11 if this is Windows 10."};
         f.evidence = {"OS: " + os.productName + " " + os.displayVersion + " " + ver, "Edition: " + os.editionId, "Support ended: " + wc->eol};
         if (mine) f.evidence.push_back("Last update installed: " + mine->kb + " (" + mine->date + ")");
         f.attack = {"T1203"};
@@ -387,9 +427,14 @@ std::vector<Finding> checkWindows(const OsInfo& os, const Pack& pack, const std:
             Finding f;
             f.key = "os-patches";
             f.sev = gap > 45 ? Sev::High : Sev::Low;
-            f.title = "Windows ناقصه تحديثات أمنية، آخر تحديث عليه " + (mine ? "من " + mine->date : std::string("من أكتر من سنة"));
-            f.why = "كل تحديث شهري بيقفل ثغرات، وكتير منها بيتستغل بعد ما التحديث ينزل بأيام.";
-            f.todo = "افتح الإعدادات > Windows Update ونزّل كل التحديثات وأعد التشغيل.";
+            f.title = mine ? Text{"Windows ناقصه تحديثات أمنية، آخر تحديث عليه من " + mine->date, "تنقص Windows تحديثات أمنية، وآخر تحديث مثبّت بتاريخ " + mine->date,
+                                  "Windows is missing security updates; the last one installed is from " + mine->date}
+                           : Text{"Windows ناقصه تحديثات أمنية، آخر تحديث عليه من أكتر من سنة", "تنقص Windows تحديثات أمنية، وآخر تحديث مثبّت منذ أكثر من عام",
+                                  "Windows is missing security updates; the last one installed is more than a year old"};
+            f.why = {"كل تحديث شهري بيقفل ثغرات، وكتير منها بيتستغل بعد ما التحديث ينزل بأيام.", "كل تحديث شهري يسد ثغرات، ويُستغل كثير منها بعد صدور التحديث بأيام.",
+                     "Every monthly update closes flaws, and many are exploited within days of the update coming out."};
+            f.todo = {"افتح الإعدادات > Windows Update ونزّل كل التحديثات وأعد التشغيل.", "افتح الإعدادات > Windows Update وثبّت كل التحديثات ثم أعد التشغيل.",
+                      "Open Settings > Windows Update, install every update and restart."};
             f.evidence = {"Installed: " + ver, "Latest: " + std::to_string(os.build) + "." + std::to_string(latest->ubr) + " (" + latest->kb + ", " + latest->date + ")",
                           "Updates released since: " + std::to_string(missing)};
             f.attack = {"T1203", "T1068"};
@@ -409,9 +454,14 @@ std::vector<Finding> checkKnownMalware(const std::vector<Autostart>& items, cons
         f.key = "known-malware:" + h;
         f.sev = Sev::Crit;
         f.ioc = true;
-        f.title = "ملف معروف إنه برنامج ضار بيشتغل مع الجهاز: «" + it.name + "»";
-        f.why = "البصمة (SHA-256) بتاعة الملف ده موجودة في قوايم البرامج الضارة اللي حورس بيجمعها (MalwareBazaar وThreatFox وغيرهم).";
-        f.todo = "ماتفتحش أي حساب مهم من الجهاز ده لحد ما يتنضف. اعمل فحص كامل من أمن Windows، وغيّر باسورداتك من جهاز تاني، واطلب متخصص لو الملف رجع.";
+        f.title = Text{"ملف معروف إنه برنامج ضار بيشتغل مع الجهاز: ", "ملف معروف بأنه برنامج ضار يعمل مع الجهاز: ", "Known malware starts with the computer: "} +
+                  quoted(it.name);
+        f.why = {"البصمة (SHA-256) بتاعة الملف ده موجودة في قوايم البرامج الضارة اللي حورس بيجمعها (MalwareBazaar وThreatFox وغيرهم).",
+                 "بصمة هذا الملف (SHA-256) موجودة في قوائم البرامج الضارة التي يجمعها حورس (MalwareBazaar وThreatFox وغيرهما).",
+                 "This file's fingerprint (SHA-256) is on the malware lists Horus collects (MalwareBazaar, ThreatFox and others)."};
+        f.todo = {"ماتفتحش أي حساب مهم من الجهاز ده لحد ما يتنضف. اعمل فحص كامل من أمن Windows، وغيّر باسورداتك من جهاز تاني، واطلب متخصص لو الملف رجع.",
+                  "لا تفتح أي حساب مهم من هذا الجهاز حتى يُنظَّف. أجرِ فحصًا كاملًا من أمن Windows، وغيّر كلمات المرور من جهاز آخر، واطلب مختصًا إذا عاد الملف.",
+                  "Don't open any important account on this computer until it is clean. Run a full scan in Windows Security, change your passwords from another device, and get an expert if the file comes back."};
         f.evidence = {"Name: " + it.name, "Where: " + it.where, "Path: " + it.file.path, "SHA256: " + h, "Intel: " + pack.generatedAt};
         f.attack = {"T1204"};
         out.push_back(f);

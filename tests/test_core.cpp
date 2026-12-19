@@ -1,4 +1,5 @@
 // Rules of the portable core, with the same cases Horus Sec v0.7 (PowerShell) judged the same way.
+#include "lang.h"
 #include "horus/core.h"
 
 #include <cstdio>
@@ -54,11 +55,12 @@ int main() {
     };
     int unsignedCount = -1;
     auto fs = checkAutostarts(items, &unsignedCount);
+    CHECK(threeLanguages(fs));
     EQ(std::to_string(fs.size()), std::string("3"));
     EQ(std::to_string(unsignedCount), std::string("2"));
     CHECK(fs[0].key == "run-unsigned:Updater" && fs[0].sev == Sev::High && fs[0].ioc);
     CHECK(fs[1].key == "service-unsigned:OldVpn" && fs[1].sev == Sev::Med && !fs[1].ioc);
-    CHECK(fs[1].title.find("SYSTEM") != std::string::npos);
+    CHECK(fs[1].title.eg.find("SYSTEM") != std::string::npos && fs[1].title.en.find("runs as SYSTEM") != std::string::npos);
     CHECK(fs[2].key == "task-missing:\\Gone" && fs[2].sev == Sev::Low);
     CHECK(fs[0].attack == std::vector<std::string>{"T1547.001"});
 
@@ -67,13 +69,15 @@ int main() {
     EQ(remoteTool("C:\\Program Files\\TeamViewer\\TeamViewer_Service.exe"), std::string("teamviewer"));
     EQ(remoteTool("OneDrive"), std::string(""));
     auto rat = checkRemoteTools({{"service", "AnyDesk", "Services", "\"C:\\Program Files (x86)\\AnyDesk\\AnyDesk.exe\" --service", "LocalSystem", {}}});
+    CHECK(threeLanguages(rat));
     CHECK(rat.size() == 1 && rat[0].key == "rat:anydesk");
 
     // JSON stays valid with quotes, backslashes and Arabic
     const std::string j = toJson(fs);
     CHECK(j.find("\"key\":\"run-unsigned:Updater\"") != std::string::npos);
     CHECK(j.find("C:\\\\Users\\\\x") != std::string::npos);
-    CHECK(j.find("مش موقّع") != std::string::npos);
+    CHECK(j.find("مش موقّع") != std::string::npos && j.find("غير موقّع") != std::string::npos && j.find("is not signed") != std::string::npos);
+    CHECK(j.find("\"title\":{\"eg\":") != std::string::npos);
 
     // signed script hosts: the arguments decide (v0.7 let all of these through because the host is signed)
     {
@@ -95,6 +99,7 @@ int main() {
              file(R"(C:\Users\x\AppData\Local\Discord\Update.exe)", true, "Valid")},
         };
         auto s = checkScriptHosts(h);
+        CHECK(threeLanguages(s));
         CHECK(s.size() == 6);
         if (s.size() == 6) {
             CHECK(s[0].key == "script-host:task:\\Upd" && s[0].sev == Sev::High && s[0].ioc);
@@ -117,6 +122,7 @@ int main() {
         auto keys = [](const std::vector<Finding>& v) { std::string k; for (const auto& f : v) k += f.key + "|"; return k; };
         AvState off; off.defenderRead = true; off.realTime = false; off.amService = true;
         auto a = checkAntivirus(off);
+        CHECK(threeLanguages(a));
         CHECK(a.size() == 1 && a[0].key == "defender-off" && a[0].sev == Sev::Crit && a[0].ioc);
 
         AvState eset = off; eset.securityCenterRead = true;
@@ -129,6 +135,7 @@ int main() {
         AvState kOff = off; kOff.securityCenterRead = true;
         kOff.products = {{"Windows Defender", false, true, true}, {"Kaspersky", false, true, false}};
         EQ(keys(checkAntivirus(kOff)), std::string("defender-off|av-off:Kaspersky|"));
+        CHECK(threeLanguages(checkAntivirus(kOff)) && threeLanguages(checkAntivirus(expired)));
 
         AvState good; good.defenderRead = true; good.realTime = good.amService = true; good.tamper = true; good.signatureAgeDays = 1;
         good.exclusions = {"N/A: Must be an administrator to view exclusions"};
@@ -138,11 +145,13 @@ int main() {
         weak.exclusions = {"C:\\Program Files\\Vendor", "C:\\Users\\x\\AppData\\Local\\Temp\\g", "*.exe"};
         weak.threats = {"Trojan:Win32/Wacatac  active=True  executed=True"}; weak.activeThreats = 1;
         auto w = checkAntivirus(weak);
+        CHECK(threeLanguages(w));
         EQ(keys(w), std::string("tamper-off|defender-signatures-old|defender-exclusions|defender-threats|"));
         if (w.size() == 4) { CHECK(w[2].sev == Sev::High); CHECK(w[3].sev == Sev::Crit && w[3].ioc); }
 
         AvState onlyVendor = good; onlyVendor.exclusions = {"C:\\Program Files\\Vendor"};
         auto ov = checkAntivirus(onlyVendor);
+        CHECK(threeLanguages(ov));
         CHECK(ov.size() == 1 && ov[0].sev == Sev::Med);
     }
 
@@ -156,6 +165,7 @@ int main() {
             {"Core Networking", "C:\\Windows\\System32\\svchost.exe", "Any", "Any", "", true},
         };
         auto f = checkFirewall(p, r);
+        CHECK(threeLanguages(f));
         CHECK(f.size() == 3);
         if (f.size() == 3) {
             CHECK(f[0].key == "firewall-off:Public" && f[0].sev == Sev::High);
@@ -164,6 +174,7 @@ int main() {
         }
         std::vector<FirewallProfile> open = {{"Private", true, false}};
         auto o = checkFirewall(open, {});
+        CHECK(threeLanguages(o));
         CHECK(o.size() == 1 && o[0].key == "firewall-inbound-allow:Private" && o[0].sev == Sev::Med);
         CHECK(checkFirewall({{"Domain", true, true}, {"Private", true, true}, {"Public", true, true}}, {}).empty());
     }

@@ -166,14 +166,14 @@ jobs:
           if ([int]([regex]::Match($dl, 'count=(\d+)').Groups[1].Value) -lt 50) { Write-Error "Too few drivers read"; exit 1 }
           $drv = $f.findings | Where-Object { $_.key -eq 'driver:HorusTestDrv' -and $_.sev -eq 'high' -and $_.ioc }
           if (-not $drv) { Write-Error "Unsigned driver in a writable folder not caught"; exit 1 }
-          $lol = @($f.findings | Where-Object { $_.key -like 'lol-driver:*' }); Write-Host "LOLDrivers matches on the runner: $($lol.Count)"; $lol | ForEach-Object { Write-Host $_.title }
+          $lol = @($f.findings | Where-Object { $_.key -like 'lol-driver:*' }); Write-Host "LOLDrivers matches on the runner: $($lol.Count)"; $lol | ForEach-Object { Write-Host $_.title.en }
           Write-Host "unsigned driver caught"
           # installed software read and matched against CISA KEV from the signed pack
           $sl = (Select-String -Path inventory.txt -Pattern '^software\t').Line; Write-Host $sl
           if ([int]([regex]::Match($sl, 'installed=(\d+)').Groups[1].Value) -lt 20) { Write-Error "Too few programs read"; exit 1 }
           $kev = $f.findings | Where-Object { $_.key -eq 'kev:WinRAR' -and $_.sev -eq 'crit' -and ($_.evidence -join ' ') -match 'CVE-2023-38831' }
           if (-not $kev) { Write-Error "Old WinRAR not matched against KEV"; exit 1 }
-          @($f.findings | Where-Object { $_.key -like 'kev:*' }) | ForEach-Object { Write-Host "KEV: $($_.title)" }
+          @($f.findings | Where-Object { $_.key -like 'kev:*' }) | ForEach-Object { Write-Host "KEV: $($_.title.en)" }
           Write-Host "old WinRAR caught"
           # end of support: the planted Python 3.8 is listed; the runner is Windows Server, so no Windows-version finding
           $eol = $f.findings | Where-Object { $_.key -eq 'eol-apps' -and ($_.evidence -join ' ') -match 'Python 3\.8: ' }
@@ -188,7 +188,7 @@ jobs:
           foreach ($k in 'logs-cleared', 'failed-logons', 'new-admins', 'suspicious-powershell', 'new-services-writable') {
             $x = $f.findings | Where-Object { $_.key -eq $k }
             if (-not $x) { Write-Error "Event finding $k missing"; exit 1 }
-            Write-Host "$k : $($x.title)"
+            Write-Host "$k : $($x.title.en)"
           }
           if (-not (($f.findings | Where-Object { $_.key -eq 'new-admins' }).evidence -join ' ' -match 'HorusTestAdmin')) { Write-Error "New admin not named"; exit 1 }
           if (-not (($f.findings | Where-Object { $_.key -eq 'logs-cleared' }).evidence -join ' ' -match 'Windows PowerShell')) { Write-Error "Cleared log not named"; exit 1 }
@@ -247,14 +247,22 @@ jobs:
           Write-Host "browser and files caught"
           # the report: allow list applied but unable to hide the C2 contact, verdict, score, saved history and previous score
           if ($f.findings | Where-Object { $_.key -eq 'service-unsigned:Apache' }) { Write-Error "Allowed finding still listed"; exit 1 }
-          if (-not ($f.allowed | Where-Object { $_ -match 'Apache' })) { Write-Error "Allowed finding not shown as allowed"; exit 1 }
+          if (-not ($f.allowed | Where-Object { $_.en -match 'Apache' })) { Write-Error "Allowed finding not shown as allowed"; exit 1 }
           if (-not ($f.findings | Where-Object { $_.key -eq 'c2-contact' }) -or -not $f.refusedAllow) { Write-Error "The allow list hid a strong indicator"; exit 1 }
           if ($f.verdict.status -ne 'compromised' -or $f.score.value -gt 20) { Write-Error "Verdict or score wrong: $($f.verdict.status) $($f.score.value)"; exit 1 }
           $saved = @(Get-ChildItem (Join-Path $env:LOCALAPPDATA 'HorusShield\reports') -Filter *.json)
           if ($saved.Count -lt 1) { Write-Error "Report not saved"; exit 1 }
           $again = & $exe --no-save | ConvertFrom-Json
           if ($again.score.previous -ne $f.score.value) { Write-Error "Previous score not read back"; exit 1 }
-          Write-Host "report: $($f.verdict.status), score $($f.score.value)/100 ($($f.score.grade)), counts $($f.counts | ConvertTo-Json -Compress), allowed $($f.allowed.Count), refused $($f.refusedAllow.Count)"
+          Write-Host "report: $($f.verdict.status), score $($f.score.value)/100 ($($f.score.grade.en)), counts $($f.counts | ConvertTo-Json -Compress), allowed $($f.allowed.Count), refused $($f.refusedAllow.Count)"
+          # every text a person reads, in the three languages (working rule 5): Egyptian and MSA in Arabic letters, English without them
+          $arabic = '[\u0600-\u06FF]'
+          $texts = @($f.findings | ForEach-Object { $k = $_.key; foreach ($p in 'title', 'why', 'todo') { [pscustomobject]@{ k = "$k $p"; t = $_.$p } } }) +
+                   @($f.allowed | ForEach-Object { [pscustomobject]@{ k = 'allowed'; t = $_ } }) +
+                   @([pscustomobject]@{ k = 'headline'; t = $f.verdict.headline }, [pscustomobject]@{ k = 'summary'; t = $f.verdict.summary }, [pscustomobject]@{ k = 'grade'; t = $f.score.grade })
+          $bad = @($texts | Where-Object { -not $_.t.eg -or -not $_.t.ar -or -not $_.t.en -or $_.t.eg -notmatch $arabic -or $_.t.ar -notmatch $arabic -or $_.t.en -match $arabic })
+          if ($bad.Count) { $bad | ForEach-Object { Write-Host "not in three languages: $($_.k)" }; Write-Error "Text missing a language"; exit 1 }
+          Write-Host "three languages: $($texts.Count) texts checked"
       - name: Remove test tasks
         if: always()
         shell: pwsh
