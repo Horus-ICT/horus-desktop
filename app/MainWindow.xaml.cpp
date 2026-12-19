@@ -1,14 +1,18 @@
 // The main screen: verdict, score and findings from the newest report; scans run horus-scan.exe (read only) and, for a full
-// scan, ask Windows to start it as administrator. The screens themselves never run elevated and make no network call.
+// scan, ask Windows to start it as administrator. The screens themselves never run elevated; their one network call is the
+// online link check, made only while the person has turned it on (header requests to the link, its domain to rdap.org).
 // Copyright (c) 2026 Horus ICT (horusict.com). All rights reserved. Proprietary and confidential.
 #include "pch.h"
 #include "MainWindow.xaml.h"
 #include "../core/win/intel_win.h"
+#include "../core/win/net_win.h"
+#include "../core/win/image_win.h"
 #if __has_include("MainWindow.g.cpp")
 #include "MainWindow.g.cpp"
 #endif
 
 #include <shlobj.h>
+#include <commdlg.h>
 #include <nlohmann/json.hpp>
 
 using namespace winrt;
@@ -126,10 +130,12 @@ namespace winrt::HorusShield::implementation
             const auto j = nlohmann::json::parse(slurp(appDir() / L"ui.json"));
             const std::string l = j.value("lang", std::string());
             m_lang = l == "ar" ? horus::ui::AR : l == "en" ? horus::ui::EN : l == "eg" ? horus::ui::EG : m_lang;
+            m_online = j.value("online", false) == true;
         }
         catch (...) {}
         m_report = loadNewest();
         LangBox().SelectedIndex(static_cast<int>(m_lang));
+        LinkOnline().IsOn(m_online);
         m_ready = true;
         ApplyLanguage();
     }
@@ -149,7 +155,7 @@ namespace winrt::HorusShield::implementation
         std::error_code ec;
         fs::create_directories(appDir(), ec);
         std::ofstream o(appDir() / L"ui.json", std::ios::binary | std::ios::trunc);
-        o << "{\"lang\":\"" << (m_lang == horus::ui::AR ? "ar" : m_lang == horus::ui::EN ? "en" : "eg") << "\"}";
+        o << "{\"lang\":\"" << (m_lang == horus::ui::AR ? "ar" : m_lang == horus::ui::EN ? "en" : "eg") << "\",\"online\":" << (m_online ? "true" : "false") << "}";
     }
 
     void MainWindow::OnTabPc(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(0); }
@@ -183,6 +189,42 @@ namespace winrt::HorusShield::implementation
 
     void MainWindow::OnPasteLink(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
     {
+        // a picture on the clipboard (a screenshot of a code) is read as a QR code; otherwise the text is pasted
+        if (IsClipboardFormatAvailable(CF_DIB) && OpenClipboard(nullptr))
+        {
+            std::vector<uint8_t> bmp;
+            if (HANDLE h = GetClipboardData(CF_DIB))
+            {
+                const SIZE_T n = GlobalSize(h);
+                if (const auto* p = static_cast<const uint8_t*>(GlobalLock(h)))
+                {
+                    if (n >= sizeof(BITMAPINFOHEADER))
+                    {
+                        // a DIB is a .bmp file without its 14-byte file header: add it so WIC can read it
+                        const auto* bi = reinterpret_cast<const BITMAPINFOHEADER*>(p);
+                        DWORD colors = bi->biClrUsed ? bi->biClrUsed : (bi->biBitCount <= 8 ? (1u << bi->biBitCount) : 0u);
+                        DWORD off = 14 + bi->biSize + colors * 4 + ((bi->biCompression == BI_BITFIELDS && bi->biSize == sizeof(BITMAPINFOHEADER)) ? 12 : 0);
+                        BITMAPFILEHEADER fh{};
+                        fh.bfType = 0x4D42;
+                        fh.bfSize = static_cast<DWORD>(14 + n);
+                        fh.bfOffBits = off;
+                        bmp.resize(14 + n);
+                        memcpy(bmp.data(), &fh, 14);
+                        memcpy(bmp.data() + 14, p, n);
+                    }
+                    GlobalUnlock(h);
+                }
+            }
+            CloseClipboard();
+            if (!bmp.empty())
+            {
+                std::vector<uint8_t> grey;
+                int w = 0, hgt = 0;
+                const bool read = horus::win::loadGreyFromMemory(bmp, grey, w, hgt);
+                CheckQr(std::move(grey), w, hgt, read);
+                return;
+            }
+        }
         auto view = Windows::ApplicationModel::DataTransfer::Clipboard::GetContent();
         if (!view.Contains(Windows::ApplicationModel::DataTransfer::StandardDataFormats::Text())) return;
         auto self = get_strong();
@@ -198,12 +240,71 @@ namespace winrt::HorusShield::implementation
         const int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
         std::string u(static_cast<size_t>(n > 0 ? n : 0), '\0');
         if (n > 0) WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), u.data(), n, nullptr, nullptr);
+        CheckLink(u);
+    }
+
+    void MainWindow::OnLinkOnline(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        if (!m_ready) return;
+        m_online = LinkOnline().IsOn();
+        SaveLanguage();
+    }
+
+    void MainWindow::OnQrPicture(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        if (m_linkBusy) return;
+        // the classic Open dialog: the person picks the picture; it is read here and sent nowhere
+        wchar_t file[MAX_PATH] = L"";
+        std::wstring filter = std::wstring(horus::ui::T(m_lang, horus::ui::S_QrPictures)) + L" (png, jpg, bmp, gif, webp, heic)";
+        filter.push_back(L'\0');
+        filter += L"*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.webp;*.heic";
+        filter.push_back(L'\0');
+        filter.push_back(L'\0');
+        OPENFILENAMEW ofn{};
+        ofn.lStructSize = sizeof ofn;
+        ofn.hwndOwner = GetActiveWindow();
+        ofn.lpstrFilter = filter.c_str();
+        ofn.lpstrFile = file;
+        ofn.nMaxFile = MAX_PATH;
+        ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+        if (!GetOpenFileNameW(&ofn)) return;
+        std::vector<uint8_t> grey;
+        int w = 0, h = 0;
+        const bool read = horus::win::loadGrey(file, grey, w, h);
+        CheckQr(std::move(grey), w, h, read);
+    }
+
+    void MainWindow::CheckQr(std::vector<uint8_t> grey, int width, int height, bool read)
+    {
+        m_qrState = 0;
+        if (!read) { m_qrState = 3; m_linkChecked = false; RenderLink(); return; }
+        const std::string raw = horus::qr::decode(grey, width, height);
+        if (raw.empty()) { m_qrState = 2; m_linkChecked = false; RenderLink(); return; }
+        m_qr = horus::qr::classify(raw);
+        if (m_qr.kind == horus::qr::Kind::Link)
+        {
+            // a web link: shown in the box and judged by the same link check, nothing opened unless online is on
+            LinkBox().Text(wide(m_qr.link));
+            CheckLink(m_qr.link);
+            return;
+        }
+        m_qrState = 1;
+        m_linkChecked = false;
+        RenderLink();
+    }
+
+    void MainWindow::CheckLink(std::string const& u)
+    {
+        if (m_linkBusy) return;
+        m_qrState = 0;
         m_linkBusy = true;
         RenderLink();
-        // reading and checking the pack (about 12 MB) takes a moment the first time: off the UI thread
+        // reading and checking the pack (about 12 MB) takes a moment the first time, and online asks the network: off the UI thread
         auto self = get_strong();
-        std::thread([self, u] {
-            auto r = std::make_shared<horus::url::Result>(horus::url::check(u, *self->Pack()));
+        const bool online = m_online;
+        std::thread([self, u, online] {
+            static const horus::win::WinNet net;
+            auto r = std::make_shared<horus::url::Result>(horus::url::check(u, *self->Pack(), online ? &net : nullptr));
             self->DispatcherQueue().TryEnqueue([self, r] {
                 self->m_link = *r;
                 self->m_linkChecked = true;
@@ -220,7 +321,7 @@ namespace winrt::HorusShield::implementation
         LinkCheckButton().IsEnabled(!m_linkBusy);
         auto box = LinkResult();
         box.Children().Clear();
-        if (!m_linkChecked && !m_linkBusy) { LinkCard().Visibility(Visibility::Collapsed); return; }
+        if (!m_linkChecked && !m_linkBusy && m_qrState == 0) { LinkCard().Visibility(Visibility::Collapsed); return; }
         LinkCard().Visibility(Visibility::Visible);
         box.FlowDirection(m_lang == EN ? FlowDirection::LeftToRight : FlowDirection::RightToLeft);
         auto line = [&](std::wstring const& text, SolidColorBrush const& color, double size, bool bold, wchar_t const* id) {
@@ -235,6 +336,38 @@ namespace winrt::HorusShield::implementation
             box.Children().Append(t);
         };
         if (m_linkBusy) { LinkCard().BorderBrush(brush(0x26, 0x34, 0x52)); line(T(m_lang, S_LinkLoading), brush(0xC9, 0xD1, 0xDF), 14, false, nullptr); return; }
+        if (m_qrState >= 2)
+        {
+            LinkCard().BorderBrush(brush(0x26, 0x34, 0x52));
+            LinkCard().Background(brush(0x16, 0x22, 0x3A));
+            line(T(m_lang, m_qrState == 2 ? S_QrNone : S_QrBadImage), brush(0xC9, 0xD1, 0xDF), 14, false, L"LinkVerdict");
+            return;
+        }
+        if (m_qrState == 1)
+        {
+            // what a code holds when it is not a web link: shown, never opened
+            using K = horus::qr::Kind;
+            const auto& q = m_qr;
+            LinkCard().BorderBrush(brush(0xE3, 0xA4, 0x3A));
+            LinkCard().Background(brush(0x16, 0x22, 0x3A));
+            std::wstring head = q.kind == K::Wifi ? std::wstring(T(m_lang, S_QrWifi)) + wide(q.wifiName)
+                              : q.kind == K::Phone ? std::wstring(T(m_lang, S_QrPhone))
+                              : q.kind == K::Sms ? std::wstring(T(m_lang, S_QrSms))
+                              : q.kind == K::Email ? std::wstring(T(m_lang, S_QrEmail))
+                              : q.kind == K::App ? std::wstring(T(m_lang, S_QrApp)) + wide(q.scheme)
+                              : std::wstring(T(m_lang, S_QrText));
+            line(head, brush(0xE3, 0xA4, 0x3A), 16, true, L"LinkVerdict");
+            if (q.kind == K::Wifi && q.wifiOpen) line(T(m_lang, S_QrWifiOpen), brush(0xEE, 0xF1, 0xF6), 14, false, L"LinkSignal");
+            TextBlock raw;
+            raw.Text(std::wstring(T(m_lang, S_QrFrom)) + wide(q.text));
+            raw.TextWrapping(TextWrapping::Wrap);
+            raw.FontSize(12);
+            raw.Foreground(brush(0x8C, 0x98, 0xAE));
+            raw.IsTextSelectionEnabled(true);
+            AutomationProperties::SetAutomationId(raw, L"QrText");
+            box.Children().Append(raw);
+            return;
+        }
         const auto& r = m_link;
         if (!r.ok)
         {
@@ -262,7 +395,11 @@ namespace winrt::HorusShield::implementation
             const std::string& t = m_lang == AR ? s.text.ar : m_lang == EN ? s.text.en : s.text.eg;
             line(wide(t), s.level == "bad" ? brush(0xEE, 0xF1, 0xF6) : s.level == "warn" ? brush(0xE3, 0xC4, 0x7A) : brush(0xC9, 0xD1, 0xDF), 14, false, L"LinkSignal");
         }
-        line(T(m_lang, S_LinkOffline), brush(0x8C, 0x98, 0xAE), 12, false, nullptr);
+        if (r.chain.size() > 1 && r.finalUrl != r.url) line(std::wstring(T(m_lang, S_LinkWent)) + wide(r.finalUrl), brush(0xC9, 0xD1, 0xDF), 13, false, L"LinkFinal");
+        if (r.ageDays >= 0) line(std::wstring(T(m_lang, S_LinkAge)) + std::to_wstring(r.ageDays), brush(0xC9, 0xD1, 0xDF), 13, false, L"LinkAge");
+        if (r.reach == "local") line(T(m_lang, S_LinkLocal), brush(0xE3, 0xC4, 0x7A), 13, false, L"LinkReach");
+        else if (r.reach == "unreachable") line(T(m_lang, S_LinkUnreachable), brush(0x8C, 0x98, 0xAE), 12, false, L"LinkReach");
+        line(T(m_lang, r.reach == "ok" ? S_LinkOnlineDone : S_LinkOffline), brush(0x8C, 0x98, 0xAE), 12, false, L"LinkHow");
     }
 
     void MainWindow::OnCheckMessage(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
@@ -402,6 +539,9 @@ namespace winrt::HorusShield::implementation
         LinkBox().PlaceholderText(T(m_lang, S_LinkPlaceholder));
         LinkCheckButton().Content(box_value(T(m_lang, S_LinkCheck)));
         LinkPasteButton().Content(box_value(T(m_lang, S_LinkPaste)));
+        LinkQrButton().Content(box_value(T(m_lang, S_QrButton)));
+        LinkOnline().Header(box_value(T(m_lang, S_LinkOnline)));
+        LinkOnlineText().Text(T(m_lang, S_LinkOnlineText));
         ShowPage(m_page);
         RenderLink();
         Render();

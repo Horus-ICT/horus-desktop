@@ -80,6 +80,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
             <TextBlock x:Name="LinkIntro" FontSize="14" TextWrapping="Wrap" Foreground="#C9D1DF" />
@@ -87,9 +88,15 @@
             <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="12">
                 <Button x:Name="LinkCheckButton" Click="OnCheckLink" Background="#D9B45A" Foreground="#1A1405" Padding="20,10" FontWeight="SemiBold" AutomationProperties.AutomationId="LinkCheckButton" />
                 <Button x:Name="LinkPasteButton" Click="OnPasteLink" Padding="16,10" AutomationProperties.AutomationId="LinkPasteButton" />
+                <Button x:Name="LinkQrButton" Click="OnQrPicture" Padding="16,10" AutomationProperties.AutomationId="LinkQrButton" />
                 <ProgressRing x:Name="LinkBusy" IsActive="False" Width="24" Height="24" Foreground="#D9B45A" />
             </StackPanel>
-            <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto">
+            <!-- online is off until the person turns it on, and says exactly what leaves the PC -->
+            <StackPanel Grid.Row="3" Spacing="2">
+                <ToggleSwitch x:Name="LinkOnline" Toggled="OnLinkOnline" AutomationProperties.AutomationId="LinkOnline" />
+                <TextBlock x:Name="LinkOnlineText" FontSize="12" TextWrapping="Wrap" Foreground="#8C98AE" />
+            </StackPanel>
+            <ScrollViewer Grid.Row="4" VerticalScrollBarVisibility="Auto">
                 <Border x:Name="LinkCard" Visibility="Collapsed" Background="#16223A" BorderThickness="2" CornerRadius="14" Padding="20">
                     <StackPanel x:Name="LinkResult" Spacing="10" />
                 </Border>
