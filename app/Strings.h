@@ -13,6 +13,8 @@ enum S {
     S_CleanHead, S_CleanText, S_SuspHead, S_SuspText, S_CompHead, S_CompText, S_GradeTop, S_GradeGood, S_GradeWork, S_GradeWeak,
     S_TabPc, S_TabMsg, S_MsgIntro, S_MsgPlaceholder, S_MsgCheck, S_MsgClear, S_MsgDanger, S_MsgSusp, S_MsgNone, S_MsgNoneText,
     S_MsgDangerTodo, S_MsgLink, S_MsgEmpty,
+    S_TabLink, S_LinkIntro, S_LinkPlaceholder, S_LinkCheck, S_LinkPaste, S_LinkDanger, S_LinkSusp, S_LinkTrusted, S_LinkUnknown,
+    S_LinkTrustedText, S_LinkUnknownText, S_LinkOffline, S_LinkBad, S_LinkLoading,
     S_Count
 };
 
@@ -66,6 +68,29 @@ inline const wchar_t* const kStrings[S_Count][3] = {
     /* S_MsgDangerTodo */ {L"متردش عليها، ومتكلمش أي رقم فيها، ومتفتحش اللينكات اللي فيها.", L"لا ترد عليها، ولا تتصل بأي رقم فيها، ولا تفتح روابطها.", L"Do not reply, do not call any number in it, and do not open its links."},
     /* S_MsgLink */ {L"اللينك اللي في الرسالة: ", L"الرابط الموجود في الرسالة: ", L"Link in the message: "},
     /* S_MsgEmpty */ {L"الزق كلام الرسالة الأول.", L"الصق نص الرسالة أولًا.", L"Paste the message text first."},
+    /* S_TabLink */ {L"فحص لينك", L"فحص رابط", L"Check a link"},
+    /* S_LinkIntro */ {L"شاكك في لينك جالك؟ الزقه هنا قبل ما تفتحه. حورس بيفحص العنوان على جهازك بس، ومش بيفتح الموقع.",
+                       L"تشك في رابط وصلك؟ الصقه هنا قبل أن تفتحه. يفحص حورس العنوان على جهازك فقط، ولا يفتح الموقع.",
+                       L"Unsure about a link you got? Paste it here before you open it. Horus checks the address on this PC only and does not open the site."},
+    /* S_LinkPlaceholder */ {L"https://...", L"https://...", L"https://..."},
+    /* S_LinkCheck */ {L"افحص اللينك", L"افحص الرابط", L"Check the link"},
+    /* S_LinkPaste */ {L"الزق من الحافظة", L"لصق من الحافظة", L"Paste from clipboard"},
+    /* S_LinkDanger */ {L"خطر: متفتحش اللينك ده", L"خطر: لا تفتح هذا الرابط", L"Danger: do not open this link"},
+    /* S_LinkSusp */ {L"مشبوه: متكتبش فيه أي بيانات", L"مشبوه: لا تُدخل فيه أي بيانات", L"Suspicious: type nothing into it"},
+    /* S_LinkTrusted */ {L"موقع معروف", L"موقع معروف", L"A well-known site"},
+    /* S_LinkUnknown */ {L"موقع مش معروف: مش هنقدر نضمنه", L"موقع غير معروف: لا نستطيع ضمانه", L"Unknown site: we cannot vouch for it"},
+    /* S_LinkTrustedText */ {L"موقع رسمي أو من أشهر المواقع، ومفيش عليه علامات خطر. برضه اتأكد إن العنوان هو اللي إنت قاصده.",
+                             L"موقع رسمي أو من أشهر المواقع، ولا توجد عليه علامات خطر. ومع ذلك تأكد من أن العنوان هو الذي تقصده.",
+                             L"An official site or one of the best-known sites, with no warning signs. Still make sure the address is the one you mean."},
+    /* S_LinkUnknownText */ {L"ملقيناش عليه علامات نصب، بس مش موقع معروف لينا، وصفحات النصب الجديدة مش بتبقى في أي قايمة في أيامها الأولى. متكتبش فيه باسورد ولا كود ولا بيانات كارت غير لو متأكد إنه موقع الجهة نفسها، والأحسن تدخل عليها من تطبيقها الرسمي.",
+                             L"لم نجد عليه علامات احتيال، لكنه ليس موقعًا معروفًا لنا، وصفحات الاحتيال الجديدة لا تظهر في أي قائمة في أيامها الأولى. لا تكتب فيه كلمة مرور ولا رمز تحقق ولا بيانات بطاقة إلا إن كنت متأكدًا أنه موقع الجهة نفسها، والأفضل أن تدخل إليها من تطبيقها الرسمي.",
+                             L"No scam signs found, but it is not a site we know, and new scam pages are on no list in their first days. Do not type a password, a code or card details into it unless you are sure it is the organisation's own site; better, go through its official app."},
+    /* S_LinkOffline */ {L"اتفحص العنوان بس: الموقع ماتفتحش، فالتحويلات وعمر الموقع والصفحة نفسها ماتفحصوش.",
+                         L"فُحص العنوان فقط: لم يُفتح الموقع، فلم تُفحص التحويلات ولا عمر الموقع ولا الصفحة نفسها.",
+                         L"Only the address was checked: the site was not opened, so redirects, the site's age and the page itself were not checked."},
+    /* S_LinkBad */ {L"ده مش لينك نقدر نفحصه. الزق عنوان بيبدأ بـ http أو https.", L"هذا ليس رابطًا يمكن فحصه. الصق عنوانًا يبدأ بـ http أو https.",
+                     L"That is not a link we can check. Paste an address that starts with http or https."},
+    /* S_LinkLoading */ {L"بنجهّز قوايم التهديدات...", L"جارٍ تجهيز قوائم التهديدات...", L"Loading the threat lists..."},
 };
 
 inline const wchar_t* T(Lang l, S s) { return kStrings[s][l]; }

@@ -28,6 +28,7 @@
         <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8">
             <Button x:Name="TabPc" Click="OnTabPc" Padding="18,8" CornerRadius="18" AutomationProperties.AutomationId="TabPc" />
             <Button x:Name="TabMsg" Click="OnTabMsg" Padding="18,8" CornerRadius="18" AutomationProperties.AutomationId="TabMsg" />
+            <Button x:Name="TabLink" Click="OnTabLink" Padding="18,8" CornerRadius="18" AutomationProperties.AutomationId="TabLink" />
         </StackPanel>
 
         <Grid Grid.Row="2">
@@ -71,6 +72,28 @@
         <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
             <StackPanel x:Name="FindingsList" Spacing="10" AutomationProperties.AutomationId="FindingsList" />
         </ScrollViewer>
+        </Grid>
+
+        <!-- link check: the address alone against the phone's lists and the verified pack (core/src/url.cpp); never opened -->
+        <Grid x:Name="LinkPage" RowSpacing="12" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <TextBlock x:Name="LinkIntro" FontSize="14" TextWrapping="Wrap" Foreground="#C9D1DF" />
+            <TextBox x:Name="LinkBox" Grid.Row="1" FlowDirection="LeftToRight" TextWrapping="NoWrap" AutomationProperties.AutomationId="LinkBox" />
+            <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="12">
+                <Button x:Name="LinkCheckButton" Click="OnCheckLink" Background="#D9B45A" Foreground="#1A1405" Padding="20,10" FontWeight="SemiBold" AutomationProperties.AutomationId="LinkCheckButton" />
+                <Button x:Name="LinkPasteButton" Click="OnPasteLink" Padding="16,10" AutomationProperties.AutomationId="LinkPasteButton" />
+                <ProgressRing x:Name="LinkBusy" IsActive="False" Width="24" Height="24" Foreground="#D9B45A" />
+            </StackPanel>
+            <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto">
+                <Border x:Name="LinkCard" Visibility="Collapsed" Background="#16223A" BorderThickness="2" CornerRadius="14" Padding="20">
+                    <StackPanel x:Name="LinkResult" Spacing="10" />
+                </Border>
+            </ScrollViewer>
         </Grid>
 
         <!-- message check: the words of a pasted message, judged on this PC (core/src/msg.cpp, the Android app's rules) -->

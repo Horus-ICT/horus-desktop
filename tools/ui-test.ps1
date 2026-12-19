@@ -69,6 +69,32 @@ function MessageTab($p, $win, [string]$lang) {
     if ($otp.verdict -match 'safe|آمن|protected|محمي') { throw "The message verdict claims safety" }
     Press $win 'TabPc'
 }
+# the link tab: a fake bank link is danger and the bank's own site is a well-known site, in the chosen language
+$linkVerdict = @{
+  eg = @{ danger = 'خطر: متفتحش اللينك ده'; trusted = 'موقع معروف' }
+  ar = @{ danger = 'خطر: لا تفتح هذا الرابط'; trusted = 'موقع معروف' }
+  en = @{ danger = 'Danger: do not open this link'; trusted = 'A well-known site' }
+}
+function CheckLink($win, [string]$url) {
+    $box = Find $win 'LinkBox'; if (-not $box) { throw "LinkBox not found" }
+    $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($url)
+    Press $win 'LinkCheckButton'
+    for ($i = 0; $i -lt 30; $i++) { $v = Text $win 'LinkVerdict'; if ($v) { break }; Start-Sleep 1 }
+    $c = New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty, 'LinkSignal')
+    return @{ verdict = $v; signals = @($win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $c) | ForEach-Object { $_.Current.Name }) }
+}
+function LinkTab($p, $win, [string]$lang) {
+    Press $win 'TabLink'
+    $fake = CheckLink $win 'https://nbe-eg.verify-account.top/login'
+    Write-Host "$lang fake bank link: $($fake.verdict) ($($fake.signals.Count) signals)"
+    if ($fake.verdict -ne $linkVerdict[$lang].danger -or $fake.signals.Count -lt 1) { throw "$lang : the fake bank link was not called danger" }
+    if ($lang -eq 'en' -and ($fake.signals -match '[\u0600-\u06FF]')) { throw "English link signals show Arabic text" }
+    Shot $p "5-$lang-link"
+    $bank = CheckLink $win 'https://www.nbe.com.eg'
+    Write-Host "$lang bank site: $($bank.verdict)"
+    if ($bank.verdict -ne $linkVerdict[$lang].trusted) { throw "$lang : the bank's own site was not a well-known site" }
+    Press $win 'TabPc'
+}
 function Shot($p, [string]$name) {
     [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Start-Sleep 1
     $r = New-Object W+RECT; [W]::GetWindowRect($p.MainWindowHandle, [ref]$r) | Out-Null
@@ -123,6 +149,7 @@ if ($cards -ne $saved.findings.Count) { throw "Finding cards on screen ($cards) 
 CardsMatch $win 'eg'
 Shot $p '2-eg-after'
 MessageTab $p $win 'eg'
+LinkTab $p $win 'eg'
 Stop-Process $p -Force
 
 # 3. the same report in MSA and English: headline in that language, nothing claims "protected"
@@ -141,6 +168,7 @@ foreach ($l in 'ar', 'en') {
     CardsMatch $win $l
     Shot $p "3-$l"
     MessageTab $p $win $l
+    LinkTab $p $win $l
     Stop-Process $p -Force
 }
 Write-Host "ui test passed"

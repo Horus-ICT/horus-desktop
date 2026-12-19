@@ -3,6 +3,7 @@
 // Copyright (c) 2026 Horus ICT (horusict.com). All rights reserved. Proprietary and confidential.
 #include "pch.h"
 #include "MainWindow.xaml.h"
+#include "../core/win/intel_win.h"
 #if __has_include("MainWindow.g.cpp")
 #include "MainWindow.g.cpp"
 #endif
@@ -151,19 +152,117 @@ namespace winrt::HorusShield::implementation
         o << "{\"lang\":\"" << (m_lang == horus::ui::AR ? "ar" : m_lang == horus::ui::EN ? "en" : "eg") << "\"}";
     }
 
-    void MainWindow::OnTabPc(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(false); }
-    void MainWindow::OnTabMsg(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(true); }
+    void MainWindow::OnTabPc(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(0); }
+    void MainWindow::OnTabMsg(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(1); }
+    void MainWindow::OnTabLink(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(2); }
 
-    void MainWindow::ShowPage(bool message)
+    void MainWindow::ShowPage(int page)
     {
-        m_onMessage = message;
-        PcPage().Visibility(message ? Visibility::Collapsed : Visibility::Visible);
-        MsgPage().Visibility(message ? Visibility::Visible : Visibility::Collapsed);
-        // the open tab in gold, the other one plain
-        auto on = [](Button const& b) { b.Background(brush(0xD9, 0xB4, 0x5A)); b.Foreground(brush(0x1A, 0x14, 0x05)); };
-        auto off = [](Button const& b) { b.Background(brush(0x16, 0x22, 0x3A)); b.Foreground(brush(0xC9, 0xD1, 0xDF)); };
-        message ? (on(TabMsg()), off(TabPc())) : (on(TabPc()), off(TabMsg()));
-        if (message) MsgBox().Focus(FocusState::Programmatic);
+        m_page = page;
+        PcPage().Visibility(page == 0 ? Visibility::Visible : Visibility::Collapsed);
+        MsgPage().Visibility(page == 1 ? Visibility::Visible : Visibility::Collapsed);
+        LinkPage().Visibility(page == 2 ? Visibility::Visible : Visibility::Collapsed);
+        // the open tab in gold, the others plain
+        auto paint = [](Button const& b, bool on) {
+            b.Background(on ? brush(0xD9, 0xB4, 0x5A) : brush(0x16, 0x22, 0x3A));
+            b.Foreground(on ? brush(0x1A, 0x14, 0x05) : brush(0xC9, 0xD1, 0xDF));
+        };
+        paint(TabPc(), page == 0);
+        paint(TabMsg(), page == 1);
+        paint(TabLink(), page == 2);
+        if (page == 1) MsgBox().Focus(FocusState::Programmatic);
+        if (page == 2) LinkBox().Focus(FocusState::Programmatic);
+    }
+
+    std::shared_ptr<const horus::intel::Pack> MainWindow::Pack()
+    {
+        std::lock_guard<std::mutex> g(m_packLock);
+        if (!m_pack) m_pack = std::make_shared<const horus::intel::Pack>(horus::win::intel::loadCached());   // verified again on every load
+        return m_pack;
+    }
+
+    void MainWindow::OnPasteLink(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        auto view = Windows::ApplicationModel::DataTransfer::Clipboard::GetContent();
+        if (!view.Contains(Windows::ApplicationModel::DataTransfer::StandardDataFormats::Text())) return;
+        auto self = get_strong();
+        view.GetTextAsync().Completed([self](auto const& op, auto) {
+            try { const auto t = op.GetResults(); self->DispatcherQueue().TryEnqueue([self, t] { self->LinkBox().Text(t); }); } catch (...) {}
+        });
+    }
+
+    void MainWindow::OnCheckLink(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        if (m_linkBusy) return;
+        const std::wstring w{ LinkBox().Text() };
+        const int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+        std::string u(static_cast<size_t>(n > 0 ? n : 0), '\0');
+        if (n > 0) WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), u.data(), n, nullptr, nullptr);
+        m_linkBusy = true;
+        RenderLink();
+        // reading and checking the pack (about 12 MB) takes a moment the first time: off the UI thread
+        auto self = get_strong();
+        std::thread([self, u] {
+            auto r = std::make_shared<horus::url::Result>(horus::url::check(u, *self->Pack()));
+            self->DispatcherQueue().TryEnqueue([self, r] {
+                self->m_link = *r;
+                self->m_linkChecked = true;
+                self->m_linkBusy = false;
+                self->RenderLink();
+            });
+        }).detach();
+    }
+
+    void MainWindow::RenderLink()
+    {
+        using namespace horus::ui;
+        LinkBusy().IsActive(m_linkBusy);
+        LinkCheckButton().IsEnabled(!m_linkBusy);
+        auto box = LinkResult();
+        box.Children().Clear();
+        if (!m_linkChecked && !m_linkBusy) { LinkCard().Visibility(Visibility::Collapsed); return; }
+        LinkCard().Visibility(Visibility::Visible);
+        box.FlowDirection(m_lang == EN ? FlowDirection::LeftToRight : FlowDirection::RightToLeft);
+        auto line = [&](std::wstring const& text, SolidColorBrush const& color, double size, bool bold, wchar_t const* id) {
+            TextBlock t;
+            t.Text(text);
+            t.TextWrapping(TextWrapping::Wrap);
+            t.FontSize(size);
+            t.Foreground(color);
+            if (bold) t.FontWeight(Microsoft::UI::Text::FontWeights::SemiBold());
+            if (id) AutomationProperties::SetAutomationId(t, id);
+            t.IsTextSelectionEnabled(true);
+            box.Children().Append(t);
+        };
+        if (m_linkBusy) { LinkCard().BorderBrush(brush(0x26, 0x34, 0x52)); line(T(m_lang, S_LinkLoading), brush(0xC9, 0xD1, 0xDF), 14, false, nullptr); return; }
+        const auto& r = m_link;
+        if (!r.ok)
+        {
+            LinkCard().BorderBrush(brush(0x26, 0x34, 0x52));
+            line(T(m_lang, S_LinkBad), brush(0xC9, 0xD1, 0xDF), 14, false, L"LinkVerdict");
+            return;
+        }
+        const bool danger = r.verdict == "danger", susp = r.verdict == "suspicious", trusted = r.verdict == "trusted";
+        auto accent = danger ? brush(0xF0, 0x8A, 0x7C) : susp ? brush(0xE3, 0xA4, 0x3A) : trusted ? brush(0x3F, 0xB6, 0x8B) : brush(0x9A, 0xA6, 0xBC);
+        LinkCard().BorderBrush(accent);
+        LinkCard().Background(danger ? brush(0x2A, 0x17, 0x1C) : brush(0x16, 0x22, 0x3A));
+        line(T(m_lang, danger ? S_LinkDanger : susp ? S_LinkSusp : trusted ? S_LinkTrusted : S_LinkUnknown), accent, 20, true, L"LinkVerdict");
+        TextBlock addr;
+        addr.Text(wide(r.url));
+        addr.FlowDirection(FlowDirection::LeftToRight);
+        addr.TextWrapping(TextWrapping::Wrap);
+        addr.FontSize(12);
+        addr.Foreground(brush(0x8C, 0x98, 0xAE));
+        addr.IsTextSelectionEnabled(true);
+        box.Children().Append(addr);
+        if (trusted) line(T(m_lang, S_LinkTrustedText), brush(0xC9, 0xD1, 0xDF), 14, false, nullptr);
+        if (r.verdict == "unknown") line(T(m_lang, S_LinkUnknownText), brush(0xC9, 0xD1, 0xDF), 14, false, nullptr);
+        for (const auto& s : r.signals)
+        {
+            const std::string& t = m_lang == AR ? s.text.ar : m_lang == EN ? s.text.en : s.text.eg;
+            line(wide(t), s.level == "bad" ? brush(0xEE, 0xF1, 0xF6) : s.level == "warn" ? brush(0xE3, 0xC4, 0x7A) : brush(0xC9, 0xD1, 0xDF), 14, false, L"LinkSignal");
+        }
+        line(T(m_lang, S_LinkOffline), brush(0x8C, 0x98, 0xAE), 12, false, nullptr);
     }
 
     void MainWindow::OnCheckMessage(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
@@ -298,7 +397,13 @@ namespace winrt::HorusShield::implementation
         MsgBox().PlaceholderText(T(m_lang, S_MsgPlaceholder));
         MsgCheckButton().Content(box_value(T(m_lang, S_MsgCheck)));
         MsgClearButton().Content(box_value(T(m_lang, S_MsgClear)));
-        ShowPage(m_onMessage);
+        TabLink().Content(box_value(T(m_lang, S_TabLink)));
+        LinkIntro().Text(T(m_lang, S_LinkIntro));
+        LinkBox().PlaceholderText(T(m_lang, S_LinkPlaceholder));
+        LinkCheckButton().Content(box_value(T(m_lang, S_LinkCheck)));
+        LinkPasteButton().Content(box_value(T(m_lang, S_LinkPaste)));
+        ShowPage(m_page);
+        RenderLink();
         Render();
         RenderMessage();
     }
