@@ -248,6 +248,32 @@ jobs:
             Write-Host "defender exclusion caught"
           } else { Write-Host "Defender not running on this runner: exclusion check skipped" }
           Write-Host "firewall rule caught"
+          # the bait file: placed on request, quiet while untouched, ransomware's sign once changed or renamed
+          $pb = (& $exe --place-bait) -join "`n" | ConvertFrom-Json
+          if (-not $pb.placed -or -not (Test-Path -LiteralPath $pb.path)) { Write-Error "The bait file was not placed"; exit 1 }
+          $b0 = (& $exe --no-save) -join "`n" | ConvertFrom-Json
+          if ($b0.findings | Where-Object { $_.key -like 'bait-*' }) { Write-Error "An untouched bait was flagged"; exit 1 }
+          Add-Content -LiteralPath $pb.path 'encrypted by test'
+          $b1 = (& $exe --no-save) -join "`n" | ConvertFrom-Json
+          if (-not ($b1.findings | Where-Object { $_.key -eq 'bait-changed' -and $_.sev -eq 'crit' -and $_.ioc })) { Write-Error "A changed bait was not caught"; exit 1 }
+          Move-Item -LiteralPath $pb.path ($pb.path + '.locked')
+          $b2 = (& $exe --no-save) -join "`n" | ConvertFrom-Json
+          if (-not ($b2.findings | Where-Object { $_.key -eq 'bait-changed' })) { Write-Error "A renamed bait was not caught"; exit 1 }
+          Remove-Item -LiteralPath ($pb.path + '.locked'); Remove-Item (Join-Path $env:LOCALAPPDATA 'HorusShield\bait.json')
+          Write-Host "bait file: placed, quiet, changed and renamed caught"
+          # the evidence pack: every file listed in manifest.sha256 with its true SHA-256
+          & $exe --no-save --evidence $env:RUNNER_TEMP | Out-Null
+          $ev = Get-ChildItem $env:RUNNER_TEMP -Directory -Filter 'HorusShield-evidence-*' | Select-Object -First 1
+          if (-not $ev) { Write-Error "No evidence pack was written"; exit 1 }
+          $lines = Get-Content (Join-Path $ev.FullName 'manifest.sha256')
+          foreach ($want in 'report.json', 'files.tsv', 'network.txt', 'README.txt') {
+            if (-not ($lines -match "  $([regex]::Escape($want))$")) { Write-Error "The manifest does not list $want"; exit 1 }
+          }
+          foreach ($l in $lines) {
+            $h, $n = $l -split '  ', 2
+            if ((Get-FileHash -Algorithm SHA256 (Join-Path $ev.FullName $n)).Hash.ToLower() -ne $h) { Write-Error "Evidence file $n does not match its SHA-256"; exit 1 }
+          }
+          Write-Host "evidence pack: $($lines.Count) files, all match manifest.sha256"
           # kids mode: the runner's account is an administrator, which a child's account must not be; and the normal scan
           # (not a child's PC) does not judge it
           $kf = (& $exe --no-save --kids) -join "`n" | ConvertFrom-Json
