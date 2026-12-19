@@ -2,6 +2,8 @@
 // the only things written are the report history in %LOCALAPPDATA%\HorusShield\reports and the verified intel cache.
 // Copyright (c) 2026 Horus ICT (horusict.com). All rights reserved. Proprietary and confidential.
 #include "horus/qr.h"
+#include "horus/fix.h"
+#include "../core/win/fix_win.h"
 #include "../core/win/image_win.h"
 #include "horus/core.h"
 #include "../core/win/collect.h"
@@ -30,6 +32,7 @@
 #include <string>
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <shellapi.h>
 
 namespace stdfs = std::filesystem;
 
@@ -71,7 +74,36 @@ int main(int argc, char** argv) {
     bool inventory = false, updateIntel = false, noSave = false, kidsMode = false;
     std::string checkLink, evidenceDir, usbRoot, checkQr;
     bool online = false;
+    // the same arguments as UTF-16, for names Windows keeps in Unicode (a Run value can have an Arabic name)
+    int wargc = 0;
+    LPWSTR* wargv = CommandLineToArgvW(GetCommandLineW(), &wargc);
+    auto warg = [&](int i) -> std::wstring { return (wargv && i < wargc) ? std::wstring(wargv[i]) : std::wstring(); };
+    auto u8 = [](const std::wstring& w) {
+        if (w.empty()) return std::string();
+        const int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+        std::string s(n, '\0');
+        WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), s.data(), n, nullptr, nullptr);
+        return s;
+    };
+    auto fixJson = [](const horus::win::FixResult& r) {
+        return nlohmann::json{{"ok", r.ok}, {"id", r.id}, {"restorePoint", r.restorePoint}, {"why", r.why}}.dump();
+    };
     for (int i = 1; i < argc; ++i) {
+        // fixes with consent: only on the person's request (the app's confirm button); journal first, undo with --undo
+        if (std::strcmp(argv[i], "--fix-run") == 0 && i + 2 < argc) {
+            const auto w = horus::fix::parseWhere(u8(warg(i + 1)));
+            horus::win::FixResult r;
+            if (!w.ok) r.why = "not a Run key";
+            else r = horus::win::removeRun(w, warg(i + 2));
+            std::printf("%s\n", fixJson(r).c_str());
+            return r.ok ? 0 : 1;
+        }
+        if (std::strcmp(argv[i], "--undo") == 0 && i + 1 < argc) {
+            const auto r = horus::win::undo(argv[i + 1]);
+            std::printf("%s\n", fixJson(r).c_str());
+            return r.ok ? 0 : 1;
+        }
+        if (std::strcmp(argv[i], "--journal") == 0) { std::printf("%s\n", horus::win::journalJson().c_str()); return 0; }
         if (std::strcmp(argv[i], "--inventory") == 0) inventory = true;
         else if (std::strcmp(argv[i], "--update-intel") == 0) updateIntel = true;   // the only internet call: GET the public pack, nothing sent
         else if (std::strcmp(argv[i], "--no-save") == 0) noSave = true;

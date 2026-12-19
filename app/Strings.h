@@ -19,6 +19,7 @@ enum S {
     S_ToolsHeader, S_KidsSwitch, S_KidsText, S_BaitButton, S_BaitText, S_BaitPlaced, S_BaitFailed,
     S_TabHelp, S_HelpIntro, S_Help1, S_Help2, S_Help3, S_Help4, S_Help5, S_HelpOffline, S_HelpEvidence, S_HelpOpen, S_HelpWorking,
     S_HelpDone, S_HelpFailed,
+    S_FixConfirm, S_FixCancel, S_FixDone, S_FixDoneRp, S_FixFailed, S_FixUndo, S_FixUndone,
     S_QrButton, S_QrNone, S_QrBadImage, S_QrFrom, S_QrWifi, S_QrWifiOpen, S_QrPhone, S_QrSms, S_QrEmail, S_QrApp, S_QrText, S_QrPictures,
     S_Count
 };
@@ -131,6 +132,13 @@ inline const wchar_t* const kStrings[S_Count][3] = {
     /* S_HelpWorking */ {L"بنجمع الأدلة... ممكن ياخد دقيقة أو اتنين. مفيش حاجة بتتبعت.", L"جارٍ جمع الأدلة... قد يستغرق دقيقة أو دقيقتين. لا يُرسل شيء.", L"Collecting the evidence... this can take a minute or two. Nothing is sent."},
     /* S_HelpDone */ {L"ملف الأدلة اتعمل هنا (ومعاه بصمة SHA-256 لكل ملف): ", L"أُنشئت حزمة الأدلة هنا (مع بصمة SHA-256 لكل ملف): ", L"The evidence pack is here (with a SHA-256 for every file): "},
     /* S_HelpFailed */ {L"ماقدرناش نعمل ملف الأدلة.", L"تعذّر إنشاء حزمة الأدلة.", L"The evidence pack could not be made."},
+    /* S_FixConfirm */ {L"أيوه، شيله", L"نعم، أزله", L"Yes, remove it"},
+    /* S_FixCancel */ {L"لأ", L"لا", L"No"},
+    /* S_FixDone */ {L"اتشال من بدء التشغيل، وحورس محتفظ بنسخة. تقدر ترجّعه من هنا.", L"أُزيل من بدء التشغيل، ويحتفظ حورس بنسخة. يمكنك استعادته من هنا.", L"Removed from startup; Horus kept a copy. You can undo it here."},
+    /* S_FixDoneRp */ {L"اتعملت نقطة استعادة لـ Windows قبل التغيير.", L"أُنشئت نقطة استعادة لـ Windows قبل التغيير.", L"A Windows restore point was made before the change."},
+    /* S_FixFailed */ {L"ماقدرناش نشيله، ومفيش حاجة اتغيّرت.", L"تعذّرت الإزالة، ولم يتغيّر شيء.", L"It could not be removed, and nothing was changed."},
+    /* S_FixUndo */ {L"رجّعه", L"استعِده", L"Undo"},
+    /* S_FixUndone */ {L"رجع زي ما كان.", L"عاد كما كان.", L"Put back as it was."},
     /* S_QrButton */ {L"QR من صورة...", L"رمز QR من صورة...", L"QR from a picture..."},
     /* S_QrNone */ {L"ملقيناش كود QR في الصورة دي. جرّب صورة أوضح أو أقرب للكود.", L"لم نجد رمز QR في هذه الصورة. جرّب صورة أوضح أو أقرب إلى الرمز.", L"No QR code found in this picture. Try a clearer picture, closer to the code."},
     /* S_QrBadImage */ {L"مش قادرين نقرا الصورة دي.", L"تعذّرت قراءة هذه الصورة.", L"This picture could not be read."},

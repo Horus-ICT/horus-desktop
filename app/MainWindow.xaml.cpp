@@ -174,17 +174,17 @@ namespace winrt::HorusShield::implementation
         SaveLanguage();
     }
 
-    void MainWindow::RunScanner(std::wstring args, std::function<void(int)> done)
+    void MainWindow::RunScanner(std::wstring args, std::function<void(int)> done, bool elevated)
     {
         wchar_t exe[MAX_PATH];
         GetModuleFileNameW(nullptr, exe, MAX_PATH);
         const std::wstring scanner = (fs::path(exe).parent_path() / L"horus-scan.exe").wstring();
         auto dq = DispatcherQueue();
-        std::thread([dq, scanner, args, done] {
+        std::thread([dq, scanner, args, done, elevated] {
             SHELLEXECUTEINFOW sei{};
             sei.cbSize = sizeof sei;
             sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
-            sei.lpVerb = L"open";   // as the person, never elevated
+            sei.lpVerb = elevated ? L"runas" : L"open";   // as the person; Windows' prompt only for a fix to all users' settings
             sei.lpFile = scanner.c_str();
             sei.lpParameters = args.c_str();
             sei.nShow = SW_HIDE;
@@ -251,6 +251,39 @@ namespace winrt::HorusShield::implementation
     void MainWindow::OnHelpOpen(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
     {
         if (!m_evidence.empty()) ShellExecuteW(nullptr, L"open", m_evidence.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    }
+
+    void MainWindow::FixAction(std::wstring key, horus::fix::Action a, bool undo)
+    {
+        m_fixState[key] = 2;
+        Render();
+        std::wstring args;
+        if (undo) args = L"--undo " + wide(m_fixId[key]);
+        else
+        {
+            const std::string where = a.where.hive + "\\" + a.where.subkey + (a.where.wow32 ? " (32-bit)" : "");
+            args = L"--fix-run \"" + wide(where) + L"\" \"" + wide(a.value) + L"\"";
+        }
+        auto self = get_strong();
+        RunScanner(args, [self, key, a, undo](int code) {
+            if (undo) { self->m_fixState[key] = code == 0 ? 5 : 3; self->Render(); return; }
+            // the journal's newest entry for this value is the one just made
+            self->m_fixState[key] = 4;
+            try
+            {
+                const auto j = nlohmann::json::parse(slurp(appDir() / L"journal.json"));
+                for (auto it = j.rbegin(); it != j.rend(); ++it)
+                    if ((*it).value("value", std::string()) == a.value && !(*it).value("undone", true))
+                    {
+                        self->m_fixId[key] = (*it).value("id", std::string());
+                        self->m_fixRp[key] = (*it).value("restorePoint", false);
+                        if (code == 0) self->m_fixState[key] = 3;
+                        break;
+                    }
+            }
+            catch (...) {}
+            self->Render();
+        }, a.admin);
     }
 
     void MainWindow::RenderTools()
@@ -753,6 +786,91 @@ namespace winrt::HorusShield::implementation
             body.Children().Append(title);
             body.Children().Append(why);
             body.Children().Append(todo);
+            {
+                // what Horus can offer for this finding: open the right setting, or (after a confirm) remove it from startup
+                auto narrow = [](const std::wstring& w) {
+                    const int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+                    std::string u(static_cast<size_t>(n > 0 ? n : 0), '\0');
+                    if (n > 0) WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), u.data(), n, nullptr, nullptr);
+                    return u;
+                };
+                horus::Finding hf;
+                hf.key = narrow(f.key);
+                for (const auto& e : f.evidence) hf.evidence.push_back(narrow(e));
+                const auto act = horus::fix::forFinding(hf);
+                auto pick = [&](const horus::Text& t) { return wide(m_lang == AR ? t.ar : m_lang == EN ? t.en : t.eg); };
+                StackPanel row;
+                row.Orientation(Orientation::Horizontal);
+                row.Spacing(10);
+                const std::wstring key = f.key;
+                const int st = m_fixState.count(key) ? m_fixState[key] : 0;
+                if (act.kind == horus::fix::Kind::Settings && horus::fix::knownUri(act.uri))
+                {
+                    Button b;
+                    b.Content(box_value(pick(act.label)));
+                    AutomationProperties::SetAutomationId(b, L"FixButton:" + key);
+                    const std::wstring uri = wide(act.uri);
+                    b.Click([uri](auto&&, auto&&) { ShellExecuteW(nullptr, L"open", uri.c_str(), nullptr, nullptr, SW_SHOWNORMAL); });
+                    row.Children().Append(b);
+                }
+                else if (act.kind == horus::fix::Kind::RemoveRun && act.value.find('"') == std::string::npos)
+                {
+                    auto self = get_strong();
+                    TextBlock note;
+                    note.TextWrapping(TextWrapping::Wrap);
+                    note.Foreground(brush(0xC9, 0xD1, 0xDF));
+                    AutomationProperties::SetAutomationId(note, L"FixNote:" + key);
+                    if (st == 0 || st == 5)
+                    {
+                        Button b;
+                        b.Content(box_value(pick(act.label)));
+                        AutomationProperties::SetAutomationId(b, L"FixButton:" + key);
+                        b.Click([self, key](auto&&, auto&&) { self->m_fixState[key] = 1; self->Render(); });
+                        row.Children().Append(b);
+                        if (st == 5) { note.Text(T(m_lang, S_FixUndone)); body.Children().Append(note); }
+                    }
+                    else if (st == 1)
+                    {
+                        note.Text(pick(act.confirm));
+                        body.Children().Append(note);
+                        Button yes, no;
+                        yes.Content(box_value(T(m_lang, S_FixConfirm)));
+                        yes.Background(brush(0xD9, 0xB4, 0x5A));
+                        yes.Foreground(brush(0x1A, 0x14, 0x05));
+                        AutomationProperties::SetAutomationId(yes, L"FixConfirm:" + key);
+                        no.Content(box_value(T(m_lang, S_FixCancel)));
+                        AutomationProperties::SetAutomationId(no, L"FixCancel:" + key);
+                        yes.Click([self, key, act](auto&&, auto&&) { self->FixAction(key, act, false); });
+                        no.Click([self, key](auto&&, auto&&) { self->m_fixState[key] = 0; self->Render(); });
+                        row.Children().Append(yes);
+                        row.Children().Append(no);
+                    }
+                    else if (st == 2)
+                    {
+                        ProgressRing ring;
+                        ring.IsActive(true);
+                        ring.Width(20);
+                        ring.Height(20);
+                        row.Children().Append(ring);
+                    }
+                    else if (st == 3)
+                    {
+                        note.Text(std::wstring(T(m_lang, S_FixDone)) + (m_fixRp[key] ? std::wstring(L" ") + T(m_lang, S_FixDoneRp) : std::wstring()));
+                        body.Children().Append(note);
+                        Button u;
+                        u.Content(box_value(T(m_lang, S_FixUndo)));
+                        AutomationProperties::SetAutomationId(u, L"FixUndo:" + key);
+                        u.Click([self, key, act](auto&&, auto&&) { self->FixAction(key, act, true); });
+                        row.Children().Append(u);
+                    }
+                    else if (st == 4)
+                    {
+                        note.Text(T(m_lang, S_FixFailed));
+                        body.Children().Append(note);
+                    }
+                }
+                if (row.Children().Size() > 0) body.Children().Append(row);
+            }
             if (!f.evidence.empty())
             {
                 Expander ex;

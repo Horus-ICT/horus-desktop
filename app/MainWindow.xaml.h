@@ -4,6 +4,8 @@
 #include "horus/msg.h"
 #include "horus/url.h"
 #include "horus/qr.h"
+#include "horus/fix.h"
+#include <map>
 #include <memory>
 #include <mutex>
 #include <functional>
@@ -62,7 +64,7 @@ namespace winrt::HorusShield::implementation
         void CheckLink(std::string const& url);
         void CheckQr(std::vector<uint8_t> grey, int width, int height, bool read);
         void ShowPage(int page);   // 0 this PC, 1 message, 2 link, 3 "I think I was hacked"
-        void RunScanner(std::wstring args, std::function<void(int)> done);   // horus-scan.exe as the person, hidden; done(exit code) on the UI thread
+        void RunScanner(std::wstring args, std::function<void(int)> done, bool elevated = false);   // horus-scan.exe as the person, hidden; done(exit code) on the UI thread
         void RenderTools();
         void RenderLink();
         std::shared_ptr<const horus::intel::Pack> Pack();   // the verified cached pack, read once (empty if there is none)
@@ -76,6 +78,11 @@ namespace winrt::HorusShield::implementation
         int m_page = 0;
         bool m_linkChecked = false, m_linkBusy = false;
         horus::url::Result m_link;
+        // fixes with consent, per finding key: 1 asking to confirm, 2 working, 3 removed (m_fixId), 4 failed, 5 undone
+        std::map<std::wstring, int> m_fixState;
+        std::map<std::wstring, std::string> m_fixId;
+        std::map<std::wstring, bool> m_fixRp;
+        void FixAction(std::wstring key, horus::fix::Action a, bool undo);
         bool m_kids = false;           // kids mode (remembered): the scan adds --kids
         std::wstring m_baitPath;       // where the bait file is, from its record
         bool m_baitFailed = false, m_helpBusy = false;

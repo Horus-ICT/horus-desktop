@@ -149,6 +149,37 @@ jobs:
           $bmp.Save($blank, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
           $b = (& $exe --check-qr $blank) -join "`n" | ConvertFrom-Json
           if ($b.found) { Write-Error "A blank picture was read as a QR code"; exit 1 }
+      # fixes with consent: a Run value (one with an Arabic name too) is removed only through --fix-run, the journal holds
+      # its exact data, --undo puts it back unchanged; a key that is not a Run key is refused and left alone
+      - name: Fix and undo (horus-scan --fix-run, --undo)
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $exe = "build/Release/horus-scan.exe"
+          $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          $where = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run'
+          foreach ($name in 'HorusFixTest', 'حورس تجربة') {
+            $data = "`"$env:LOCALAPPDATA\Temp\horus fix test.exe`" --quiet"
+            New-ItemProperty -Path $run -Name $name -Value $data -PropertyType ExpandString -Force | Out-Null
+            $r = (& $exe --fix-run $where $name) | ConvertFrom-Json
+            Write-Host "fix $name : ok=$($r.ok) id=$($r.id) restorePoint=$($r.restorePoint) $($r.why)"
+            if (-not $r.ok -or -not $r.id) { Write-Error "The Run value was not removed"; exit 1 }
+            if ((Get-ItemProperty -Path $run).PSObject.Properties.Name -contains $name) { Write-Error "The Run value is still there"; exit 1 }
+            $e = ((& $exe --journal) -join "`n" | ConvertFrom-Json) | Where-Object { $_.id -eq $r.id }
+            if (-not $e -or $e.data -ne $data -or $e.type -ne 'REG_EXPAND_SZ' -or $e.value -ne $name) { Write-Error "The journal does not hold the exact value"; exit 1 }
+            $u = (& $exe --undo $r.id) | ConvertFrom-Json
+            $back = (Get-Item -Path $run).GetValue($name, $null, 'DoNotExpandEnvironmentNames')
+            $kind = (Get-Item -Path $run).GetValueKind($name)
+            Write-Host "undo: ok=$($u.ok) back=$back kind=$kind"
+            if (-not $u.ok -or $back -ne $data -or $kind -ne 'ExpandString') { Write-Error "Undo did not put the value back unchanged"; exit 1 }
+            $again = (& $exe --undo $r.id) | ConvertFrom-Json
+            if ($again.ok) { Write-Error "An entry was undone twice"; exit 1 }
+            Remove-ItemProperty -Path $run -Name $name
+          }
+          $wl = (& $exe --fix-run 'HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon' 'Shell') | ConvertFrom-Json
+          if ($wl.ok -or $wl.why -ne 'not a Run key') { Write-Error "A key that is not a Run key was not refused"; exit 1 }
+          $none = (& $exe --fix-run $where 'HorusNoSuchValue') | ConvertFrom-Json
+          if ($none.ok) { Write-Error "A missing value was reported as removed"; exit 1 }
       - name: Plant test tasks
         shell: pwsh
         run: |
