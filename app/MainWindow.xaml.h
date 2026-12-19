@@ -6,6 +6,7 @@
 #include "horus/qr.h"
 #include <memory>
 #include <mutex>
+#include <functional>
 
 namespace winrt::HorusShield::implementation
 {
@@ -41,6 +42,12 @@ namespace winrt::HorusShield::implementation
         void OnTabLink(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnCheckLink(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnPasteLink(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnTabHelp(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnKids(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnBait(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnHelpOffline(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnHelpEvidence(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnHelpOpen(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnQrPicture(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnLinkOnline(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnCheckMessage(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
@@ -54,7 +61,9 @@ namespace winrt::HorusShield::implementation
         void SaveLanguage();   // ui.json: the language and the online switch
         void CheckLink(std::string const& url);
         void CheckQr(std::vector<uint8_t> grey, int width, int height, bool read);
-        void ShowPage(int page);   // 0 this PC, 1 message, 2 link
+        void ShowPage(int page);   // 0 this PC, 1 message, 2 link, 3 "I think I was hacked"
+        void RunScanner(std::wstring args, std::function<void(int)> done);   // horus-scan.exe as the person, hidden; done(exit code) on the UI thread
+        void RenderTools();
         void RenderLink();
         std::shared_ptr<const horus::intel::Pack> Pack();   // the verified cached pack, read once (empty if there is none)
         void RenderMessage();
@@ -67,6 +76,11 @@ namespace winrt::HorusShield::implementation
         int m_page = 0;
         bool m_linkChecked = false, m_linkBusy = false;
         horus::url::Result m_link;
+        bool m_kids = false;           // kids mode (remembered): the scan adds --kids
+        std::wstring m_baitPath;       // where the bait file is, from its record
+        bool m_baitFailed = false, m_helpBusy = false;
+        int m_helpState = 0;           // 0 nothing yet, 1 pack made (m_evidence), 2 failed
+        std::wstring m_evidence;
         bool m_online = false;         // the person turned the online link check on (remembered); off by default
         int m_qrState = 0;             // 0 none, 1 the code holds no link (m_qr), 2 no code in the picture, 3 unreadable picture
         horus::qr::Payload m_qr;

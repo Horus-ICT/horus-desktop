@@ -29,6 +29,7 @@
             <Button x:Name="TabPc" Click="OnTabPc" Padding="18,8" CornerRadius="18" AutomationProperties.AutomationId="TabPc" />
             <Button x:Name="TabMsg" Click="OnTabMsg" Padding="18,8" CornerRadius="18" AutomationProperties.AutomationId="TabMsg" />
             <Button x:Name="TabLink" Click="OnTabLink" Padding="18,8" CornerRadius="18" AutomationProperties.AutomationId="TabLink" />
+            <Button x:Name="TabHelp" Click="OnTabHelp" Padding="18,8" CornerRadius="18" AutomationProperties.AutomationId="TabHelp" />
         </StackPanel>
 
         <Grid Grid.Row="2">
@@ -60,6 +61,15 @@
                         <ProgressRing x:Name="Busy" IsActive="False" Width="28" Height="28" Foreground="#D9B45A" />
                     </StackPanel>
                     <TextBlock x:Name="StatusText" FontSize="12" TextWrapping="Wrap" Foreground="#9AA6BC" AutomationProperties.AutomationId="StatusText" />
+                    <!-- kids mode adds its checks to the scan; the bait file is the one thing Horus writes outside its folder, on request -->
+                    <Expander x:Name="ToolsBox" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.AutomationId="ToolsBox">
+                        <StackPanel Spacing="8">
+                            <ToggleSwitch x:Name="KidsSwitch" Toggled="OnKids" AutomationProperties.AutomationId="KidsSwitch" />
+                            <TextBlock x:Name="KidsText" FontSize="12" TextWrapping="Wrap" Foreground="#8C98AE" />
+                            <Button x:Name="BaitButton" Click="OnBait" Padding="16,8" AutomationProperties.AutomationId="BaitButton" />
+                            <TextBlock x:Name="BaitText" FontSize="12" TextWrapping="Wrap" Foreground="#8C98AE" IsTextSelectionEnabled="True" AutomationProperties.AutomationId="BaitText" />
+                        </StackPanel>
+                    </Expander>
                 </StackPanel>
             </Grid>
         </Border>
@@ -124,6 +134,25 @@
                 </Border>
             </ScrollViewer>
         </Grid>
+
+        <!-- "I think I was hacked": calm steps, the network settings, and an evidence pack on the Desktop (nothing is sent) -->
+        <ScrollViewer x:Name="HelpPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="12">
+                <TextBlock x:Name="HelpIntro" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="#EEF1F6" />
+                <TextBlock x:Name="Help1" FontSize="14" TextWrapping="Wrap" Foreground="#C9D1DF" />
+                <Button x:Name="HelpOffline" Click="OnHelpOffline" Padding="16,8" AutomationProperties.AutomationId="HelpOffline" />
+                <TextBlock x:Name="Help2" FontSize="14" TextWrapping="Wrap" Foreground="#C9D1DF" />
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <Button x:Name="HelpEvidence" Click="OnHelpEvidence" Background="#D9B45A" Foreground="#1A1405" Padding="16,8" FontWeight="SemiBold" AutomationProperties.AutomationId="HelpEvidence" />
+                    <Button x:Name="HelpOpen" Click="OnHelpOpen" Padding="16,8" IsEnabled="False" AutomationProperties.AutomationId="HelpOpen" />
+                    <ProgressRing x:Name="HelpBusy" IsActive="False" Width="24" Height="24" Foreground="#D9B45A" />
+                </StackPanel>
+                <TextBlock x:Name="HelpStatus" FontSize="12" TextWrapping="Wrap" Foreground="#9AA6BC" IsTextSelectionEnabled="True" AutomationProperties.AutomationId="HelpStatus" />
+                <TextBlock x:Name="Help3" FontSize="14" TextWrapping="Wrap" Foreground="#C9D1DF" />
+                <TextBlock x:Name="Help4" FontSize="14" TextWrapping="Wrap" Foreground="#C9D1DF" />
+                <TextBlock x:Name="Help5" FontSize="14" TextWrapping="Wrap" Foreground="#C9D1DF" />
+            </StackPanel>
+        </ScrollViewer>
         </Grid>
     </Grid>
 </Window>

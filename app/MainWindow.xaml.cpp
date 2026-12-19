@@ -131,11 +131,14 @@ namespace winrt::HorusShield::implementation
             const std::string l = j.value("lang", std::string());
             m_lang = l == "ar" ? horus::ui::AR : l == "en" ? horus::ui::EN : l == "eg" ? horus::ui::EG : m_lang;
             m_online = j.value("online", false) == true;
+            m_kids = j.value("kids", false) == true;
         }
         catch (...) {}
         m_report = loadNewest();
         LangBox().SelectedIndex(static_cast<int>(m_lang));
         LinkOnline().IsOn(m_online);
+        KidsSwitch().IsOn(m_kids);
+        try { m_baitPath = wide(nlohmann::json::parse(slurp(appDir() / L"bait.json")).value("path", std::string())); } catch (...) {}
         m_ready = true;
         ApplyLanguage();
     }
@@ -155,12 +158,116 @@ namespace winrt::HorusShield::implementation
         std::error_code ec;
         fs::create_directories(appDir(), ec);
         std::ofstream o(appDir() / L"ui.json", std::ios::binary | std::ios::trunc);
-        o << "{\"lang\":\"" << (m_lang == horus::ui::AR ? "ar" : m_lang == horus::ui::EN ? "en" : "eg") << "\",\"online\":" << (m_online ? "true" : "false") << "}";
+        o << "{\"lang\":\"" << (m_lang == horus::ui::AR ? "ar" : m_lang == horus::ui::EN ? "en" : "eg") << "\",\"online\":" << (m_online ? "true" : "false")
+          << ",\"kids\":" << (m_kids ? "true" : "false") << "}";
     }
 
     void MainWindow::OnTabPc(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(0); }
     void MainWindow::OnTabMsg(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(1); }
     void MainWindow::OnTabLink(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(2); }
+    void MainWindow::OnTabHelp(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(3); }
+
+    void MainWindow::OnKids(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        if (!m_ready) return;
+        m_kids = KidsSwitch().IsOn();
+        SaveLanguage();
+    }
+
+    void MainWindow::RunScanner(std::wstring args, std::function<void(int)> done)
+    {
+        wchar_t exe[MAX_PATH];
+        GetModuleFileNameW(nullptr, exe, MAX_PATH);
+        const std::wstring scanner = (fs::path(exe).parent_path() / L"horus-scan.exe").wstring();
+        auto dq = DispatcherQueue();
+        std::thread([dq, scanner, args, done] {
+            SHELLEXECUTEINFOW sei{};
+            sei.cbSize = sizeof sei;
+            sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+            sei.lpVerb = L"open";   // as the person, never elevated
+            sei.lpFile = scanner.c_str();
+            sei.lpParameters = args.c_str();
+            sei.nShow = SW_HIDE;
+            int code = -1;
+            if (ShellExecuteExW(&sei) && sei.hProcess)
+            {
+                WaitForSingleObject(sei.hProcess, INFINITE);
+                DWORD c = 1;
+                GetExitCodeProcess(sei.hProcess, &c);
+                CloseHandle(sei.hProcess);
+                code = static_cast<int>(c);
+            }
+            dq.TryEnqueue([done, code] { done(code); });
+        }).detach();
+    }
+
+    void MainWindow::OnBait(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        BaitButton().IsEnabled(false);
+        auto self = get_strong();
+        RunScanner(L"--place-bait", [self](int code) {
+            self->m_baitFailed = code != 0;
+            try { self->m_baitPath = wide(nlohmann::json::parse(slurp(appDir() / L"bait.json")).value("path", std::string())); } catch (...) {}
+            self->RenderTools();
+        });
+    }
+
+    void MainWindow::OnHelpOffline(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        ShellExecuteW(nullptr, L"open", L"ms-settings:network-airplanemode", nullptr, nullptr, SW_SHOWNORMAL);
+    }
+
+    void MainWindow::OnHelpEvidence(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        if (m_helpBusy) return;
+        wchar_t* p = nullptr;
+        std::wstring desk;
+        if (SHGetKnownFolderPath(FOLDERID_Desktop, 0, nullptr, &p) == S_OK) desk = p;
+        CoTaskMemFree(p);
+        if (desk.empty()) { m_helpState = 2; RenderTools(); return; }
+        // the scanner reads its arguments in the ANSI code page: give it the short (8.3) form of a non-English user folder
+        wchar_t shortPath[MAX_PATH];
+        const DWORD n = GetShortPathNameW(desk.c_str(), shortPath, MAX_PATH);
+        const std::wstring arg = (n > 0 && n < MAX_PATH) ? std::wstring(shortPath, n) : desk;
+        m_helpBusy = true;
+        m_helpState = 0;
+        RenderTools();
+        auto self = get_strong();
+        RunScanner(L"--evidence \"" + arg + L"\"", [self, desk](int code) {
+            self->m_helpBusy = false;
+            // the newest HorusShield-evidence-* folder on the Desktop is the one just made
+            std::error_code ec;
+            fs::path best;
+            for (const auto& e : fs::directory_iterator(desk, ec))
+                if (e.is_directory(ec) && e.path().filename().wstring().rfind(L"HorusShield-evidence-", 0) == 0 && e.path().filename() > best.filename()) best = e.path();
+            if (code == 0 && !best.empty() && fs::exists(best / L"manifest.sha256", ec)) { self->m_helpState = 1; self->m_evidence = best.wstring(); }
+            else self->m_helpState = 2;
+            self->m_report = loadNewest();   // the pack's scan is also the newest report
+            self->Render();
+            self->RenderTools();
+        });
+    }
+
+    void MainWindow::OnHelpOpen(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        if (!m_evidence.empty()) ShellExecuteW(nullptr, L"open", m_evidence.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    }
+
+    void MainWindow::RenderTools()
+    {
+        using namespace horus::ui;
+        BaitButton().IsEnabled(true);
+        BaitText().Text(m_baitFailed ? std::wstring(T(m_lang, S_BaitFailed))
+                        : !m_baitPath.empty() ? std::wstring(T(m_lang, S_BaitPlaced)) + m_baitPath
+                        : std::wstring(T(m_lang, S_BaitText)));
+        HelpBusy().IsActive(m_helpBusy);
+        HelpEvidence().IsEnabled(!m_helpBusy);
+        HelpOpen().IsEnabled(m_helpState == 1);
+        HelpStatus().Text(m_helpBusy ? std::wstring(T(m_lang, S_HelpWorking))
+                          : m_helpState == 1 ? std::wstring(T(m_lang, S_HelpDone)) + m_evidence
+                          : m_helpState == 2 ? std::wstring(T(m_lang, S_HelpFailed)) : std::wstring());
+    }
+
 
     void MainWindow::ShowPage(int page)
     {
@@ -168,6 +275,7 @@ namespace winrt::HorusShield::implementation
         PcPage().Visibility(page == 0 ? Visibility::Visible : Visibility::Collapsed);
         MsgPage().Visibility(page == 1 ? Visibility::Visible : Visibility::Collapsed);
         LinkPage().Visibility(page == 2 ? Visibility::Visible : Visibility::Collapsed);
+        HelpPage().Visibility(page == 3 ? Visibility::Visible : Visibility::Collapsed);
         // the open tab in gold, the others plain
         auto paint = [](Button const& b, bool on) {
             b.Background(on ? brush(0xD9, 0xB4, 0x5A) : brush(0x16, 0x22, 0x3A));
@@ -176,6 +284,7 @@ namespace winrt::HorusShield::implementation
         paint(TabPc(), page == 0);
         paint(TabMsg(), page == 1);
         paint(TabLink(), page == 2);
+        paint(TabHelp(), page == 3);
         if (page == 1) MsgBox().Focus(FocusState::Programmatic);
         if (page == 2) LinkBox().Focus(FocusState::Programmatic);
     }
@@ -482,14 +591,15 @@ namespace winrt::HorusShield::implementation
         const std::wstring scanner = (fs::path(exe).parent_path() / L"horus-scan.exe").wstring();
         auto dq = DispatcherQueue();
         auto weak = get_weak();
-        std::thread([weak, dq, scanner, elevated] {
+        const std::wstring args = m_kids ? L"--update-intel --kids" : L"--update-intel";
+        std::thread([weak, dq, scanner, elevated, args] {
             // horus-scan.exe only reads; --update-intel fetches the public signed threat pack (nothing about the person is sent)
             SHELLEXECUTEINFOW sei{};
             sei.cbSize = sizeof sei;
             sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
             sei.lpVerb = elevated ? L"runas" : L"open";
             sei.lpFile = scanner.c_str();
-            sei.lpParameters = L"--update-intel";
+            sei.lpParameters = args.c_str();
             sei.nShow = SW_HIDE;
             int outcome = 1;
             if (ShellExecuteExW(&sei) && sei.hProcess)
@@ -540,6 +650,21 @@ namespace winrt::HorusShield::implementation
         LinkCheckButton().Content(box_value(T(m_lang, S_LinkCheck)));
         LinkPasteButton().Content(box_value(T(m_lang, S_LinkPaste)));
         LinkQrButton().Content(box_value(T(m_lang, S_QrButton)));
+        ToolsBox().Header(box_value(T(m_lang, S_ToolsHeader)));
+        KidsSwitch().Header(box_value(T(m_lang, S_KidsSwitch)));
+        KidsText().Text(T(m_lang, S_KidsText));
+        BaitButton().Content(box_value(T(m_lang, S_BaitButton)));
+        TabHelp().Content(box_value(T(m_lang, S_TabHelp)));
+        HelpIntro().Text(T(m_lang, S_HelpIntro));
+        Help1().Text(T(m_lang, S_Help1));
+        Help2().Text(T(m_lang, S_Help2));
+        Help3().Text(T(m_lang, S_Help3));
+        Help4().Text(T(m_lang, S_Help4));
+        Help5().Text(T(m_lang, S_Help5));
+        HelpOffline().Content(box_value(T(m_lang, S_HelpOffline)));
+        HelpEvidence().Content(box_value(T(m_lang, S_HelpEvidence)));
+        HelpOpen().Content(box_value(T(m_lang, S_HelpOpen)));
+        RenderTools();
         LinkOnline().Header(box_value(T(m_lang, S_LinkOnline)));
         LinkOnlineText().Text(T(m_lang, S_LinkOnlineText));
         ShowPage(m_page);

@@ -148,6 +148,44 @@ function OnlineCheck($p, $win) {
     $tp.Toggle(); Start-Sleep 1
     if (-not ((Get-Content (Join-Path $appDir 'ui.json') -Raw) -match '"online":false')) { throw "Turning online off was not remembered" }
 }
+# the PC tab's tools and the "I think I was hacked" page (Egyptian Arabic pass): kids mode is remembered, the bait file is
+# placed in Documents with its record, and the evidence pack lands on the Desktop with a manifest whose hashes match
+function ToolsAndHelp($p, $win) {
+    $tb = Find $win 'ToolsBox'; if (-not $tb) { throw "ToolsBox not found" }
+    $tb.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand(); Start-Sleep 1
+    $ks = (Find $win 'KidsSwitch').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+    if ($ks.Current.ToggleState -ne 'Off') { throw "Kids mode is on by default" }
+    $ks.Toggle(); Start-Sleep 1
+    if (-not ((Get-Content (Join-Path $appDir 'ui.json') -Raw) -match '"kids":true')) { throw "Kids mode was not remembered" }
+    $ks.Toggle(); Start-Sleep 1
+    Press $win 'BaitButton'
+    for ($i = 0; $i -lt 30 -and -not ((Text $win 'BaitText') -like 'ملف الطُعم موجود هنا: *'); $i++) { Start-Sleep 1 }
+    $bt = Text $win 'BaitText'
+    Write-Host "bait: $bt"
+    $bp = $bt.Substring('ملف الطُعم موجود هنا: '.Length)
+    if (-not (Test-Path -LiteralPath $bp)) { throw "The bait file is not where the app says ($bp)" }
+    if (-not (Test-Path (Join-Path $appDir 'bait.json'))) { throw "The bait file's record was not written" }
+    Shot $p '8-eg-tools'
+    Press $win 'TabHelp'
+    if ((Find $win 'HelpOpen').Current.IsEnabled) { throw "Open the evidence folder is enabled before a pack exists" }
+    Press $win 'HelpEvidence'
+    $done = 'ملف الأدلة اتعمل هنا (ومعاه بصمة SHA-256 لكل ملف): '
+    for ($i = 0; $i -lt 400 -and -not ((Text $win 'HelpStatus') -like "$done*"); $i++) { Start-Sleep 1 }
+    $hs = Text $win 'HelpStatus'
+    Write-Host "evidence: $hs"
+    if (-not ($hs -like "$done*")) { throw "No evidence pack after the wait: $hs" }
+    $dir = $hs.Substring($done.Length)
+    $man = Join-Path $dir 'manifest.sha256'
+    if (-not (Test-Path -LiteralPath $man)) { throw "The evidence pack has no manifest" }
+    foreach ($line in Get-Content -LiteralPath $man) {
+        if ($line -notmatch '^([0-9a-f]{64})\s+\*?(.+)$') { continue }
+        $h = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $dir $Matches[2])).Hash.ToLower()
+        if ($h -ne $Matches[1]) { throw "Evidence file $($Matches[2]) does not match its hash" }
+    }
+    if (-not (Find $win 'HelpOpen').Current.IsEnabled) { throw "Open the evidence folder stays disabled after the pack" }
+    Shot $p '9-eg-help'
+    Press $win 'TabPc'
+}
 function Shot($p, [string]$name) {
     [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Start-Sleep 1
     $r = New-Object W+RECT; [W]::GetWindowRect($p.MainWindowHandle, [ref]$r) | Out-Null
@@ -203,6 +241,7 @@ CardsMatch $win 'eg'
 Shot $p '2-eg-after'
 MessageTab $p $win 'eg'
 LinkTab $p $win 'eg'
+ToolsAndHelp $p $win
 Stop-Process $p -Force
 
 # 3. the same report in MSA and English: headline in that language, nothing claims "protected"
