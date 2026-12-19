@@ -4,7 +4,11 @@
 #include "lang.h"
 
 #include <cstdio>
+#include <chrono>
+#include <ctime>
+#include <map>
 #include <string>
+#include <vector>
 
 static int failed = 0, passed = 0;
 #define CHECK(cond) do { if (cond) ++passed; else { ++failed; std::printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond); } } while (0)
@@ -121,6 +125,79 @@ int main() {
     CHECK(hasSignal(url::check("https://banque-misr-eg.top", pack), "warn", "contains «Banque Misr»"));   // the English text names the brand in English
     // a link inside a message is found first
     CHECK(url::check("ادخل على nbe-eg.verify-account.top/login دلوقتي", pack).domain == "verify-account.top");
+    // ---- online: a stand-in network that records every request
+    struct FakeNet : url::Net {
+        std::map<std::string, std::vector<std::string>> dns;
+        std::map<std::string, Response> web;   // "METHOD url"
+        mutable std::vector<std::string> asked;
+        std::vector<std::string> resolve(const std::string& h) const override { auto it = dns.find(h); return it == dns.end() ? std::vector<std::string>{} : it->second; }
+        Response request(const std::string& m, const std::string& u, const std::string&, size_t, bool) const override {
+            asked.push_back(m + " " + u);
+            auto it = web.find(m + " " + u);
+            return it == web.end() ? Response{} : it->second;
+        }
+    };
+    auto rdap = [](int daysAgo) {
+        const auto now = std::chrono::system_clock::now() - std::chrono::hours(24 * daysAgo);
+        const std::time_t t = std::chrono::system_clock::to_time_t(now);
+        char d[16];
+        std::strftime(d, sizeof d, "%Y-%m-%d", std::gmtime(&t));
+        return std::string("{\"events\":[{\"eventAction\":\"registration\",\"eventDate\":\"") + d + "T00:00:00Z\"}]}";
+    };
+    // the local-target guard: private, loopback, link-local, carrier-NAT, unique-local, mapped; public stays public
+    CHECK(url::privateAddress("192.168.1.1") && url::privateAddress("10.2.3.4") && url::privateAddress("172.20.0.1") && url::privateAddress("127.0.0.1"));
+    CHECK(url::privateAddress("169.254.1.1") && url::privateAddress("100.64.0.1") && url::privateAddress("0.0.0.0") && url::privateAddress("224.0.0.1"));
+    CHECK(url::privateAddress("::1") && url::privateAddress("fe80::1") && url::privateAddress("fd00::5") && url::privateAddress("::ffff:192.168.0.1") && url::privateAddress("not an ip"));
+    CHECK(!url::privateAddress("8.8.8.8") && !url::privateAddress("172.32.0.1") && !url::privateAddress("2606:4700::1111") && !url::privateAddress("100.128.0.1"));
+    {
+        FakeNet n;
+        n.dns["short.example"] = {"93.184.216.34"};
+        n.dns["router.example"] = {"192.168.1.1"};
+        n.web["HEAD https://short.example/x"] = {true, 302, true, "http://router.example/admin", "", ""};
+        const auto r = url::check("https://short.example/x", pack, &n);
+        CHECK(r.reach == "local" && r.chain.size() == 2 && hasSignal(r, "warn", "local network"));
+        bool touchedRouter = false;
+        for (const auto& q : n.asked) touchedRouter = touchedRouter || q.find("router.example") != std::string::npos;
+        CHECK(!touchedRouter);   // never connected to the private address, not even for its age or page
+        CHECK(url::targetKind("printer.local", n) == "local" && url::targetKind("nowhere.example", n) == "unresolved");
+    }
+    {
+        // a short link that redirects to a young look-alike page asking for the NBE password: danger, with the page's own words
+        FakeNet n;
+        n.dns["bit.ly"] = {"67.199.248.10"};
+        n.dns["nbe-secure.top"] = {"203.0.113.50"};
+        n.web["HEAD https://bit.ly/abc"] = {true, 301, true, "https://nbe-secure.top/login", "", ""};
+        n.web["HEAD https://nbe-secure.top/login"] = {true, 200, false, "", "text/html", ""};
+        n.web["GET https://rdap.org/domain/nbe-secure.top"] = {true, 200, false, "", "application/rdap+json", rdap(5)};
+        n.web["GET https://nbe-secure.top/login"] = {true, 200, false, "", "text/html; charset=utf-8",
+            "<html><title>البنك الأهلي المصري</title><body><form><input name=user><input type=\"password\" name=pw></form></body></html>"};
+        const auto r = url::check("https://bit.ly/abc", pack, &n);
+        CHECK(r.reach == "ok" && r.finalUrl == "https://nbe-secure.top/login" && r.ageDays == 5 && r.pageRead);
+        CHECK(hasSignal(r, "warn", "registered only 5 days ago") && hasSignal(r, "bad", "presents itself as «NBE» and asks for a password") && hasSignal(r, "note", "redirects you"));
+        CHECK(r.verdict == "danger" && langs(r));
+    }
+    {
+        // a popular site registered last month is not called trusted; an old one is
+        FakeNet n;
+        n.dns["cnn.com"] = {"151.101.1.67"};
+        n.web["HEAD https://cnn.com"] = {true, 200, false, "", "text/html", ""};
+        n.web["GET https://rdap.org/domain/cnn.com"] = {true, 200, false, "", "", rdap(40)};
+        CHECK(url::check("https://cnn.com", pack, &n).verdict == "unknown");
+        n.web["GET https://rdap.org/domain/cnn.com"] = {true, 200, false, "", "", rdap(9000)};
+        CHECK(url::check("https://cnn.com", pack, &n).verdict == "trusted");
+        n.dns.erase("cnn.com");
+        const auto down = url::check("https://cnn.com", pack, &n);
+        CHECK(down.reach == "unreachable" && hasSignal(down, "note", "did not answer"));
+    }
+    // reading a page: a card form, a code field, a brand only in a footer link does not count
+    {
+        const auto card = url::readPage("<form><input autocomplete=cc-number></form>");
+        const auto code = url::readPage("<form><input autocomplete=one-time-code></form>");
+        const auto fb = url::readPage("<html><body>shop<footer><a href=x>Facebook</a></footer><input type=password></body></html>");
+        CHECK(card.card && !card.password && code.code && fb.password && fb.brand.empty());
+        CHECK(url::readPage("<title>Vodafone Cash</title><form><input type=password></form>").brand == "Vodafone");
+        CHECK(url::ageFromRdap("{\"events\":[]}") == -1 && url::ageFromRdap("not json") == -1);
+    }
     // every signal in the three languages
     bool all = true;
     for (const char* u : {"https://nbe-eg.verify-account.top/login", "https://evil-login.top/a", "http://203.0.113.9/x.exe", "https://login-wallet-verify.pages.dev",
