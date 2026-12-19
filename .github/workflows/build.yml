@@ -226,6 +226,12 @@ jobs:
             Write-Host "defender exclusion caught"
           } else { Write-Host "Defender not running on this runner: exclusion check skipped" }
           Write-Host "firewall rule caught"
+          # kids mode: the runner's account is an administrator, which a child's account must not be; and the normal scan
+          # (not a child's PC) does not judge it
+          $kf = (& $exe --no-save --kids) -join "`n" | ConvertFrom-Json
+          if (-not ($kf.findings | Where-Object { $_.key -eq 'kids-admin' -and $_.sev -eq 'high' })) { Write-Error "Kids mode did not see the administrator account"; exit 1 }
+          if ($f.findings | Where-Object { $_.key -like 'kids-*' }) { Write-Error "Kids checks ran without kids mode"; exit 1 }
+          Write-Host "kids mode: $(($kf.findings | Where-Object { $_.key -like 'kids-*' }).key -join ', ')"
           # drivers were read and hashed against the pack, and the planted unsigned driver was caught
           $dl = (Select-String -Path inventory.txt -Pattern '^drivers\t').Line; Write-Host $dl
           if ([int]([regex]::Match($dl, 'count=(\d+)').Groups[1].Value) -lt 50) { Write-Error "Too few drivers read"; exit 1 }

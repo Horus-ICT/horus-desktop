@@ -8,6 +8,8 @@
 #include "horus/report.h"
 #include "horus/msg.h"
 #include "horus/url.h"
+#include "horus/kids.h"
+#include "../core/win/kids_win.h"
 
 #include <algorithm>
 #include <ctime>
@@ -59,12 +61,13 @@ static void saveReport(const stdfs::path& dir, const std::string& stamp, const s
 
 int main(int argc, char** argv) {
     SetConsoleOutputCP(CP_UTF8);
-    bool inventory = false, updateIntel = false, noSave = false;
+    bool inventory = false, updateIntel = false, noSave = false, kidsMode = false;
     std::string checkLink;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--inventory") == 0) inventory = true;
         else if (std::strcmp(argv[i], "--update-intel") == 0) updateIntel = true;   // the only internet call: GET the public pack, nothing sent
         else if (std::strcmp(argv[i], "--no-save") == 0) noSave = true;
+        else if (std::strcmp(argv[i], "--kids") == 0) kidsMode = true;   // this is a child's PC: add kids mode's checks
         else if (std::strcmp(argv[i], "--check-link") == 0 && i + 1 < argc) checkLink = argv[++i];   // judged offline, nothing opened or sent
         else if (std::strcmp(argv[i], "--check-message") == 0 && i + 1 < argc) {
             // a pasted message, read from a UTF-8 file: judged on the computer, nothing scanned, nothing sent
@@ -184,6 +187,15 @@ int main(int argc, char** argv) {
     fs.insert(fs.end(), fwf.begin(), fwf.end());
     auto hosts = horus::checkScriptHosts(items);
     fs.insert(fs.end(), hosts.begin(), hosts.end());
+    if (kidsMode) {
+        horus::kids::State ks;
+        for (const auto& a : accts) if (a.sid == mySid) { ks.childIsAdmin = a.admin; ks.childAccount = a.name; }
+        ks.dnsServers = net.dnsServers;
+        ks.apps = apps;
+        ks.browserDns = horus::win::browserDns();
+        auto kf = horus::kids::check(ks);
+        fs.insert(fs.end(), kf.begin(), kf.end());
+    }
     // the person's allow list: finding keys and SHA-256 hashes only; strong indicators cannot be hidden by it
     std::string allowErr;
     const std::string allowText = slurp(appDir() / "allowlist.json");
