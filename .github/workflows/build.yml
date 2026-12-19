@@ -114,11 +114,33 @@ jobs:
           if ($fake.verdict -ne 'danger' -or -not $fake.signals[0].text.eg -or -not $fake.signals[0].text.ar) { Write-Error "The fake bank link was not called danger"; exit 1 }
           if ($bank.verdict -ne 'trusted' -or $pop.verdict -ne 'trusted') { Write-Error "An official or popular site was not trusted (popular list read from the pack?)"; exit 1 }
           if ($bad.ok) { Write-Error "javascript: was taken as a link"; exit 1 }
+          # online (only with --online): redirects followed with header requests, the domain's age from RDAP, the page read
+          # as text; and never a connection to this PC or the local network
+          function O([string]$u) { (& $exe --check-link $u --online) -join "`n" | ConvertFrom-Json }
+          $gh = O "http://wikipedia.org/"; $lh = O "http://localhost:8080/admin"; $lo = O "http://127.0.0.1:1/"
+          Write-Host "wikipedia online: $($gh.verdict) reach=$($gh.reach) chain=$($gh.chain -join ' -> ') age=$($gh.ageDays) page=$($gh.pageRead)"
+          Write-Host "localhost: reach=$($lh.reach); 127.0.0.1: reach=$($lo.reach)"
+          if ($gh.reach -ne 'ok' -or $gh.chain.Count -lt 2 -or $gh.finalUrl -notmatch '^https://(www\.)?wikipedia.org') { Write-Error "Redirects were not followed"; exit 1 }
+          if ($gh.ageDays -lt 3650) { Write-Error "The domain's age was not read from RDAP"; exit 1 }
+          if ($gh.verdict -ne 'trusted') { Write-Error "wikipedia.org online was not trusted (github.com would not be: anyone can publish there)" ; exit 1 }
+          if ($lh.reach -ne 'local' -or $lo.reach -ne 'local') { Write-Error "The local-target guard let a private address through"; exit 1 }
+          $off = L "https://github.com"
+          if ($off.reach -ne 'skipped' -or $off.pageRead) { Write-Error "Without --online something was opened"; exit 1 }
       # two harmless test tasks shaped like malware persistence (an encoded PowerShell that prints a word, a VBS from Temp
       # that does not exist); they are never run (one-time trigger far ahead) and are removed after the scan
       - name: Plant test tasks
         shell: pwsh
         run: |
+          # a folder shaped like a flash drive a USB worm went through: the person's folder hidden, a shortcut with its name
+          # that runs cmd, a program named like a PDF, an autorun.inf with a command (nothing here is ever run)
+          $u = Join-Path $env:RUNNER_TEMP 'horus-usb'
+          New-Item -ItemType Directory -Force "$u\Documents" | Out-Null
+          (Get-Item "$u\Documents").Attributes = 'Hidden, System, Directory'
+          $sh = (New-Object -ComObject WScript.Shell).CreateShortcut("$u\Documents.lnk")
+          $sh.TargetPath = "$env:SystemRoot\System32\cmd.exe"; $sh.Arguments = '/c start Documents & echo horus-test'; $sh.Save()
+          Set-Content "$u\invoice.pdf.exe" 'not a program, horus test' -Encoding ascii
+          Set-Content "$u\autorun.inf" "[autorun]`r`nopen=RECYCLER\run.exe`r`nicon=drive.ico" -Encoding ascii
+          Set-Content "$u\CV.docx" 'a document' -Encoding ascii
           $enc = 'VwByAGkAdABlAC0ATwB1AHQAcAB1AHQAIABoAG8AcgB1AHMALQB0AGUAcwB0AA=='   # Write-Output horus-test
           schtasks /Create /F /RU SYSTEM /SC ONCE /SD 01/01/2030 /ST 00:00 /TN "HorusTest\Enc" /TR "powershell.exe -NoProfile -WindowStyle Hidden -EncodedCommand $enc"
           schtasks /Create /F /RU SYSTEM /SC ONCE /SD 01/01/2030 /ST 00:00 /TN "HorusTest\Vbs" /TR "wscript.exe //B $env:TEMP\horus-test.vbs"
@@ -250,6 +272,18 @@ jobs:
             if ((Get-FileHash -Algorithm SHA256 (Join-Path $ev.FullName $n)).Hash.ToLower() -ne $h) { Write-Error "Evidence file $n does not match its SHA-256"; exit 1 }
           }
           Write-Host "evidence pack: $($lines.Count) files, all match manifest.sha256"
+          # kids mode: the runner's account is an administrator, which a child's account must not be; and the normal scan
+          # (not a child's PC) does not judge it
+          $kf = (& $exe --no-save --kids) -join "`n" | ConvertFrom-Json
+          if (-not ($kf.findings | Where-Object { $_.key -eq 'kids-admin' -and $_.sev -eq 'high' })) { Write-Error "Kids mode did not see the administrator account"; exit 1 }
+          if ($f.findings | Where-Object { $_.key -like 'kids-*' }) { Write-Error "Kids checks ran without kids mode"; exit 1 }
+          Write-Host "kids mode: $(($kf.findings | Where-Object { $_.key -like 'kids-*' }).key -join ', ')"
+          # the USB worm signs in the planted folder, read as if it were a flash drive
+          $uf = (& $exe --no-save --usb-root (Join-Path $env:RUNNER_TEMP 'horus-usb')) -join "`n" | ConvertFrom-Json
+          $want = 'usb-shortcut:TEST::Documents.lnk', 'usb-double-ext:TEST::invoice.pdf.exe', 'usb-autorun:TEST:'
+          foreach ($k in $want) { if (-not ($uf.findings | Where-Object { $_.key -eq $k })) { Write-Error "USB sign not caught: $k"; exit 1 } }
+          if ($uf.findings | Where-Object { $_.key -like 'usb-*' -and ($_.evidence -join ' ') -match 'CV.docx' }) { Write-Error "A document on the drive was flagged"; exit 1 }
+          Write-Host "USB worm signs caught: $($want -join ', ')"
           # drivers were read and hashed against the pack, and the planted unsigned driver was caught
           $dl = (Select-String -Path inventory.txt -Pattern '^drivers\t').Line; Write-Host $dl
           if ([int]([regex]::Match($dl, 'count=(\d+)').Groups[1].Value) -lt 50) { Write-Error "Too few drivers read"; exit 1 }
