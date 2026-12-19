@@ -80,6 +80,15 @@ jobs:
           Write-Host $line
           if ($line -notmatch 'loaded=1' -or $line -notmatch 'note=updated') { Write-Error "The intel pack was not downloaded and verified"; exit 1 }
           if ([int]([regex]::Match($line, 'drivers=(\d+)').Groups[1].Value) -lt 1000) { Write-Error "Pack parsed without its driver list"; exit 1 }
+          if ($line -notmatch 'popularfile=1') { Write-Error "The monthly popular list was not downloaded, verified against the pack and used"; exit 1 }
+          # a popular.bin that does not match the signed pack is not used: the pack's inline list takes its place
+          $pb = Join-Path $env:LOCALAPPDATA 'HorusShield\intel\popular.bin'
+          Copy-Item $pb "$pb.good"
+          $b = [IO.File]::ReadAllBytes($pb); $b[100] = $b[100] -bxor 1; [IO.File]::WriteAllBytes($pb, $b)
+          $line2 = (& $exe --inventory | Select-String '^intel\t').Line
+          if ($line2 -notmatch 'loaded=1' -or $line2 -notmatch 'popularfile=0') { Write-Error "A changed popular.bin was used"; exit 1 }
+          Move-Item -Force "$pb.good" $pb
+          Write-Host "popular list: verified, a changed copy refused"
           $line = (& $exe --inventory | Select-String '^intel\t').Line
           if ($line -notmatch 'loaded=1') { Write-Error "Cached pack not loaded"; exit 1 }
           $f = Join-Path $env:LOCALAPPDATA 'HorusShield\intel\horus-intel.json'

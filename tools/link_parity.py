@@ -3,7 +3,7 @@
 so CI can run it, offline, on the same benchmark links and the same threat pack as the Windows port and require the
 same verdict, domain and signal counts on every link.
 
-usage: link_parity.py <horus-mobile checkout> <horus-intel.json> <out dir>
+usage: link_parity.py <horus-mobile checkout> <horus-intel.json> <out dir> [popular.bin]
 Writes <out dir>/*.kt (UrlCheck.kt unchanged; Signal, L, UrlResult, IntelData, Bloom and the org.json class it names
 as small stand-ins; the text is not compared, only the judgement) and <out dir>/intel.tsv: the pack's lists the link
 check reads, extracted exactly as the phone's Intel.parseSubset reads them.
@@ -14,6 +14,7 @@ import re
 import sys
 
 mobile, pack_path, out = sys.argv[1], sys.argv[2], sys.argv[3]
+popular_bin = sys.argv[4] if len(sys.argv) > 4 else None
 src = os.path.join(mobile, "app/src/main/java/com/horusict/shield")
 os.makedirs(out, exist_ok=True)
 
@@ -103,9 +104,22 @@ for x in (p.get("community") or {}).get("domains") or []:
     d = str((x or {}).get("d", "")).lower()
     if "." in d:
         lines.append(f"com\t{d}")
+popular_line = None
+if popular_bin:
+    # the phone's popularFrom: popular.bin replaces the inline list only if its SHA-256 and size match the pack
+    import base64, hashlib
+    meta = p.get("popularFile") or {}
+    data = open(popular_bin, "rb").read()
+    if hashlib.sha256(data).hexdigest() == meta.get("sha256") and meta.get("m", 0) % 8 == 0 and len(data) == meta.get("m", 0) // 8 and 1 <= meta.get("k", 0) <= 32:
+        popular_line = f"pop\t{meta['m']}\t{meta['k']}\t{base64.b64encode(data).decode()}"
+        print("popular.bin matches the pack, used")
+    else:
+        print("popular.bin does not match the pack, ignored")
 for key, tag in (("phishing", "phish"), ("popular", "pop")):
     b = p.get(key)
-    if isinstance(b, dict) and "bits" in b:
+    if tag == "pop" and popular_line:
+        lines.append(popular_line)
+    elif isinstance(b, dict) and "bits" in b:
         lines.append(f"{tag}\t{b['m']}\t{b['k']}\t{b['bits'].replace(chr(10), '')}")
 with open(os.path.join(out, "intel.tsv"), "w", encoding="utf-8") as f:
     f.write("\n".join(lines) + "\n")

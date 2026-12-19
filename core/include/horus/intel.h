@@ -91,11 +91,22 @@ struct Pack {
     std::set<std::string> communityDomains;           // scam sites users reported and the Horus team confirmed
     Bloom phishing;                                   // active phishing domains (phishunt.io, kept 30 days)
     Bloom popular;                                    // the most visited domains; only ever used to call a site well known
+    // the monthly popular.bin (about 1.5 million domains), described by the signed pack: used in place of [popular]
+    // only when its SHA-256 and size match (popularFrom)
+    std::string popularFileSha256;
+    uint64_t popularFileM = 0;
+    int popularFileK = 0;
     bool loaded = false;
 };
 
 /** Parses a pack's JSON (already verified). Throws std::exception on malformed input; schema must be 1. */
 Pack parse(const std::string& json);
+
+/**
+ * The monthly popular list as a Bloom filter, or an empty one unless [bits] is exactly what the signed pack described:
+ * the same SHA-256 (64 lowercase hex characters), m bits in m / 8 bytes, 1 <= k <= 32. The Android app's popularFrom.
+ */
+Bloom popularFrom(const std::string& sha256Hex, uint64_t m, int k, const std::string& bits);
 
 /** SHA-256 of bytes, portable (the Windows collectors use BCrypt for files). */
 std::array<uint8_t, 32> sha256(const std::string& data);

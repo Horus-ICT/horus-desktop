@@ -3,7 +3,7 @@
 // reach (always "skipped": nothing is opened), domain, in-phishing-list 0/1, bad, warn, note counts, page read (0),
 // age (empty), ms, first signal in English. Test tool only: the pack is read without its signature (the shipped
 // scanner verifies it).
-//   link_dump <horus-intel.json | -> <eval-in.tsv>
+//   link_dump <horus-intel.json | -> <eval-in.tsv> [popular.bin]   (used, as on Windows, only if it matches the pack)
 #include "horus/url.h"
 
 #include <cstdio>
@@ -20,6 +20,14 @@ int main(int argc, char** argv) {
         std::stringstream s;
         s << f.rdbuf();
         pack = horus::intel::parse(s.str());
+    }
+    if (argc > 3) {
+        std::ifstream f(argv[3], std::ios::binary);
+        std::stringstream s;
+        s << f.rdbuf();
+        auto b = horus::intel::popularFrom(pack.popularFileSha256, pack.popularFileM, pack.popularFileK, s.str());
+        std::fprintf(stderr, "popular.bin %s\n", b.m > 0 ? "matches the pack, used" : "does not match the pack, ignored");
+        if (b.m > 0) pack.popular = std::move(b);
     }
     std::ifstream in(argv[2], std::ios::binary);
     std::string line;

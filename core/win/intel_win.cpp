@@ -163,6 +163,14 @@ static bool readFile(const std::filesystem::path& p, std::string& out) {
     return true;
 }
 
+/** The cached popular.bin in place of the pack's inline list, when it is exactly the file the verified pack describes. */
+static void usePopularFile(horus::intel::Pack& pack, const std::filesystem::path& dir) {
+    std::string bits;
+    if (pack.popularFileSha256.empty() || !readFile(dir / L"popular.bin", bits)) return;
+    auto b = horus::intel::popularFrom(pack.popularFileSha256, pack.popularFileM, pack.popularFileK, bits);
+    if (b.m > 0) pack.popular = std::move(b);
+}
+
 horus::intel::Pack loadCached(std::string* why) {
     const std::filesystem::path dir = cacheDir();
     std::string data, sig;
@@ -174,7 +182,11 @@ horus::intel::Pack loadCached(std::string* why) {
         if (why) *why = "cached pack failed the signature check, ignored";
         return {};
     }
-    try { return horus::intel::parse(data); } catch (const std::exception& e) { if (why) *why = e.what(); return {}; }
+    try {
+        auto pack = horus::intel::parse(data);
+        usePopularFile(pack, dir);
+        return pack;
+    } catch (const std::exception& e) { if (why) *why = e.what(); return {}; }
 }
 
 horus::intel::Pack update(std::string* why) {
@@ -198,7 +210,25 @@ horus::intel::Pack update(std::string* why) {
                 { std::ofstream o(part, std::ios::binary | std::ios::trunc); o.write(bytes->data(), static_cast<std::streamsize>(bytes->size())); }
                 std::filesystem::rename(part, dir / name, ec);
             }
-            if (why) *why = "updated";
+            // the monthly popular list (about 4 MB), only when the pack names a different one than the cache holds; a bad or
+            // failed download changes nothing (the pack's inline list is used)
+            std::string have;
+            const bool current = readFile(dir / L"popular.bin", have) &&
+                                 horus::intel::popularFrom(pack.popularFileSha256, pack.popularFileM, pack.popularFileK, have).m > 0;
+            std::string popularNote;
+            if (!pack.popularFileSha256.empty() && !current) {
+                try {
+                    const std::string bits = download(std::string(base) + "popular.bin", 16'000'000);
+                    if (horus::intel::popularFrom(pack.popularFileSha256, pack.popularFileM, pack.popularFileK, bits).m > 0) {
+                        const auto part = dir / L"popular.bin.part";
+                        { std::ofstream o(part, std::ios::binary | std::ios::trunc); o.write(bits.data(), static_cast<std::streamsize>(bits.size())); }
+                        std::filesystem::rename(part, dir / L"popular.bin", ec);
+                        popularNote = ", popular list updated";
+                    } else popularNote = ", popular list did not match the pack, ignored";
+                } catch (const std::exception&) { popularNote = ", popular list not downloaded"; }
+            }
+            usePopularFile(pack, dir);
+            if (why) *why = "updated" + popularNote;
             return pack;
         } catch (const std::exception& e) {
             err = e.what();
