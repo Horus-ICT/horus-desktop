@@ -180,6 +180,7 @@ jobs:
           if ($wl.ok -or $wl.why -ne 'not a Run key') { Write-Error "A key that is not a Run key was not refused"; exit 1 }
           $none = (& $exe --fix-run $where 'HorusNoSuchValue') | ConvertFrom-Json
           if ($none.ok) { Write-Error "A missing value was reported as removed"; exit 1 }
+          exit 0   # the refused calls above end with exit code 1 on purpose
       - name: Plant test tasks
         shell: pwsh
         run: |
