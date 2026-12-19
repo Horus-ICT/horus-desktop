@@ -11,6 +11,10 @@
 #include "horus/report.h"
 #include "horus/msg.h"
 #include "horus/url.h"
+#include "horus/bait.h"
+#include "../core/win/bait_win.h"
+#include "horus/kids.h"
+#include "../core/win/kids_win.h"
 #include "horus/usb.h"
 #include "../core/win/usb_win.h"
 
@@ -64,13 +68,20 @@ static void saveReport(const stdfs::path& dir, const std::string& stamp, const s
 
 int main(int argc, char** argv) {
     SetConsoleOutputCP(CP_UTF8);
-    bool inventory = false, updateIntel = false, noSave = false;
-    std::string checkLink, usbRoot, checkQr;
+    bool inventory = false, updateIntel = false, noSave = false, kidsMode = false;
+    std::string checkLink, evidenceDir, usbRoot, checkQr;
     bool online = false;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--inventory") == 0) inventory = true;
         else if (std::strcmp(argv[i], "--update-intel") == 0) updateIntel = true;   // the only internet call: GET the public pack, nothing sent
         else if (std::strcmp(argv[i], "--no-save") == 0) noSave = true;
+        else if (std::strcmp(argv[i], "--evidence") == 0 && i + 1 < argc) evidenceDir = argv[++i];   // also write an evidence pack there
+        else if (std::strcmp(argv[i], "--place-bait") == 0) {   // the person asked for the bait file: the one file written outside Horus's folder
+            const std::string p = horus::win::placeBait();
+            std::printf("{\"placed\":%s,\"path\":%s}\n", p.empty() ? "false" : "true", nlohmann::json(p).dump().c_str());
+            return p.empty() ? 1 : 0;
+        }
+        else if (std::strcmp(argv[i], "--kids") == 0) kidsMode = true;   // this is a child's PC: add kids mode's checks
         else if (std::strcmp(argv[i], "--usb-root") == 0 && i + 1 < argc) usbRoot = argv[++i];   // CI: a folder judged as if it were a flash drive
         else if (std::strcmp(argv[i], "--check-link") == 0 && i + 1 < argc) checkLink = argv[++i];   // judged offline, nothing opened or sent
         else if (std::strcmp(argv[i], "--check-qr") == 0 && i + 1 < argc) checkQr = argv[++i];   // a picture file: the code is read on the PC, nothing inside is opened
@@ -222,6 +233,20 @@ int main(int argc, char** argv) {
     fs.insert(fs.end(), fwf.begin(), fwf.end());
     auto hosts = horus::checkScriptHosts(items);
     fs.insert(fs.end(), hosts.begin(), hosts.end());
+    {
+        const auto br = horus::win::baitRecord();
+        auto bf = horus::bait::check(br, horus::win::baitSeen(br));
+        fs.insert(fs.end(), bf.begin(), bf.end());
+    }
+    if (kidsMode) {
+        horus::kids::State ks;
+        for (const auto& a : accts) if (a.sid == mySid) { ks.childIsAdmin = a.admin; ks.childAccount = a.name; }
+        ks.dnsServers = net.dnsServers;
+        ks.apps = apps;
+        ks.browserDns = horus::win::browserDns();
+        auto kf = horus::kids::check(ks);
+        fs.insert(fs.end(), kf.begin(), kf.end());
+    }
     auto usbf = horus::usb::check(horus::win::usbEntries(usbRoot), pack);
     fs.insert(fs.end(), usbf.begin(), usbf.end());
     // the person's allow list: finding keys and SHA-256 hashes only; strong indicators cannot be hidden by it
@@ -237,6 +262,49 @@ int main(int argc, char** argv) {
     std::snprintf(stamp, sizeof stamp, "%04u%02u%02u-%02u%02u%02u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
     const std::string json = horus::report::toJson(rep, iso);
     if (!noSave) saveReport(reports, stamp, json);
+    if (!evidenceDir.empty()) {
+        // the evidence pack: what was found and everything read, with a SHA-256 for each file, for an expert or the police
+        const stdfs::path dir = stdfs::path(evidenceDir) / (std::string("HorusShield-evidence-") + stamp);
+        std::error_code ec;
+        stdfs::create_directories(dir, ec);
+        auto write = [&](const char* name, const std::string& body) { std::ofstream(dir / name, std::ios::binary | std::ios::trunc) << body; return body; };
+        std::vector<std::pair<std::string, std::string>> files;
+        files.emplace_back("report.json", write("report.json", json));
+        std::string t = "kind\tname\tpath\tsignature\tsigner\tsha256\tcommand\n";
+        auto row = [&](const std::string& kind, const std::string& name, const horus::FileInfo& f, const std::string& cmd) {
+            t += kind + "\t" + name + "\t" + f.path + "\t" + f.signature + "\t" + f.signer + "\t" + f.sha256 + "\t" + cmd + "\n";
+        };
+        for (const auto& it : items) row(it.kind, it.name, it.file, it.command);
+        for (const auto& d : drv) row("driver", d.name, d.file, "");
+        for (const auto& p : procs) row("process", p.name, p.file, p.commandLine);
+        for (const auto& r : recent) row("recent", r.modified, r.file, "");
+        files.emplace_back("files.tsv", write("files.tsv", t));
+        std::string n = "dns servers:";
+        for (const auto& d : net.dnsServers) n += " " + d;
+        n += "\nproxy: " + std::string(net.proxyEnable ? "on " : "off ") + net.proxyServer + " " + net.autoConfigUrl + "\n\nhosts file:\n";
+        for (const auto& h : net.hosts) n += h + "\n";
+        n += "\nconnections (process, remote, port):\n";
+        for (const auto& c : net.connections) n += c.process + "\t" + c.remote + "\t" + std::to_string(c.port) + "\n";
+        n += "\ndns cache:\n";
+        for (const auto& d : net.dnsCache) n += d + "\n";
+        files.emplace_back("network.txt", write("network.txt", n));
+        files.emplace_back("README.txt", write("README.txt",
+            "Horus Shield evidence pack\r\nMade on this computer at " + std::string(iso) + ". Nothing was sent anywhere. manifest.sha256 holds the SHA-256 of every file, so anyone can check nothing was changed.\r\n"
+            "1. Disconnect the computer from the internet. 2. Do not sign in to important accounts from it. 3. Change your passwords from another device. "
+            "4. Keep this folder as it is (copy it to a USB drive). 5. Give it to a digital forensics expert, or to the police's cybercrime unit with your report.\r\n\r\n"
+            "حزمة أدلة من حورس شيلد\r\nأُنشئت على هذا الجهاز ولم يُرسل منها شيء. يحتوي manifest.sha256 على بصمة SHA-256 لكل ملف للتحقق من أنه لم يتغيّر.\r\n"
+            "1. افصل الجهاز عن الإنترنت. 2. لا تدخل إلى حساباتك المهمة منه. 3. غيّر كلمات المرور من جهاز آخر. 4. احتفظ بهذا المجلد كما هو (انسخه على وحدة USB). 5. سلّمه لمحقق رقمي، أو لمباحث الإنترنت مع بلاغك.\r\n\r\n"
+            "1. افصل الجهاز عن النت. 2. ماتدخلش على حساباتك المهمة منه. 3. غيّر باسورداتك من جهاز تاني. 4. خلّي الفولدر ده زي ما هو (انسخه على فلاشة). 5. ادّيه لمحقق رقمي، أو لمباحث الإنترنت مع البلاغ بتاعك.\r\n"));
+        std::string manifest;
+        for (const auto& [name, body] : files) {
+            static const char* x = "0123456789abcdef";
+            std::string h;
+            for (auto b : horus::intel::sha256(body)) { h += x[b >> 4]; h += x[b & 15]; }
+            manifest += h + "  " + name + "\n";
+        }
+        write("manifest.sha256", manifest);
+        std::fprintf(stderr, "evidence pack: %s\n", dir.string().c_str());
+    }
     if (!allowErr.empty()) std::fprintf(stderr, "allowlist.json not read: %s\n", allowErr.c_str());
     std::printf("%s\n", json.c_str());
     return 0;
