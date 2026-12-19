@@ -119,6 +119,16 @@ jobs:
       - name: Plant test tasks
         shell: pwsh
         run: |
+          # a folder shaped like a flash drive a USB worm went through: the person's folder hidden, a shortcut with its name
+          # that runs cmd, a program named like a PDF, an autorun.inf with a command (nothing here is ever run)
+          $u = Join-Path $env:RUNNER_TEMP 'horus-usb'
+          New-Item -ItemType Directory -Force "$u\Documents" | Out-Null
+          (Get-Item "$u\Documents").Attributes = 'Hidden, System, Directory'
+          $sh = (New-Object -ComObject WScript.Shell).CreateShortcut("$u\Documents.lnk")
+          $sh.TargetPath = "$env:SystemRoot\System32\cmd.exe"; $sh.Arguments = '/c start Documents & echo horus-test'; $sh.Save()
+          Set-Content "$u\invoice.pdf.exe" 'not a program, horus test' -Encoding ascii
+          Set-Content "$u\autorun.inf" "[autorun]`r`nopen=RECYCLER\run.exe`r`nicon=drive.ico" -Encoding ascii
+          Set-Content "$u\CV.docx" 'a document' -Encoding ascii
           $enc = 'VwByAGkAdABlAC0ATwB1AHQAcAB1AHQAIABoAG8AcgB1AHMALQB0AGUAcwB0AA=='   # Write-Output horus-test
           schtasks /Create /F /RU SYSTEM /SC ONCE /SD 01/01/2030 /ST 00:00 /TN "HorusTest\Enc" /TR "powershell.exe -NoProfile -WindowStyle Hidden -EncodedCommand $enc"
           schtasks /Create /F /RU SYSTEM /SC ONCE /SD 01/01/2030 /ST 00:00 /TN "HorusTest\Vbs" /TR "wscript.exe //B $env:TEMP\horus-test.vbs"
@@ -226,6 +236,12 @@ jobs:
             Write-Host "defender exclusion caught"
           } else { Write-Host "Defender not running on this runner: exclusion check skipped" }
           Write-Host "firewall rule caught"
+          # the USB worm signs in the planted folder, read as if it were a flash drive
+          $uf = (& $exe --no-save --usb-root (Join-Path $env:RUNNER_TEMP 'horus-usb')) -join "`n" | ConvertFrom-Json
+          $want = 'usb-shortcut:TEST::Documents.lnk', 'usb-double-ext:TEST::invoice.pdf.exe', 'usb-autorun:TEST:'
+          foreach ($k in $want) { if (-not ($uf.findings | Where-Object { $_.key -eq $k })) { Write-Error "USB sign not caught: $k"; exit 1 } }
+          if ($uf.findings | Where-Object { $_.key -like 'usb-*' -and ($_.evidence -join ' ') -match 'CV.docx' }) { Write-Error "A document on the drive was flagged"; exit 1 }
+          Write-Host "USB worm signs caught: $($want -join ', ')"
           # drivers were read and hashed against the pack, and the planted unsigned driver was caught
           $dl = (Select-String -Path inventory.txt -Pattern '^drivers\t').Line; Write-Host $dl
           if ([int]([regex]::Match($dl, 'count=(\d+)').Groups[1].Value) -lt 50) { Write-Error "Too few drivers read"; exit 1 }
