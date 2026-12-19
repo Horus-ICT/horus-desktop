@@ -19,6 +19,32 @@ jobs:
           cmake --build build
           ctest --test-dir build --output-on-failure
 
+  # the Windows message check must judge every labelled row exactly as the Android app's own MsgCheck does
+  parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: Horus-ICT/horus-mobile
+          ref: b12d8fcb3969c59caad54f56e17bd032fa6ade16   # main with MsgCheck.kt as of 2026-12-17; bump when the phone's check changes
+          path: mobile
+      - name: Message check, Windows vs Android
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target msg_dump test_msg
+          kotlinc -version
+          # the sets the phone tests with must be the ones here
+          for f in aslc_eg_msa.tsv sms_formats.tsv; do cmp tests/data/msgcheck/$f mobile/app/src/test/resources/msgcheck/$f; done
+          python3 tools/msg_parity.py mobile kt
+          kotlinc kt/*.kt -include-runtime -d msgcheck.jar 2>&1 | grep -v '^warning' || true
+          sets="tests/data/msgcheck/aslc_eg_msa.tsv tests/data/msgcheck/sms_formats.tsv"
+          java -cp msgcheck.jar com.horusict.shield.DumpKt $sets > android.tsv
+          build/msg_dump $sets > windows.tsv
+          echo "rows: $(wc -l < android.tsv) android, $(wc -l < windows.tsv) windows"
+          test "$(wc -l < android.tsv)" -ge 200
+          diff android.tsv windows.tsv && echo "same verdict, kinds and link on every row"
+
   windows:
     runs-on: windows-latest
     steps:
@@ -29,6 +55,22 @@ jobs:
           cmake --build build --config Release
       - name: Core rules
         run: ctest --test-dir build -C Release --output-on-failure
+      # the message check from the real Windows build: a scam is called danger in three languages, a bank code SMS (saved
+      # by Notepad with a byte-order mark) is left alone, and nothing is scanned or sent
+      - name: Message check (horus-scan --check-message)
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $exe = "build/Release/horus-scan.exe"
+          [IO.File]::WriteAllText("$env:RUNNER_TEMP\scam.txt", "مبروك كسبت جايزة 50 ألف جنيه، حول 300 جنيه رسوم على فودافون كاش واستلم من هنا http://vodafone-gift.top/claim", [Text.UTF8Encoding]::new($false))
+          [IO.File]::WriteAllText("$env:RUNNER_TEMP\otp.txt", "رمز التحقق الخاص بك هو 482913. لا تشاركه مع أي شخص.", [Text.UTF8Encoding]::new($true))
+          $scam = (& $exe --check-message "$env:RUNNER_TEMP\scam.txt") -join "`n" | ConvertFrom-Json
+          $otp = (& $exe --check-message "$env:RUNNER_TEMP\otp.txt") -join "`n" | ConvertFrom-Json
+          Write-Host "scam: $($scam.verdict) [$($scam.kinds -join ',')] link $($scam.link); first signal: $($scam.signals[0].text.en)"
+          Write-Host "bank code: $($otp.verdict)"
+          if ($scam.verdict -ne 'danger' -or $scam.kinds -notcontains 'money' -or $scam.kinds -notcontains 'lurelink' -or $scam.link -ne 'http://vodafone-gift.top/claim') { Write-Error "The scam was not caught"; exit 1 }
+          if (-not $scam.signals[0].text.eg -or -not $scam.signals[0].text.ar -or -not $scam.signals[0].text.en) { Write-Error "A signal is missing a language"; exit 1 }
+          if ($otp.verdict -ne 'none') { Write-Error "A real bank code SMS was flagged"; exit 1 }
       # the real pack, signed with the real Horus key, verified with BCrypt on Windows; then a tampered cache must be refused
       - name: Intel pack (download, verify, refuse tampering)
         shell: pwsh
