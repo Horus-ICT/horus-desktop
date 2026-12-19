@@ -36,4 +36,5 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <winrt/Windows.ApplicationModel.DataTransfer.h>
 #include <vector>

@@ -2,6 +2,9 @@
 #include "MainWindow.g.h"
 #include "Strings.h"
 #include "horus/msg.h"
+#include "horus/url.h"
+#include <memory>
+#include <mutex>
 
 namespace winrt::HorusShield::implementation
 {
@@ -34,6 +37,9 @@ namespace winrt::HorusShield::implementation
         void OnLang(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::Controls::SelectionChangedEventArgs const&);
         void OnTabPc(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnTabMsg(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnTabLink(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnCheckLink(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnPasteLink(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnCheckMessage(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnClearMessage(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
 
@@ -43,7 +49,9 @@ namespace winrt::HorusShield::implementation
         void ApplyLanguage();
         void Render();
         void SaveLanguage();
-        void ShowPage(bool message);
+        void ShowPage(int page);   // 0 this PC, 1 message, 2 link
+        void RenderLink();
+        std::shared_ptr<const horus::intel::Pack> Pack();   // the verified cached pack, read once (empty if there is none)
         void RenderMessage();
 
         horus::ui::Lang m_lang = horus::ui::EG;
@@ -51,7 +59,11 @@ namespace winrt::HorusShield::implementation
         bool m_busy = false;
         bool m_ready = false;
         std::wstring m_status;
-        bool m_onMessage = false;
+        int m_page = 0;
+        bool m_linkChecked = false, m_linkBusy = false;
+        horus::url::Result m_link;
+        std::mutex m_packLock;
+        std::shared_ptr<const horus::intel::Pack> m_pack;
         bool m_msgChecked = false;     // a message was checked (m_msg holds it)
         bool m_msgEmpty = false;       // Check was pressed with nothing pasted
         horus::msg::Result m_msg;
