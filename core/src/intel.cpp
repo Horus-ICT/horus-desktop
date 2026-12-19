@@ -156,6 +156,12 @@ Pack parse(const std::string& text) {
     };
     bloom("phishing", p.phishing);
     bloom("popular", p.popular);
+    if (j.contains("popularFile") && j["popularFile"].is_object()) {
+        const auto& f = j["popularFile"];
+        p.popularFileSha256 = lower(str(f, "sha256"));
+        p.popularFileM = f.value("m", uint64_t{0});
+        p.popularFileK = f.value("k", 0);
+    }
     if (j.contains("oui") && j["oui"].is_object())
         for (const auto& [k, v] : j["oui"].items())
             if (v.is_string() && k.size() == 6) p.oui[k] = v.get<std::string>();

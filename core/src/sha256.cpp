@@ -47,6 +47,17 @@ std::array<uint8_t, 32> sha256(const std::string& data) {
     return out;
 }
 
+Bloom popularFrom(const std::string& sha256Hex, uint64_t m, int k, const std::string& bits) {
+    static const char* hexd = "0123456789abcdef";
+    if (sha256Hex.size() != 64 || sha256Hex.find_first_not_of(hexd) != std::string::npos) return {};
+    if (m == 0 || m % 8 != 0 || k < 1 || k > 32 || bits.size() != m / 8) return {};
+    const auto d = sha256(bits);
+    std::string got;
+    for (auto b : d) { got += hexd[b >> 4]; got += hexd[b & 15]; }
+    if (got != sha256Hex) return {};
+    return Bloom{m, k, bits};
+}
+
 bool Bloom::has(const std::string& item) const {
     if (m == 0 || bits.empty()) return false;
     const auto d = sha256(item);

@@ -15,6 +15,7 @@ on:
       - "core/src/sha256.cpp"
       - "core/include/horus/url.h"
       - "core/include/horus/intel.h"
+      - "core/win/intel_win.cpp"
       - "tests/link_dump.cpp"
       - "tools/link_parity.py"
       - ".github/workflows/link-eval.yml"
@@ -48,6 +49,7 @@ jobs:
         run: |
           # the public pack both apps download (the shipped scanner verifies its signature; here it is only read)
           curl -sSfL -o pack.json https://github.com/Horus-ICT/horus-intel/releases/download/intel/horus-intel.json
+          curl -sSfL -o popular.bin https://github.com/Horus-ICT/horus-intel/releases/download/intel/popular.bin
           python3 mobile/tools/link_eval.py build eval
           # the Windows check is offline for now: every link judged without opening it
           mkdir -p off && cp eval/eval-meta.json off/
@@ -55,11 +57,11 @@ jobs:
           echo "links: $(wc -l < off/eval-in.tsv)"
       - name: Windows vs Android, link by link
         run: |
-          python3 tools/link_parity.py mobile pack.json kt
+          python3 tools/link_parity.py mobile pack.json kt popular.bin
           kotlinc -version
           kotlinc kt/*.kt -include-runtime -d urlcheck.jar 2>&1 | grep -v '^warning' || true
           java -cp urlcheck.jar com.horusict.shield.DumpKt kt/intel.tsv off/eval-in.tsv > android.tsv
-          build/link_dump pack.json off/eval-in.tsv > off/eval-out.tsv
+          build/link_dump pack.json off/eval-in.tsv popular.bin > off/eval-out.tsv
           # verdict, domain, in-list, and the count of each signal level must match on every link
           cut -f1,2,4,5,6,7,8 android.tsv > a.tsv
           cut -f1,2,4,5,6,7,8 off/eval-out.tsv > w.tsv

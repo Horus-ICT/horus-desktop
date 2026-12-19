@@ -51,6 +51,17 @@ int main() {
     CHECK(hex(intel::sha256(std::string(1000, 'a'))) == "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3");
     const auto bl = bloom({"evil-login.top", "nbe-eg.xyz"});
     CHECK(bl.has("evil-login.top") && bl.has("nbe-eg.xyz") && !bl.has("google.com"));
+    // popular.bin is used only when it is exactly the file the signed pack describes
+    {
+        const std::string sha = hex(intel::sha256(bl.bits));
+        CHECK(intel::popularFrom(sha, bl.m, bl.k, bl.bits).has("evil-login.top"));
+        std::string changed = bl.bits;
+        changed[10] = static_cast<char>(changed[10] ^ 1);
+        CHECK(intel::popularFrom(sha, bl.m, bl.k, changed).m == 0);                // one bit changed
+        CHECK(intel::popularFrom(sha, bl.m + 8, bl.k, bl.bits).m == 0);            // size does not match m
+        CHECK(intel::popularFrom(sha, bl.m, 0, bl.bits).m == 0 && intel::popularFrom(sha, bl.m, 33, bl.bits).m == 0);
+        CHECK(intel::popularFrom(sha.substr(1), bl.m, bl.k, bl.bits).m == 0);      // not a SHA-256
+    }
 
     // punycode, as Java's IDN does it
     CHECK(url::toAscii("bücher.de") == "xn--bcher-kva.de" && url::toUnicode("xn--bcher-kva.de") == "bücher.de");

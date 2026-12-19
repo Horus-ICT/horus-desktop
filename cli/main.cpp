@@ -145,8 +145,8 @@ int main(int argc, char** argv) {
         std::printf("defender\tread=%d\trealtime=%d\tamservice=%d\ttamper=%s\tsigage=%d\texclusions=%zu\thidden=%d\tthreats=%zu\n", av.defenderRead,
                     av.realTime, av.amService, av.tamper ? (*av.tamper ? "1" : "0") : "?", av.signatureAgeDays, av.exclusions.size(),
                     av.exclusionsHidden, av.threats.size());
-        std::printf("intel\tloaded=%d\tgenerated=%s\tmalware=%zu\tdrivers=%zu\tnote=%s\n", pack.loaded, pack.generatedAt.c_str(),
-                    pack.malwareSha256.size(), pack.drivers.size(), intelWhy.c_str());
+        std::printf("intel\tloaded=%d\tgenerated=%s\tmalware=%zu\tdrivers=%zu\tpopularfile=%d\tnote=%s\n", pack.loaded, pack.generatedAt.c_str(),
+                    pack.malwareSha256.size(), pack.drivers.size(), pack.popularFileM > 0 && pack.popular.m == pack.popularFileM ? 1 : 0, intelWhy.c_str());
         std::printf("securitycenter\tread=%d\tproducts=%zu\n", av.securityCenterRead, av.products.size());
         for (const auto& p : av.products) std::printf("av\t%s\tenabled=%d\tuptodate=%d\n", p.name.c_str(), p.enabled, p.upToDate);
         for (const auto& p : fwp) std::printf("fwprofile\t%s\tenabled=%d\tinboundblocked=%d\n", p.name.c_str(), p.enabled, p.inboundBlocked);
