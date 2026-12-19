@@ -4,6 +4,7 @@
 #include "horus/core.h"
 #include "../core/win/collect.h"
 #include "../core/win/intel_win.h"
+#include "../core/win/net_win.h"
 #include "../core/win/events_win.h"
 #include "horus/report.h"
 #include "horus/msg.h"
@@ -61,11 +62,13 @@ int main(int argc, char** argv) {
     SetConsoleOutputCP(CP_UTF8);
     bool inventory = false, updateIntel = false, noSave = false;
     std::string checkLink;
+    bool online = false;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--inventory") == 0) inventory = true;
         else if (std::strcmp(argv[i], "--update-intel") == 0) updateIntel = true;   // the only internet call: GET the public pack, nothing sent
         else if (std::strcmp(argv[i], "--no-save") == 0) noSave = true;
         else if (std::strcmp(argv[i], "--check-link") == 0 && i + 1 < argc) checkLink = argv[++i];   // judged offline, nothing opened or sent
+        else if (std::strcmp(argv[i], "--online") == 0) online = true;   // with --check-link: header requests to the link, its domain to rdap.org, the page as text
         else if (std::strcmp(argv[i], "--check-message") == 0 && i + 1 < argc) {
             // a pasted message, read from a UTF-8 file: judged on the computer, nothing scanned, nothing sent
             std::ifstream in(argv[i + 1], std::ios::binary);
@@ -82,7 +85,8 @@ int main(int argc, char** argv) {
     const auto pack = updateIntel ? horus::win::intel::update(&intelWhy) : horus::win::intel::loadCached(&intelWhy);
     if (!checkLink.empty()) {
         // the link is never opened: the address alone against the phone's lists and the verified pack
-        std::printf("%s\n", horus::url::toJson(horus::url::check(checkLink, pack)).c_str());
+        const horus::win::WinNet net;
+        std::printf("%s\n", horus::url::toJson(horus::url::check(checkLink, pack, online ? &net : nullptr)).c_str());
         return 0;
     }
     auto items = horus::win::runKeysAndStartup();

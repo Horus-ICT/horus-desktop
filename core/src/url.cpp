@@ -5,6 +5,8 @@
 #include "horus/msg.h"
 
 #include <algorithm>
+#include <chrono>
+#include <cstdio>
 #include <map>
 #include <nlohmann/json.hpp>
 #include <regex>
@@ -457,7 +459,248 @@ LookAlike lookAlike(const std::string& hostIn) {
     return {};
 }
 
-Result check(const std::string& input, const intel::Pack& pack) {
+
+// ---------------------------------------------------------------- online helpers (the phone's targetKind, readPage, domainAge)
+namespace {
+bool parseV4(const std::string& ip, uint8_t b[4]) {
+    int part = 0, val = -1;
+    for (size_t i = 0; i <= ip.size(); ++i) {
+        if (i == ip.size() || ip[i] == '.') {
+            if (val < 0 || val > 255 || part > 3) return false;
+            b[part++] = static_cast<uint8_t>(val);
+            val = -1;
+        } else if (ip[i] >= '0' && ip[i] <= '9') val = (val < 0 ? 0 : val * 10) + (ip[i] - '0');
+        else return false;
+    }
+    return part == 4;
+}
+bool parseV6(std::string ip, uint8_t b[16]) {
+    if (const auto pct = ip.find('%'); pct != std::string::npos) ip.resize(pct);   // zone index
+    uint16_t w[8] = {};
+    int n = 0, gap = -1;
+    size_t i = 0;
+    if (ip.compare(0, 2, "::") == 0) { gap = 0; i = 2; }
+    while (i < ip.size()) {
+        const size_t end = ip.find(':', i);
+        const std::string part = ip.substr(i, end == std::string::npos ? std::string::npos : end - i);
+        if (part.find('.') != std::string::npos) {   // ::ffff:10.0.0.1
+            uint8_t v4[4];
+            if (!parseV4(part, v4) || n > 6) return false;
+            w[n++] = static_cast<uint16_t>(v4[0] << 8 | v4[1]);
+            w[n++] = static_cast<uint16_t>(v4[2] << 8 | v4[3]);
+            break;
+        }
+        if (part.empty() || part.size() > 4 || n > 7) return false;
+        w[n++] = static_cast<uint16_t>(std::stoul(part, nullptr, 16));
+        if (end == std::string::npos) break;
+        i = end + 1;
+        if (i < ip.size() && ip[i] == ':') { if (gap >= 0) return false; gap = n; ++i; }
+    }
+    uint16_t full[8] = {};
+    if (gap >= 0) {
+        const int tail = n - gap;
+        for (int k = 0; k < gap; ++k) full[k] = w[k];
+        for (int k = 0; k < tail; ++k) full[8 - tail + k] = w[gap + k];
+    } else {
+        if (n != 8) return false;
+        for (int k = 0; k < 8; ++k) full[k] = w[k];
+    }
+    for (int k = 0; k < 8; ++k) { b[2 * k] = static_cast<uint8_t>(full[k] >> 8); b[2 * k + 1] = static_cast<uint8_t>(full[k] & 0xFF); }
+    return true;
+}
+bool privateV4(const uint8_t b[4]) {
+    return b[0] == 127 || b[0] == 10 || (b[0] == 172 && (b[1] & 0xF0) == 16) || (b[0] == 192 && b[1] == 168) || (b[0] == 169 && b[1] == 254) ||
+           b[0] == 0 || (b[0] & 0xF0) == 224 || (b[0] == 100 && (b[1] & 0xC0) == 64);
+}
+}  // namespace
+
+bool privateAddress(const std::string& ipIn) {
+    std::string ip = ipIn;
+    if (!ip.empty() && ip.front() == '[') ip = ip.substr(1, ip.size() - 2);
+    uint8_t v4[4];
+    if (parseV4(ip, v4)) return privateV4(v4);
+    uint8_t b[16];
+    try { if (!parseV6(ip, b)) return true; } catch (...) { return true; }   // not understood: never treated as public
+    bool zero10 = true;
+    for (int k = 0; k < 10; ++k) zero10 = zero10 && b[k] == 0;
+    if (zero10 && b[10] == 0xFF && b[11] == 0xFF) return privateV4(b + 12);   // IPv4-mapped: judged as IPv4, as Java does
+    bool allZero = true;
+    for (int k = 0; k < 15; ++k) allZero = allZero && b[k] == 0;
+    if (allZero && (b[15] == 0 || b[15] == 1)) return true;                   // :: and ::1
+    return b[0] == 0xFF || (b[0] & 0xFE) == 0xFC || (b[0] == 0xFE && (b[1] & 0xC0) == 0x80) || (b[0] == 0xFE && (b[1] & 0xC0) == 0xC0);
+}
+
+std::string targetKind(const std::string& hostIn, const Net& net) {
+    std::string h = lower(hostIn);
+    h.erase(std::remove(h.begin(), h.end(), '['), h.end());
+    h.erase(std::remove(h.begin(), h.end(), ']'), h.end());
+    if (h == "localhost" || ends(h, ".localhost") || ends(h, ".local") || ends(h, ".lan") || ends(h, ".home.arpa") || ends(h, ".internal")) return "local";
+    const auto addrs = net.resolve(h);
+    if (addrs.empty()) return "unresolved";
+    return std::any_of(addrs.begin(), addrs.end(), privateAddress) ? "local" : "public";
+}
+
+int ageFromRdap(const std::string& body) {
+    try {
+        const auto o = nlohmann::json::parse(body);
+        int age = -1;
+        if (o.contains("events") && o["events"].is_array())
+            for (const auto& e : o["events"]) {
+                if (!e.is_object() || e.value("eventAction", std::string()) != "registration") continue;
+                const std::string d = e.value("eventDate", std::string()).substr(0, 10);
+                int y = 0, m = 0, dd = 0;
+                if (std::sscanf(d.c_str(), "%d-%d-%d", &y, &m, &dd) != 3) continue;
+                // days from civil (Howard Hinnant), then days since
+                auto days = [](int yy, unsigned mm, unsigned ddd) {
+                    yy -= mm <= 2;
+                    const int era = (yy >= 0 ? yy : yy - 399) / 400;
+                    const unsigned yoe = static_cast<unsigned>(yy - era * 400);
+                    const unsigned doy = (153 * (mm + (mm > 2 ? -3 : 9)) + 2) / 5 + ddd - 1;
+                    const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+                    return era * 146097 + static_cast<int>(doe) - 719468;
+                };
+                const auto now = std::chrono::duration_cast<std::chrono::hours>(std::chrono::system_clock::now().time_since_epoch()).count() / 24;
+                age = static_cast<int>(now) - days(y, static_cast<unsigned>(m), static_cast<unsigned>(dd));
+            }
+        return age;
+    } catch (...) { return -1; }
+}
+
+namespace {
+std::string asciiLower(std::string s) {
+    for (auto& c : s) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + 32);
+    return s;
+}
+/** Removes <tag ...>...</tag> blocks (case already lowered), as (?s)<tag.*?</tag> does. */
+std::string dropBlocks(const std::string& s, const std::vector<std::pair<std::string, std::string>>& blocks) {
+    std::string out;
+    size_t i = 0;
+    while (i < s.size()) {
+        bool cut = false;
+        for (const auto& [open, close] : blocks)
+            if (s.compare(i, open.size(), open) == 0) {
+                const auto e = s.find(close, i + open.size());
+                if (e == std::string::npos) continue;   // .*? needs the closing tag; without it nothing is removed
+                out += ' ';
+                i = e + close.size();
+                cut = true;
+                break;
+            }
+        if (!cut) out += s[i++];
+    }
+    return out;
+}
+std::string dropTags(const std::string& s) {   // <[^>]+> -> " ", then \s+ -> " "
+    std::string out;
+    size_t i = 0;
+    while (i < s.size()) {
+        if (s[i] == '<') {
+            const auto e = s.find('>', i + 1);
+            if (e != std::string::npos && e > i + 1) { out += ' '; i = e + 1; continue; }
+        }
+        out += s[i++];
+    }
+    std::string sq;
+    bool sp = false;
+    for (char c : out) {
+        const bool w = c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v';
+        if (w) { if (!sp) sq += ' '; sp = true; } else { sq += c; sp = false; }
+    }
+    return sq;
+}
+std::string firstCodePoints(const std::string& s, size_t n) {
+    size_t cps = 0, i = 0;
+    while (i < s.size() && cps < n) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        i += c < 0x80 ? 1 : (c >> 5) == 6 ? 2 : (c >> 4) == 14 ? 3 : 4;
+        ++cps;
+    }
+    return s.substr(0, std::min(i, s.size()));
+}
+// how each brand names itself inside a page (UrlCheck.pageNames); Arabic letter choices written as groups, since
+// std::regex reads UTF-8 one byte at a time
+const std::vector<std::pair<std::string, std::regex>>& pageNames() {
+    static const auto ic = std::regex::icase | std::regex::ECMAScript;
+    static const std::vector<std::pair<std::string, std::regex>> v = {
+        {"البنك الأهلي المصري / NBE", std::regex(R"(البنك ال(أ|ا)هلي|national bank of egypt|\bnbe\b|al ?ahly)", ic)},
+        {"بنك مصر / Banque Misr", std::regex(R"(بنك مصر|banque ?misr)", ic)},
+        {"CIB", std::regex(R"(التجاري الدولي|commercial international bank|\bcib\b)", ic)},
+        {"QNB", std::regex(R"(\bqnb\b)", ic)},
+        {"AAIB", std::regex(R"(\baaib\b|العربي ال(أ|ا)فريقي)", ic)},
+        {"بنك القاهرة / Banque du Caire", std::regex(R"(بنك القاهرة|banque du caire)", ic)},
+        {"AlexBank", std::regex(R"(alexbank|alex bank|بنك ال(إ|ا)سكندرية)", ic)},
+        {"InstaPay", std::regex(R"(instapay|insta pay|(إ|ا)نستا ?باي)", ic)},
+        {"Vodafone", std::regex(R"(vodafone cash|فودافون كاش)", ic)},
+        {"Orange", std::regex(R"(orange cash|orange money|(أ|ا)ورن(ج|چ) ?كاش)", ic)},
+        {"e& / Etisalat", std::regex(R"(etisalat cash|e& money|اتصالات كاش)", ic)},
+        {"WE / Telecom Egypt", std::regex(R"(\bwe pay\b|وي باي)", ic)},
+        {"Fawry", std::regex(R"(fawry|ماي فوري|فوري باي)", ic)},
+        {"valU", std::regex(R"(\bvalu\b|فاليو)", ic)},
+        {"البريد المصري / Egypt Post", std::regex(R"(egypt post|البريد المصري)", ic)},
+        {"Meeza", std::regex(R"(meeza|بطاقة ميزة|كارت ميزة)", ic)},
+        {"PayPal", std::regex(R"(paypal)", ic)},
+        {"Facebook", std::regex(R"(facebook|فيسبوك|فيس بوك)", ic)},
+        {"WhatsApp", std::regex(R"(whatsapp|واتساب|واتس ?(ا|آ)ب)", ic)},
+        {"Microsoft", std::regex(R"(microsoft|outlook|office 365)", ic)},
+        {"Apple", std::regex(R"(apple id|icloud)", ic)},
+        {"Netflix", std::regex(R"(netflix)", ic)},
+        {"DHL / Aramex / Bosta", std::regex(R"(\bdhl\b|aramex|\bbosta\b|(أ|ا)رامكس|بوسطة)", ic)},
+    };
+    return v;
+}
+}  // namespace
+
+PageAsk readPage(const std::string& html) {
+    const std::string low = asciiLower(html);
+    const std::string text = dropTags(dropBlocks(low, {{"<script", "</script>"}, {"<style", "</style>"}}));
+    std::vector<std::string> inputs;
+    for (size_t i = low.find("<input"); i != std::string::npos; i = low.find("<input", i + 1)) {
+        const auto e = low.find('>', i);
+        if (e == std::string::npos) break;
+        inputs.push_back(low.substr(i, e - i + 1));
+    }
+    const bool hasForm = !inputs.empty() || low.find("<form") != std::string::npos;
+    static const std::regex pwRx(R"(type\s*=\s*["']?password)");
+    static const std::regex cardIn(R"(cc-number|cardnumber|card_number|card-number|cc-csc|\bcvv|\bcvc|cc-exp|expiry|exp-date|expdate)");
+    static const std::regex cardText(R"(رقم البطاقة|رقم الكارت|card number|cvv|cvc|تاريخ ال(إ|ا)نتهاء)");
+    static const std::regex codeIn(R"(one-time-code|\botp|smscode|sms_code|verification.?code|verify.?code|\bpin\b)");
+    static const std::regex codeText(R"(رمز التحقق|كود التحقق|كود التفعيل|رمز التفعيل|الكود المرسل|الرقم السري|one.?time password|verification code|\botp\b)");
+    auto anyIn = [&](const std::regex& r) { return std::any_of(inputs.begin(), inputs.end(), [&](const std::string& x) { return std::regex_search(x, r); }); };
+    PageAsk p;
+    p.password = anyIn(pwRx);
+    p.card = anyIn(cardIn) || (hasForm && std::regex_search(text, cardText));
+    p.code = anyIn(codeIn) || (hasForm && std::regex_search(text, codeText));
+    std::string title;
+    if (const auto t = low.find("<title"); t != std::string::npos)
+        if (const auto gt = low.find('>', t); gt != std::string::npos)
+            if (const auto e = low.find("</title>", gt); e != std::string::npos) title = low.substr(gt + 1, e - gt - 1);
+    const std::string head = title + " " + firstCodePoints(text, 20000);
+    // "Follow us on Facebook" is a link or a footer, not a fake Facebook page: for brands other than banks and wallets,
+    // words inside links and footers do not count
+    const std::string own = title + " " + firstCodePoints(dropTags(dropBlocks(low, {{"<script", "</script>"}, {"<style", "</style>"}, {"<a ", "</a>"}, {"<a>", "</a>"},
+                                                                                      {"<a\n", "</a>"}, {"<a\t", "</a>"}, {"<a\r", "</a>"}, {"<footer", "</footer>"}})), 20000);
+    for (const auto& br : brands()) {
+        const auto it = std::find_if(pageNames().begin(), pageNames().end(), [&](const auto& x) { return x.first == br.n; });
+        if (it != pageNames().end() && std::regex_search(br.money > 0 ? head : own, it->second)) { p.brand = br.n; p.brandOk = br.ok; break; }
+    }
+    return p;
+}
+
+namespace {
+/** A redirect target against the page that sent it (java.net.URL(context, spec)). */
+std::string resolveLocation(const Address& cur, const std::string& loc) {
+    static const std::regex scheme(R"(^[a-zA-Z][a-zA-Z0-9+.\-]*:)");
+    if (std::regex_search(loc, scheme)) return loc;
+    const std::string origin = cur.scheme + "://" + cur.host + (cur.port != -1 ? ":" + std::to_string(cur.port) : "");
+    if (loc.compare(0, 2, "//") == 0) return cur.scheme + ":" + loc;
+    if (!loc.empty() && loc[0] == '/') return origin + loc;
+    if (!loc.empty() && loc[0] == '?') return origin + cur.path + loc;
+    const auto slash = cur.path.rfind('/');
+    return origin + (slash == std::string::npos ? "/" : cur.path.substr(0, slash + 1)) + loc;
+}
+}  // namespace
+
+Result check(const std::string& input, const intel::Pack& pack, const Net* net) {
     Result res;
     const std::string text = input.substr(0, 16000);
     std::string u = horus::links::extract(text);
@@ -484,14 +727,58 @@ Result check(const std::string& input, const intel::Pack& pack) {
     res.url = a.scheme + "://" + (asciiHost.find(':') != std::string::npos ? "[" + asciiHost + "]" : asciiHost) + (a.port != -1 ? ":" + std::to_string(a.port) : "") + file;
     res.ok = true;
 
+    struct Hop {
+        std::string url, host;
+        Address addr;
+    };
+    std::vector<Hop> chain{{res.url, asciiHost, a}};
+    chain[0].addr.host = asciiHost;
+    // online: follow redirects with header-only requests, never to a private address (the local-target guard)
+    if (net) {
+        res.reach = "ok";
+        for (int i = 0; i < 6; ++i) {
+            const Hop cur = chain.back();
+            const std::string kind = targetKind(cur.host, *net);
+            if (kind == "local") { res.reach = "local"; break; }
+            if (kind == "unresolved") { res.reach = "unreachable"; break; }
+            const auto r = net->request("HEAD", cur.url, "", 0);
+            if (!r.ok) { res.reach = "unreachable"; break; }
+            if (!r.hasLocation) break;
+            if (r.code < 300 || r.code > 399) break;
+            Address nx;
+            const std::string next = resolveLocation(cur.addr, r.location);
+            if (!parse(next, nx) || (nx.scheme != "http" && nx.scheme != "https")) break;
+            std::string nh = nx.host;
+            if (nh.front() == '[' && nh.back() == ']') nh = nh.substr(1, nh.size() - 2);
+            nh = lower(toAscii(nh));
+            nx.host = nh;
+            const std::string nurl = nx.scheme + "://" + (nh.find(':') != std::string::npos ? "[" + nh + "]" : nh) + (nx.port != -1 ? ":" + std::to_string(nx.port) : "") + nx.path +
+                                     (nx.query.empty() && next.find('?') == std::string::npos ? "" : "?" + nx.query);
+            if (std::any_of(chain.begin(), chain.end(), [&](const Hop& hp) { return hp.url == nurl; })) break;
+            chain.push_back({nurl, nh, nx});
+        }
+        // the loop checks each hop before it asks it; the last hop it reached still needs the same check
+        if (res.reach == "ok" && chain.size() > 1) {
+            const std::string kind = targetKind(chain.back().host, *net);
+            if (kind == "local") res.reach = "local";
+            else if (kind == "unresolved") res.reach = "unreachable";
+        }
+    }
+    for (const auto& hp : chain) res.chain.push_back(hp.url);
+    res.finalUrl = chain.back().url;
+
     std::vector<Signal> sig;
     auto add = [&](const char* level, Text t) { sig.push_back({level, std::move(t)}); };
 
     bool brandHit = false;
-    // the address itself (online, the redirect chain's other hops would be judged the same way)
-    {
-        std::string h = asciiHost;
+    // every address on the way: the link itself and, online, each redirect
+    std::set<std::string> seen;
+    for (size_t idx = 0; idx < chain.size(); ++idx) {
+        const Address& x = chain[idx].addr;
+        const std::string& link = chain[idx].url;
+        std::string h = chain[idx].host;
         while (!h.empty() && h.back() == '.') h.pop_back();
+        if (!seen.insert(h).second) continue;
         const bool isIp = isIpHost(h);
         const std::string reg = isIp ? h : registrable(h);
         const std::string tld = h.substr(h.rfind('.') == std::string::npos ? 0 : h.rfind('.') + 1);
@@ -521,7 +808,7 @@ Result check(const std::string& input, const intel::Pack& pack) {
                             "The address " + h + " is listed as a malware command server (" + it->second + ")."});
         }
         if (!pack.malwareUrls.empty()) {
-            std::string bare = res.url;
+            std::string bare = link;
             static const std::regex sch(R"(^https?://)", std::regex::icase);
             bare = std::regex_replace(bare, sch, "", std::regex_constants::format_first_only);
             while (!bare.empty() && bare.back() == '/') bare.pop_back();
@@ -551,7 +838,7 @@ Result check(const std::string& input, const intel::Pack& pack) {
                          "يحتوي اسم الموقع على حروف غير لاتينية قد تشبه الحروف الإنجليزية: " + uni + " (" + h + ")",
                          "The site name uses non-Latin letters that can look like English ones: " + uni + " (" + h + ")"});
         }
-        if (!a.userInfo.empty())
+        if (idx == 0 && !a.userInfo.empty())
             add("warn", {"اللينك فيه @ قبل اسم الموقع. الجزء اللي قبل @ بيتكتب علشان يخدعك، والموقع الحقيقي هو " + h + ".",
                          "يحتوي الرابط على @ قبل اسم الموقع. الجزء الذي قبل @ مكتوب لخداعك، والموقع الحقيقي هو " + h + ".",
                          "The link has an @ before the site name. The part before @ is there to fool you; the real site is " + h + "."});
@@ -572,7 +859,7 @@ Result check(const std::string& input, const intel::Pack& pack) {
                 for (const auto& it : *l)
                     if (under(h, {it}) && it.size() > best.size()) best = it;
             const std::string label = ends(h, "." + best) ? h.substr(0, h.size() - best.size() - 1) : h;
-            const std::string own = label + " " + a.path;
+            const std::string own = label + " " + x.path;
             std::smatch m;
             const bool lure = std::regex_search(own, m, lureWords());
             if (lure) {
@@ -598,8 +885,8 @@ Result check(const std::string& input, const intel::Pack& pack) {
             add("note", {"الصفحة على خدمة أي حد يقدر ينشر عليها (" + h + ")، فشهرة الموقع مش معناها إن الصفحة دي موثوقة.",
                          "الصفحة على خدمة ينشر عليها أي شخص (" + h + ")، فشهرة الموقع لا تعني أن هذه الصفحة موثوقة.",
                          "The page is on a service where anyone can publish (" + h + "); the site's fame says nothing about this page."});
-        if (a.port != -1 && a.port != defaultPort) {
-            const std::string p = std::to_string(a.port);
+        if (x.port != -1 && x.port != (x.scheme == "https" ? 443 : 80)) {
+            const std::string p = std::to_string(x.port);
             add("note", {"اللينك على بورت غير المعتاد (" + p + ").", "يستخدم الرابط منفذًا غير معتاد (" + p + ").", "The link uses an unusual port (" + p + ")."});
         }
         if (!isIp)
@@ -628,22 +915,23 @@ Result check(const std::string& input, const intel::Pack& pack) {
                              "يضع الرابط اسم «" + n + "» في بداية العنوان، لكن الموقع الحقيقي هو " + reg + " ولا علاقة له بـ«" + n + "». هذا أسلوب لخداع من يقرأ أول العنوان فقط.",
                              "The link puts «" + n + "» at the start of the address, but the real site is " + reg + ", which has nothing to do with «" + n + "». This tricks people who only read the start of an address."});
         }
-        if (std::regex_search(a.path, docPath()))
+        if (std::regex_search(x.path, docPath()))
             add("warn", {"اللينك عامل نفسه ملف مستند متشارك، بس هو صفحة ويب. ده أسلوب منتشر في صفحات «افتح المستند» اللي بتطلب تسجيل دخول.",
                          "يتظاهر الرابط بأنه ملف مستند مُشارك، لكنه صفحة ويب. هذا أسلوب شائع لصفحات «افتح المستند» التي تطلب تسجيل الدخول.",
                          "The link poses as a shared document file, but it is a web page. A common trick of \"open the document\" pages that ask you to sign in."});
     }
-    const std::string fh = asciiHost;
+    const Address& fin = chain.back().addr;
+    const std::string fh = chain.back().host;
     const bool fIp = isIpHost(fh);
     const std::string freg = fIp ? fh : registrable(fh);
     res.domain = freg;
-    if (a.scheme == "http")
+    if (fin.scheme == "http")
         add("note", {"الصفحة من غير تشفير (http). متكتبش فيها باسورد ولا بيانات كارت.", "الصفحة غير مشفّرة (http)، فلا تكتب فيها كلمة مرور ولا بيانات بطاقة.",
                      "The page is not encrypted (http). Do not type a password or card details into it."});
     {
         static const std::regex ext(R"(\.(apk|exe|scr|msi|bat|cmd|js|vbs|hta|lnk|iso|img|jar|ps1|dmg|pkg)$)", std::regex::icase);
         std::smatch m;
-        if (std::regex_search(a.path, m, ext)) {
+        if (std::regex_search(fin.path, m, ext)) {
             const std::string e = lower(m[1].str());
             if (e == "apk")
                 add("warn", {"اللينك بينزّل تطبيق أندرويد (APK) من برّه المتجر. البنوك والمحافظ مش بتبعت تطبيقاتها كده.",
@@ -653,16 +941,81 @@ Result check(const std::string& input, const intel::Pack& pack) {
                 add("warn", {"اللينك بينزّل ملف برنامج (." + e + ") مش صفحة.", "ينزّل الرابط ملف برنامج (." + e + ") لا صفحة.", "The link downloads a program file (." + e + "), not a page."});
         }
     }
+    if (chain.size() > 1 && registrable(chain.front().host) != freg)
+        add("note", {"اللينك بيحوّلك لموقع تاني: " + fh, "يحوّلك الرابط إلى موقع آخر: " + fh, "The link redirects you to another site: " + fh});
+    if (chain.size() >= 5) {
+        const std::string n = std::to_string(chain.size() - 1);
+        add("warn", {"اللينك بيعدّي على " + n + " تحويلات قبل ما يوصل، وده أسلوب لتخبية الوجهة.", "يمر الرابط بـ " + n + " تحويلات قبل أن يصل، وهذا أسلوب لإخفاء الوجهة.",
+                     "The link goes through " + n + " redirects, a way to hide where it ends up."});
+    }
+    if (res.reach == "local")
+        add("warn", {"اللينك بيشاور على جهاز على شبكتك أو على الكمبيوتر نفسه، علشان كده حورس متصلش بيه. متفتحهوش غير لو عارف الجهاز ده.",
+                     "يشير الرابط إلى جهاز على شبكتك المحلية أو على الكمبيوتر نفسه، لذا لم يتصل به حورس. لا تفتحه إلا إن كنت تعرف هذا الجهاز.",
+                     "The link points to a device on your local network or to this PC itself, so Horus did not connect to it. Only open it if you know that device."});
+    if (res.reach == "unreachable")
+        add("note", {"الموقع مردّش. ممكن يكون اتقفل، وصفحات النصب بتتقفل بسرعة.", "لم يستجب الموقع. ربما أُغلق، فصفحات الاحتيال تُغلق بسرعة.",
+                     "The site did not answer. It may be down; scam pages are taken down quickly."});
+    int age = -1;
+    if (net && !fIp && res.reach != "local") {
+        const auto r = net->request("GET", "https://rdap.org/domain/" + freg, "application/rdap+json", 1'000'000);
+        if (r.ok && r.code == 200) age = ageFromRdap(r.body);
+        res.ageDays = age;
+        if (age >= 0) {
+            const std::string d = std::to_string(age);
+            if (age < 30)
+                add("warn", {"الدومين " + freg + " اتسجّل من " + d + " يوم بس. مواقع النصب بتبقى جديدة جدًا.", "سُجّل النطاق " + freg + " منذ " + d + " يوم فقط، ومواقع الاحتيال عادةً حديثة جدًا.",
+                             "The domain " + freg + " was registered only " + d + " days ago. Scam sites are usually brand new."});
+            else if (age < 180)
+                add("note", {"الدومين " + freg + " عمره " + d + " يوم (أقل من 6 شهور).", "عمر النطاق " + freg + " هو " + d + " يوم (أقل من 6 أشهر).",
+                             "The domain " + freg + " is " + d + " days old (under 6 months)."});
+        }
+    }
     // pages anyone can publish on a famous domain inherit nothing from that domain's fame
     const bool hosted = !fIp && (under(fh, freeHosts) || under(fh, sharedHosts) || under(fh, shorteners) || under(fh, userContent));
     const bool official = !fIp && !hosted && under(fh, officialDomains());
     const bool popular = !fIp && !hosted && (under(freg, wellKnown) || pack.popular.has(freg));
 
+    if (net && res.reach == "ok" && !fIp && !official) {
+        const auto r = net->request("GET", res.finalUrl, "text/html", 300'000);
+        if (r.ok && r.code >= 200 && r.code <= 299 && asciiLower(r.contentType).find("html") != std::string::npos) {
+            res.pageRead = true;
+            const auto p = readPage(r.body);
+            std::vector<Text> asks;
+            if (p.password) asks.push_back({"باسورد", "كلمة مرور", "a password"});
+            if (p.card) asks.push_back({"بيانات كارت", "بيانات بطاقة", "card details"});
+            if (p.code) asks.push_back({"كود أو رقم سري", "رمز تحقق أو رقم سري", "a code or PIN"});
+            Text askText;
+            for (size_t i = 0; i < asks.size(); ++i) askText = i == 0 ? asks[i] : askText + Text{" و", " و", " and "} + asks[i];
+            if (!p.brand.empty() && !asks.empty() && !under(fh, p.brandOk)) {
+                brandHit = true;
+                const std::string off = p.brandOk.empty() ? "" : p.brandOk.front();
+                add("bad", Text{"الصفحة بتقدّم نفسها إنها «" + p.brand + "» وبتطلب ", "الصفحة تقدّم نفسها على أنها «" + p.brand + "» وتطلب ",
+                                "The page presents itself as «" + enName(p.brand) + "» and asks for "} + askText +
+                               Text{"، بس هي مش على الموقع الرسمي (" + off + "). دي صفحة سرقة بيانات.", "، لكنها ليست على الموقع الرسمي (" + off + "). هذه صفحة سرقة بيانات.",
+                                    ", but it is not on the official site (" + off + "). This is a page that steals details."});
+            } else {
+                if (p.card && !popular)
+                    add("warn", {"الصفحة بتطلب بيانات كارت على موقع مش معروف. متدفعش غير على مواقع إنت عارفها.", "تطلب الصفحة بيانات بطاقة على موقع غير معروف. لا تدفع إلا على مواقع تعرفها.",
+                                 "The page asks for card details on a site that is not well known. Only pay on sites you know."});
+                if (p.code && !popular)
+                    add("warn", {"الصفحة بتطلب كود أو رقم سري. مفيش بنك ولا محفظة ولا واتساب بيطلب منك تكتب الكود اللي جالك في موقع.",
+                                 "تطلب الصفحة رمز تحقق أو رقمًا سريًا. لا يطلب أي بنك أو محفظة أو واتساب أن تكتب الكود الذي وصلك في موقع.",
+                                 "The page asks for a code or PIN. No bank, wallet or WhatsApp asks you to type a code you received into a website."});
+                if (p.password && hosted)
+                    add("warn", {"الصفحة بتطلب باسورد، وهي على خدمة أي حد يقدر ينشر عليها. الشركات مش بتحط صفحات الدخول هناك.",
+                                 "تطلب الصفحة كلمة مرور، وهي على خدمة يستطيع أي شخص النشر عليها. الشركات لا تضع صفحات الدخول هناك.",
+                                 "The page asks for a password on a service where anyone can publish. Companies do not put their sign-in pages there."});
+                else if (p.password && !popular && (age < 0 || age < 365))
+                    add("note", {"الصفحة بتطلب باسورد على موقع مش معروف.", "تطلب الصفحة كلمة مرور على موقع غير معروف.", "The page asks for a password on a site that is not well known."});
+            }
+        }
+    }
+
     size_t bad = 0, warn = 0, notes = 0;
     for (const auto& s : sig) bad += s.level == "bad", warn += s.level == "warn", notes += s.level == "note";
     // No list knows every scam site, so a site is only called trusted when it is official or well known.
     // (Offline the domain's age is unknown, as on the phone, which then counts a well-known site as old enough.)
-    res.verdict = (bad > 0 || (brandHit && (warn >= 2 || notes >= 1))) ? "danger" : warn > 0 ? "suspicious" : (official || popular) ? "trusted" : "unknown";
+    res.verdict = (bad > 0 || (brandHit && (warn >= 2 || notes >= 1))) ? "danger" : warn > 0 ? "suspicious" : (official || (popular && (age < 0 || age >= 365))) ? "trusted" : "unknown";
     std::stable_sort(sig.begin(), sig.end(), [](const Signal& x, const Signal& y) {
         auto o = [](const std::string& l) { return l == "bad" ? 0 : l == "warn" ? 1 : l == "note" ? 2 : 3; };
         return o(x.level) < o(y.level);
@@ -676,6 +1029,11 @@ std::string toJson(const Result& r) {
     j["ok"] = r.ok;
     if (!r.ok) { j["error"] = r.error; return j.dump(2); }
     j["url"] = r.url;
+    j["finalUrl"] = r.finalUrl;
+    j["chain"] = r.chain;
+    j["reach"] = r.reach;
+    j["ageDays"] = r.ageDays;
+    j["pageRead"] = r.pageRead;
     j["domain"] = r.domain;
     j["verdict"] = r.verdict;
     j["signals"] = nlohmann::ordered_json::array();
