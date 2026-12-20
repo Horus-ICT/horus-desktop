@@ -138,6 +138,15 @@ namespace winrt::HorusShield::implementation
         LangBox().SelectedIndex(static_cast<int>(m_lang));
         LinkOnline().IsOn(m_online);
         KidsSwitch().IsOn(m_kids);
+        {
+            // the guard is on when its start-with-Windows value is there (the switch writes and removes it)
+            HKEY k = nullptr;
+            if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, KEY_QUERY_VALUE, &k) == ERROR_SUCCESS)
+            {
+                GuardSwitch().IsOn(RegQueryValueExW(k, L"Horus Shield guard", nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS);
+                RegCloseKey(k);
+            }
+        }
         try { m_baitPath = wide(nlohmann::json::parse(slurp(appDir() / L"bait.json")).value("path", std::string())); } catch (...) {}
         m_ready = true;
         ApplyLanguage();
@@ -166,6 +175,30 @@ namespace winrt::HorusShield::implementation
     void MainWindow::OnTabMsg(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(1); }
     void MainWindow::OnTabLink(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(2); }
     void MainWindow::OnTabHelp(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(3); }
+
+    void MainWindow::OnGuard(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        if (!m_ready) return;
+        wchar_t exe[MAX_PATH];
+        GetModuleFileNameW(nullptr, exe, MAX_PATH);
+        const std::wstring guard = (fs::path(exe).parent_path() / L"horus-guard.exe").wstring();
+        HKEY k = nullptr;
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, KEY_SET_VALUE, &k) != ERROR_SUCCESS) return;
+        if (GuardSwitch().IsOn())
+        {
+            // the person turned the guard on: it starts now and with Windows (their own Run key, no administrator prompt)
+            const std::wstring cmd = L"\"" + guard + L"\"";
+            RegSetValueExW(k, L"Horus Shield guard", 0, REG_SZ, reinterpret_cast<const BYTE*>(cmd.c_str()), static_cast<DWORD>((cmd.size() + 1) * sizeof(wchar_t)));
+            RegCloseKey(k);
+            ShellExecuteW(nullptr, L"open", guard.c_str(), nullptr, nullptr, SW_HIDE);
+        }
+        else
+        {
+            RegDeleteValueW(k, L"Horus Shield guard");
+            RegCloseKey(k);
+            if (HWND g = FindWindowExW(HWND_MESSAGE, nullptr, L"HorusShieldGuard", nullptr)) PostMessageW(g, WM_CLOSE, 0, 0);
+        }
+    }
 
     void MainWindow::OnKids(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
     {
@@ -685,6 +718,8 @@ namespace winrt::HorusShield::implementation
         LinkQrButton().Content(box_value(T(m_lang, S_QrButton)));
         ToolsBox().Header(box_value(T(m_lang, S_ToolsHeader)));
         KidsSwitch().Header(box_value(T(m_lang, S_KidsSwitch)));
+        GuardSwitch().Header(box_value(T(m_lang, S_GuardSwitch)));
+        GuardText().Text(T(m_lang, S_GuardText));
         KidsText().Text(T(m_lang, S_KidsText));
         BaitButton().Content(box_value(T(m_lang, S_BaitButton)));
         TabHelp().Content(box_value(T(m_lang, S_TabHelp)));

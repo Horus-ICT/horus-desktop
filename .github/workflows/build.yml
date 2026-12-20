@@ -181,6 +181,43 @@ jobs:
           $none = (& $exe --fix-run $where 'HorusNoSuchValue') | ConvertFrom-Json
           if ($none.ok) { Write-Error "A missing value was reported as removed"; exit 1 }
           exit 0   # the refused calls above end with exit code 1 on purpose
+      # the guard on a real Windows session: a new start-up program and an app that starts using the camera (Windows' own
+      # record, written the way Windows writes it) are each reported once; an unchanged machine stays quiet; and the guard
+      # uses under 1% of one CPU at its normal pace
+      - name: Guard (horus-guard.exe)
+        shell: pwsh
+        run: |
+          $g = "build/Release/horus-guard.exe"
+          $log = "$env:LOCALAPPDATA\HorusShield\guard.log"
+          Remove-Item $log -ErrorAction SilentlyContinue
+          $p = Start-Process $g -ArgumentList '--interval-ms', '1000' -PassThru
+          Start-Sleep 6
+          $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          New-ItemProperty -Path $run -Name 'HorusGuardTest' -Value "$env:TEMP\guard-test.exe" -PropertyType String -Force | Out-Null
+          $cam = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam\NonPackaged\C:#Users#runneradmin#AppData#Local#Temp#spycam.exe'
+          New-Item -Path $cam -Force | Out-Null
+          New-ItemProperty -Path $cam -Name LastUsedTimeStart -Value ([DateTime]::UtcNow.ToFileTimeUtc()) -PropertyType QWord -Force | Out-Null
+          New-ItemProperty -Path $cam -Name LastUsedTimeStop -Value 0 -PropertyType QWord -Force | Out-Null
+          Start-Sleep 6
+          $lines = @(Get-Content $log -Encoding UTF8 -ErrorAction SilentlyContinue | ForEach-Object { $_ | ConvertFrom-Json })
+          $lines | ForEach-Object { Write-Host "$($_.sev) $($_.key) | $($_.title.en)" }
+          if (-not ($lines | Where-Object { $_.key -eq 'autostart:HKCU\Software\Microsoft\Windows\CurrentVersion\Run | HorusGuardTest' -and $_.sev -eq 'high' })) { Write-Error "The guard did not report the new start-up program"; exit 1 }
+          if (-not ($lines | Where-Object { $_.key -eq 'camera:C:#Users#runneradmin#AppData#Local#Temp#spycam.exe' -and $_.title.en -like '*spycam.exe' })) { Write-Error "The guard did not report the camera use"; exit 1 }
+          if (@($lines | Where-Object { $_.key -like 'autostart:*HorusGuardTest' }).Count -ne 1) { Write-Error "The same change was reported more than once"; exit 1 }
+          if (-not $lines[0].title.eg -or -not $lines[0].title.ar) { Write-Error "An alert is missing a language"; exit 1 }
+          Stop-Process $p -Force
+          Remove-ItemProperty -Path $run -Name 'HorusGuardTest'
+          Remove-Item -Path $cam -Force
+          # its normal pace (5 s): CPU over 30 s after start-up must stay under 1% of one core
+          $p = Start-Process $g -PassThru
+          Start-Sleep 10
+          $p.Refresh(); $c0 = $p.TotalProcessorTime.TotalSeconds
+          Start-Sleep 30
+          $p.Refresh(); $c1 = $p.TotalProcessorTime.TotalSeconds
+          $pct = ($c1 - $c0) / 30 * 100
+          Write-Host ("guard CPU: {0:N2}% of one core, {1:N1} MB" -f $pct, ($p.WorkingSet64 / 1MB))
+          Stop-Process $p -Force
+          if ($pct -ge 1) { Write-Error "The guard uses too much CPU"; exit 1 }
       - name: Plant test tasks
         shell: pwsh
         run: |
@@ -483,7 +520,7 @@ jobs:
       - name: Build the scanner
         run: |
           cmake -S . -B build -A x64
-          cmake --build build --config Release --target horus-scan
+          cmake --build build --config Release --target horus-scan horus-guard
       - name: Build the app (WinUI 3, Windows App SDK self-contained)
         shell: pwsh
         run: |
@@ -491,7 +528,7 @@ jobs:
           Write-Host "MSBuild: $msb"
           & $msb app/HorusShield.vcxproj /restore /p:Configuration=Release /p:Platform=x64 /m /v:minimal
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          Copy-Item build/Release/horus-scan.exe build-app/x64/Release/
+          Copy-Item build/Release/horus-scan.exe, build/Release/horus-guard.exe build-app/x64/Release/
           Get-ChildItem build-app/x64/Release | Select-Object Name, Length | Format-Table -AutoSize
       - name: Drive the window
         shell: powershell
@@ -517,7 +554,7 @@ jobs:
           Write-Host "C++ runtime from: $($crt.FullName)"
           Get-ChildItem $crt.FullName -Filter *.dll | Where-Object { -not (Test-Path (Join-Path $dst $_.Name)) } | Copy-Item -Destination $dst
           Copy-Item tools/preview-readme.txt "$dst/README.txt"
-          foreach ($f in 'HorusShield.exe', 'horus-scan.exe', 'vcruntime140.dll', 'msvcp140.dll') {
+          foreach ($f in 'HorusShield.exe', 'horus-scan.exe', 'horus-guard.exe', 'vcruntime140.dll', 'msvcp140.dll') {
             if (-not (Test-Path (Join-Path $dst $f))) { Write-Error "Preview is missing $f"; exit 1 }
           }
           # the packed scanner must start on its own from the packed folder

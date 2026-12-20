@@ -153,6 +153,16 @@ function OnlineCheck($p, $win) {
 function ToolsAndHelp($p, $win) {
     $tb = Find $win 'ToolsBox'; if (-not $tb) { throw "ToolsBox not found" }
     $tb.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand(); Start-Sleep 1
+    # the guard: off by default; on starts horus-guard.exe and its start-with-Windows value; off stops both
+    $gs = (Find $win 'GuardSwitch').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+    if ($gs.Current.ToggleState -ne 'Off') { throw "The guard is on by default" }
+    $gs.Toggle(); Start-Sleep 4
+    $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    if (-not (Get-Process horus-guard -ErrorAction SilentlyContinue)) { throw "Turning the guard on did not start it" }
+    if (-not ((Get-ItemProperty $runKey).PSObject.Properties.Name -contains 'Horus Shield guard')) { throw "The guard does not start with Windows" }
+    $gs.Toggle(); Start-Sleep 4
+    if (Get-Process horus-guard -ErrorAction SilentlyContinue) { throw "Turning the guard off did not stop it" }
+    if ((Get-ItemProperty $runKey).PSObject.Properties.Name -contains 'Horus Shield guard') { throw "The guard still starts with Windows" }
     $ks = (Find $win 'KidsSwitch').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
     if ($ks.Current.ToggleState -ne 'Off') { throw "Kids mode is on by default" }
     $ks.Toggle(); Start-Sleep 1

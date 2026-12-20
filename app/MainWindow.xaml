@@ -64,6 +64,8 @@
                     <!-- kids mode adds its checks to the scan; the bait file is the one thing Horus writes outside its folder, on request -->
                     <Expander x:Name="ToolsBox" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.AutomationId="ToolsBox">
                         <StackPanel Spacing="8">
+                            <ToggleSwitch x:Name="GuardSwitch" Toggled="OnGuard" AutomationProperties.AutomationId="GuardSwitch" />
+                            <TextBlock x:Name="GuardText" FontSize="12" TextWrapping="Wrap" Foreground="#8C98AE" />
                             <ToggleSwitch x:Name="KidsSwitch" Toggled="OnKids" AutomationProperties.AutomationId="KidsSwitch" />
                             <TextBlock x:Name="KidsText" FontSize="12" TextWrapping="Wrap" Foreground="#8C98AE" />
                             <Button x:Name="BaitButton" Click="OnBait" Padding="16,8" AutomationProperties.AutomationId="BaitButton" />
