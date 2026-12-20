@@ -1,0 +1,26 @@
+Horus Shield for Windows
+Copyright (c) 2026 Horus ICT (https://horusict.com). All rights reserved.
+
+PROPRIETARY SOFTWARE LICENSE
+
+This software, including its source code, object code, design, documentation,
+name ("Horus Shield") and logo, is the exclusive property of Horus ICT.
+
+No licence is granted to copy, modify, merge, publish, distribute, sublicense,
+sell, decompile, reverse engineer or create derivative works of this software,
+in whole or in part, without the prior written permission of Horus ICT.
+
+End users may install and run the official signed builds on their own personal
+and family devices. Any commercial use requires a separate written agreement
+with Horus ICT.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND. TO THE EXTENT
+PERMITTED BY APPLICABLE LAW, HORUS ICT SHALL NOT BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY ARISING FROM THE USE OF THE SOFTWARE.
+
+Third-party components and data are used under their own licences, listed in
+the app under About > Licences and data sources.
+
+Third-party components keep their own licences: third_party/nlohmann (MIT, see
+third_party/nlohmann/LICENSE.MIT) and third_party/quirc (ISC, see
+third_party/quirc/LICENSE).

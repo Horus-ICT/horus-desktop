@@ -3,7 +3,8 @@
 ## What this is
 The Windows edition of Horus Shield (Horus ICT). C++20, native: Win32/COM/WMI for reading the machine, WinUI 3 (C++/WinRT)
 for the screens (a later phase). It rewrites and extends Horus Sec v0.7, the PowerShell tool, and joins the same threat
-intel (horus-intel) and Horus Studio as the Android app (github.com/Horus-ICT/horus-mobile). Private repository.
+intel (horus-intel) and Horus Studio as the Android app (github.com/Horus-ICT/horus-mobile). Public repository under a proprietary licence (`LICENSE`): never commit
+keys, passwords, tokens, personal data or anything from the owner's machines; test data stays synthetic or public.
 Plan: the Claude doc "خطة Horus Shield للديسكتوب (ويندوز)".
 
 ## Layout
