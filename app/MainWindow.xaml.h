@@ -67,6 +67,9 @@ namespace winrt::HorusShield::implementation
         void ShowPage(int page);   // 0 this PC, 1 message, 2 link, 3 "I think I was hacked"
         void RunScanner(std::wstring args, std::function<void(int)> done, bool elevated = false);   // horus-scan.exe as the person, hidden; done(exit code) on the UI thread
         void RenderTools();
+        static bool Packaged();   // running from the Store (MSIX) package
+        winrt::fire_and_forget GuardStartup(bool on, std::wstring guard);
+        winrt::fire_and_forget GuardInit();
         void RenderLink();
         std::shared_ptr<const horus::intel::Pack> Pack();   // the verified cached pack, read once (empty if there is none)
         void RenderMessage();

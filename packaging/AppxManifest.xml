@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Horus Shield for Windows, the Microsoft Store (MSIX) package. ${...} values come from packaging/store.json and the
+     version from horus/update.h (tools/make-msix.ps1). The Store re-signs the package; nothing here holds a key.
+     unvirtualizedResources: the scanner must read and the fixes must change the real HKCU Run key and the real files the
+     person sees, not a per-package copy; allowElevation: a full scan and a fix to all users' settings ask Windows for
+     administrator rights, as the unpackaged build does. -->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap desktop desktop6 rescap">
+
+  <Identity Name="${identityName}" Publisher="${publisher}" Version="${version}" ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>Horus Shield</DisplayName>
+    <PublisherDisplayName>${publisherDisplayName}</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+    <desktop6:RegistryWriteVirtualization>disabled</desktop6:RegistryWriteVirtualization>
+    <desktop6:FileSystemWriteVirtualization>disabled</desktop6:FileSystemWriteVirtualization>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="ar-EG" />
+    <Resource Language="en-US" />
+  </Resources>
+
+  <Applications>
+    <Application Id="App" Executable="HorusShield.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="Horus Shield" Description="Checks this PC, links, messages and QR codes for signs of hacking and scams. Reads only; nothing leaves the PC without your consent."
+        BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
+      </uap:VisualElements>
+      <Extensions>
+        <!-- the guard starts with Windows only if the person turns it on in the app (and can turn it off in Settings) -->
+        <desktop:Extension Category="windows.startupTask" Executable="horus-guard.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="HorusShieldGuard" Enabled="false" DisplayName="Horus Shield guard" />
+        </desktop:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <rescap:Capability Name="unvirtualizedResources" />
+    <rescap:Capability Name="allowElevation" />
+  </Capabilities>
+</Package>

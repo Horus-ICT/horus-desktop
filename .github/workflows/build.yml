@@ -589,6 +589,49 @@ jobs:
           Start-Sleep 3
           if (Test-Path (Join-Path $dir 'HorusShield.exe')) { Write-Error "Uninstall left the program behind"; exit 1 }
           Write-Host "installer: installed, ran, uninstalled"
+      # the Microsoft Store package: built unsigned from the same folder (the Store signs it); a copy signed with a
+      # throwaway certificate made here is installed, started from Start's app list, and removed
+      - name: Build and test the Store package (MSIX)
+        shell: pwsh
+        run: |
+          ./tools/make-msix.ps1 -Source preview/HorusShield -Out msix/HorusShield.msix
+          $store = Get-Content packaging/store.json -Raw | ConvertFrom-Json
+          $cert = New-SelfSignedCertificate -Type Custom -Subject $store.publisher -KeyUsage DigitalSignature -FriendlyName 'Horus CI test only' `
+            -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(1) -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+          $pw = [Guid]::NewGuid().ToString()
+          $pfx = Join-Path $env:RUNNER_TEMP 'ci-test.pfx'
+          Export-PfxCertificate -Cert $cert -FilePath $pfx -Password (ConvertTo-SecureString $pw -AsPlainText -Force) | Out-Null
+          Copy-Item msix/HorusShield.msix "$env:RUNNER_TEMP/test.msix"
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          & $signtool.FullName sign /fd SHA256 /f $pfx /p $pw "$env:RUNNER_TEMP/test.msix" | Out-Null
+          if ($LASTEXITCODE -ne 0) { Write-Error "Signing the test copy failed"; exit 1 }
+          $cer = Join-Path $env:RUNNER_TEMP 'ci-test.cer'
+          Export-Certificate -Cert $cert -FilePath $cer | Out-Null
+          Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          Add-AppxPackage -Path "$env:RUNNER_TEMP/test.msix"
+          $pkg = Get-AppxPackage -Name $store.identityName
+          if (-not $pkg) { Write-Error "The package did not install"; exit 1 }
+          Write-Host "installed: $($pkg.PackageFullName) at $($pkg.InstallLocation)"
+          foreach ($f in 'HorusShield.exe', 'horus-scan.exe', 'horus-guard.exe', 'AppxManifest.xml', 'Assets\Square44x44Logo.png') {
+            if (-not (Test-Path (Join-Path $pkg.InstallLocation $f))) { Write-Error "The package is missing $f"; exit 1 }
+          }
+          Start-Process "shell:AppsFolder\$($pkg.PackageFamilyName)!App"
+          $p = $null
+          for ($i = 0; $i -lt 30 -and -not $p; $i++) { Start-Sleep 1; $p = Get-Process HorusShield -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$($pkg.InstallLocation)*" } }
+          if (-not $p) { Write-Error "The app did not start from its package"; exit 1 }
+          Start-Sleep 8
+          if ($p.HasExited) { Write-Error "The packaged app closed by itself (exit $($p.ExitCode))"; exit 1 }
+          Write-Host "packaged app running: pid $($p.Id), $([math]::Round($p.WorkingSet64 / 1MB)) MB"
+          Stop-Process $p -Force
+          Remove-AppxPackage -Package $pkg.PackageFullName
+          Remove-Item "Cert:\LocalMachine\TrustedPeople\$($cert.Thumbprint)", "Cert:\CurrentUser\My\$($cert.Thumbprint)" -ErrorAction SilentlyContinue
+          Remove-Item $pfx, $cer -ErrorAction SilentlyContinue
+          if (Get-AppxPackage -Name $store.identityName) { Write-Error "The package was not removed"; exit 1 }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: HorusShield-store-msix
+          path: msix/HorusShield.msix
+          retention-days: 30
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: HorusShield-setup

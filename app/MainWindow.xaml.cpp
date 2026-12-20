@@ -138,6 +138,13 @@ namespace winrt::HorusShield::implementation
         LangBox().SelectedIndex(static_cast<int>(m_lang));
         LinkOnline().IsOn(m_online);
         KidsSwitch().IsOn(m_kids);
+        if (Packaged())
+        {
+            // Store package: the guard starts with Windows through the package's StartupTask, which the person controls
+            // here and in Windows Settings > Apps > Startup
+            GuardInit();   // asynchronous: never block the UI thread on a WinRT call
+        }
+        else
         {
             // the guard is on when its start-with-Windows value is there (the switch writes and removes it)
             HKEY k = nullptr;
@@ -182,6 +189,11 @@ namespace winrt::HorusShield::implementation
         wchar_t exe[MAX_PATH];
         GetModuleFileNameW(nullptr, exe, MAX_PATH);
         const std::wstring guard = (fs::path(exe).parent_path() / L"horus-guard.exe").wstring();
+        if (Packaged())
+        {
+            GuardStartup(GuardSwitch().IsOn(), guard);
+            return;
+        }
         HKEY k = nullptr;
         if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, KEY_SET_VALUE, &k) != ERROR_SUCCESS) return;
         if (GuardSwitch().IsOn())
@@ -198,6 +210,58 @@ namespace winrt::HorusShield::implementation
             RegCloseKey(k);
             if (HWND g = FindWindowExW(HWND_MESSAGE, nullptr, L"HorusShieldGuard", nullptr)) PostMessageW(g, WM_CLOSE, 0, 0);
         }
+    }
+
+    bool MainWindow::Packaged()
+    {
+        UINT32 n = 0;
+        return GetCurrentPackageFullName(&n, nullptr) != APPMODEL_ERROR_NO_PACKAGE;
+    }
+
+    winrt::fire_and_forget MainWindow::GuardInit()
+    {
+        auto self = get_strong();
+        try
+        {
+            auto task = co_await Windows::ApplicationModel::StartupTask::GetAsync(L"HorusShieldGuard");
+            const auto st = task.State();
+            const bool on = st == Windows::ApplicationModel::StartupTaskState::Enabled || st == Windows::ApplicationModel::StartupTaskState::EnabledByPolicy;
+            const bool ready = self->m_ready;
+            self->m_ready = false;   // setting the switch here is not the person's choice
+            self->GuardSwitch().IsOn(on);
+            self->m_ready = ready;
+        }
+        catch (...) {}
+    }
+
+    winrt::fire_and_forget MainWindow::GuardStartup(bool on, std::wstring guard)
+    {
+        auto self = get_strong();
+        using Windows::ApplicationModel::StartupTask;
+        using Windows::ApplicationModel::StartupTaskState;
+        try
+        {
+            auto task = co_await StartupTask::GetAsync(L"HorusShieldGuard");
+            if (on)
+            {
+                const auto st = co_await task.RequestEnableAsync();
+                if (st == StartupTaskState::Enabled || st == StartupTaskState::EnabledByPolicy)
+                    ShellExecuteW(nullptr, L"open", guard.c_str(), nullptr, nullptr, SW_HIDE);
+                else
+                {
+                    // turned off in Windows Settings or by policy: the switch shows what Windows decided
+                    self->m_ready = false;
+                    self->GuardSwitch().IsOn(false);
+                    self->m_ready = true;
+                }
+            }
+            else
+            {
+                task.Disable();
+                if (HWND g = FindWindowExW(HWND_MESSAGE, nullptr, L"HorusShieldGuard", nullptr)) PostMessageW(g, WM_CLOSE, 0, 0);
+            }
+        }
+        catch (...) {}
     }
 
     void MainWindow::OnKids(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
