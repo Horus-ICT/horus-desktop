@@ -2,6 +2,6 @@
   "_comment": "The Microsoft Store identity from Partner Center > Horus Shield > Product identity. Public values (they are in every installed package). PublisherDisplayName must match the account's display name exactly, or the Store refuses the package.",
   "identityName": "upgradeteam.HorusShield",
   "publisher": "CN=2C182549-B7DC-48FF-A27C-218B230E1657",
-  "publisherDisplayName": "upgrade team",
+  "publisherDisplayName": "Horus ICT",
   "storeId": "9P042DQ6D0XM"
 }
