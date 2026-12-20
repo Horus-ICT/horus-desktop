@@ -10,7 +10,7 @@ else()
 endif()
 
 # portable core: the rules, tested on every OS
-add_library(horus_core STATIC core/src/core.cpp core/src/intel.cpp core/src/events.cpp core/src/system.cpp core/src/net.cpp core/src/home.cpp core/src/files.cpp core/src/report.cpp core/src/msg.cpp core/src/url.cpp core/src/sha256.cpp core/src/bait.cpp core/src/kids.cpp core/src/usb.cpp core/src/qr.cpp
+add_library(horus_core STATIC core/src/core.cpp core/src/intel.cpp core/src/events.cpp core/src/system.cpp core/src/net.cpp core/src/home.cpp core/src/files.cpp core/src/report.cpp core/src/msg.cpp core/src/url.cpp core/src/sha256.cpp core/src/bait.cpp core/src/kids.cpp core/src/usb.cpp core/src/qr.cpp core/src/fix.cpp
   third_party/quirc/quirc.c third_party/quirc/decode.c third_party/quirc/identify.c third_party/quirc/version_db.c)
 target_include_directories(horus_core PUBLIC core/include third_party)
 
@@ -58,6 +58,9 @@ add_test(NAME kids COMMAND test_kids)
 add_executable(test_usb tests/test_usb.cpp)
 target_link_libraries(test_usb PRIVATE horus_core)
 add_test(NAME usb COMMAND test_usb)
+add_executable(test_fix tests/test_fix.cpp)
+target_link_libraries(test_fix PRIVATE horus_core)
+add_test(NAME fix COMMAND test_fix)
 add_executable(test_qr tests/test_qr.cpp)
 target_link_libraries(test_qr PRIVATE horus_core)
 target_compile_definitions(test_qr PRIVATE DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
@@ -67,7 +70,7 @@ target_link_libraries(link_dump PRIVATE horus_core)
 
 # Windows collectors and the command-line scanner
 if(WIN32)
-  add_library(horus_win STATIC core/win/collect.cpp core/win/intel_win.cpp core/win/events_win.cpp core/win/bait_win.cpp core/win/kids_win.cpp core/win/net_win.cpp core/win/usb_win.cpp core/win/image_win.cpp)
+  add_library(horus_win STATIC core/win/collect.cpp core/win/intel_win.cpp core/win/events_win.cpp core/win/bait_win.cpp core/win/kids_win.cpp core/win/net_win.cpp core/win/usb_win.cpp core/win/image_win.cpp core/win/fix_win.cpp)
   target_link_libraries(horus_win PUBLIC horus_core advapi32 bcrypt crypt32 shell32 wintrust winhttp wevtapi ws2_32 windowscodecs ole32)
   add_executable(test_win_intel tests/test_win_intel.cpp)
   target_link_libraries(test_win_intel PRIVATE horus_win)

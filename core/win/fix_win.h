@@ -1,0 +1,24 @@
+// Fixes with consent on Windows: remove a program from a Run key after the person confirmed it, journal first, restore point
+// when running as administrator; undo puts the value back exactly as it was. Nothing here runs on its own.
+#pragma once
+#include "horus/fix.h"
+#include <string>
+#include <vector>
+
+namespace horus::win {
+
+struct FixResult {
+    bool ok = false;
+    std::string id;            // the journal entry, for undo
+    bool restorePoint = false; // a System Restore point was made first (administrator only, and when System Restore is on)
+    std::string why;           // why it did not happen
+};
+
+/** Removes [value] from the Run key [where] (validated again here). Journal first: if the journal cannot be written, nothing changes. */
+FixResult removeRun(const horus::fix::Where& where, const std::wstring& value);
+/** Puts back what entry [id] removed (same type and data); the entry is then marked undone. */
+FixResult undo(const std::string& id);
+/** The journal as JSON text (an array; empty array if none). */
+std::string journalJson();
+
+}  // namespace horus::win

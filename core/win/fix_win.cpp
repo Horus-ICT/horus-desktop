@@ -1,0 +1,176 @@
+// Fixes with consent on Windows (see fix_win.h). The journal lives at %LOCALAPPDATA%\HorusShield\journal.json.
+#include "fix_win.h"
+#include "intel_win.h"
+
+#include <windows.h>
+#include <srrestoreptapi.h>
+#include <nlohmann/json.hpp>
+
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+
+namespace horus::win {
+namespace {
+
+std::string utf8(const std::wstring& w) {
+    if (w.empty()) return {};
+    const int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+    std::string s(n, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), s.data(), n, nullptr, nullptr);
+    return s;
+}
+std::wstring wide(const std::string& s) {
+    if (s.empty()) return {};
+    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    std::wstring w(n, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
+    return w;
+}
+std::filesystem::path journalPath() { return std::filesystem::path(intel::cacheDir()).parent_path() / L"journal.json"; }
+
+nlohmann::json readJournal() {
+    std::ifstream f(journalPath(), std::ios::binary);
+    if (!f) return nlohmann::json::array();
+    std::stringstream s;
+    s << f.rdbuf();
+    try {
+        auto j = nlohmann::json::parse(s.str());
+        if (j.is_array()) return j;
+    } catch (...) {}
+    return nlohmann::json::array();
+}
+bool writeJournal(const nlohmann::json& j) {
+    std::error_code ec;
+    std::filesystem::create_directories(journalPath().parent_path(), ec);
+    const auto tmp = journalPath().wstring() + L".tmp";
+    {
+        std::ofstream o(tmp, std::ios::binary | std::ios::trunc);
+        if (!o) return false;
+        o << j.dump(2);
+        if (!o) return false;
+    }
+    return MoveFileExW(tmp.c_str(), journalPath().c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+}
+std::string nowIso() {
+    SYSTEMTIME t;
+    GetSystemTime(&t);
+    char iso[32];
+    std::snprintf(iso, sizeof iso, "%04u-%02u-%02uT%02u:%02u:%02uZ", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    return iso;
+}
+bool elevated() {
+    HANDLE tok = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok)) return false;
+    TOKEN_ELEVATION e{};
+    DWORD n = 0;
+    const bool ok = GetTokenInformation(tok, TokenElevation, &e, sizeof e, &n) && e.TokenIsElevated;
+    CloseHandle(tok);
+    return ok;
+}
+/** A System Restore point before the change (srclient.dll, loaded only here); false when not admin or System Restore is off. */
+bool restorePoint(const std::wstring& what) {
+    if (!elevated()) return false;
+    HMODULE m = LoadLibraryExW(L"srclient.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (!m) return false;
+    using Fn = BOOL(WINAPI*)(PRESTOREPOINTINFOW, PSTATEMGRSTATUS);
+    auto fn = reinterpret_cast<Fn>(GetProcAddress(m, "SRSetRestorePointW"));
+    bool ok = false;
+    if (fn) {
+        RESTOREPOINTINFOW ri{};
+        ri.dwEventType = BEGIN_SYSTEM_CHANGE;
+        ri.dwRestorePtType = MODIFY_SETTINGS;
+        wcsncpy_s(ri.szDescription, (L"Horus Shield: " + what).c_str(), _TRUNCATE);
+        STATEMGRSTATUS st{};
+        if (fn(&ri, &st)) {
+            ok = true;
+            ri.dwEventType = END_SYSTEM_CHANGE;
+            ri.llSequenceNumber = st.llSequenceNumber;
+            fn(&ri, &st);
+        }
+    }
+    FreeLibrary(m);
+    return ok;
+}
+HKEY openRun(const horus::fix::Where& w, REGSAM access) {
+    HKEY root = w.hive == "HKLM" ? HKEY_LOCAL_MACHINE : HKEY_CURRENT_USER;
+    REGSAM view = w.hive == "HKLM" ? (w.wow32 ? KEY_WOW64_32KEY : KEY_WOW64_64KEY) : 0;
+    HKEY k = nullptr;
+    if (RegOpenKeyExW(root, wide(w.subkey).c_str(), 0, access | view, &k) != ERROR_SUCCESS) return nullptr;
+    return k;
+}
+
+}  // namespace
+
+FixResult removeRun(const horus::fix::Where& in, const std::wstring& value) {
+    FixResult r;
+    std::string where = in.hive + "\\" + in.subkey + (in.wow32 ? " (32-bit)" : "");
+    const auto w = horus::fix::parseWhere(where);   // checked again: only the Run and RunOnce keys
+    if (!w.ok) { r.why = "not a Run key"; return r; }
+    if (value.empty()) { r.why = "no value name"; return r; }
+    HKEY k = openRun(w, KEY_QUERY_VALUE | KEY_SET_VALUE);
+    if (!k) { r.why = w.hive == "HKLM" ? "cannot open the key (administrator needed)" : "cannot open the key"; return r; }
+    DWORD type = 0, size = 0;
+    if (RegQueryValueExW(k, value.c_str(), nullptr, &type, nullptr, &size) != ERROR_SUCCESS || (type != REG_SZ && type != REG_EXPAND_SZ)) {
+        RegCloseKey(k);
+        r.why = "no such value";
+        return r;
+    }
+    std::wstring data(size / sizeof(wchar_t) + 1, L'\0');
+    DWORD sz = static_cast<DWORD>(data.size() * sizeof(wchar_t));
+    RegQueryValueExW(k, value.c_str(), nullptr, &type, reinterpret_cast<LPBYTE>(data.data()), &sz);
+    data.resize(wcsnlen(data.c_str(), data.size()));
+
+    r.restorePoint = restorePoint(L"remove " + value + L" from startup");
+    // the journal first: if it cannot be written, nothing is changed
+    auto j = readJournal();
+    const auto now = std::chrono::system_clock::now().time_since_epoch();
+    r.id = std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(now).count());
+    j.push_back({{"id", r.id}, {"at", nowIso()}, {"action", "remove-run"}, {"hive", w.hive}, {"subkey", w.subkey}, {"wow32", w.wow32},
+                 {"value", utf8(value)}, {"type", type == REG_EXPAND_SZ ? "REG_EXPAND_SZ" : "REG_SZ"}, {"data", utf8(data)},
+                 {"restorePoint", r.restorePoint}, {"undone", false}});
+    if (!writeJournal(j)) { RegCloseKey(k); r.why = "cannot write the journal"; r.id.clear(); return r; }
+    const LSTATUS del = RegDeleteValueW(k, value.c_str());
+    RegCloseKey(k);
+    if (del != ERROR_SUCCESS) {
+        j.erase(j.size() - 1);
+        writeJournal(j);
+        r.why = "cannot remove the value";
+        r.id.clear();
+        return r;
+    }
+    r.ok = true;
+    return r;
+}
+
+FixResult undo(const std::string& id) {
+    FixResult r;
+    r.id = id;
+    auto j = readJournal();
+    for (auto& e : j) {
+        if (e.value("id", std::string()) != id) continue;
+        if (e.value("undone", false)) { r.why = "already undone"; return r; }
+        horus::fix::Where w = horus::fix::parseWhere(e.value("hive", std::string()) + "\\" + e.value("subkey", std::string()) + (e.value("wow32", false) ? " (32-bit)" : ""));
+        if (!w.ok) { r.why = "not a Run key"; return r; }
+        HKEY k = openRun(w, KEY_SET_VALUE);
+        if (!k) { r.why = "cannot open the key"; return r; }
+        const std::wstring name = wide(e.value("value", std::string())), data = wide(e.value("data", std::string()));
+        const DWORD type = e.value("type", std::string()) == "REG_EXPAND_SZ" ? REG_EXPAND_SZ : REG_SZ;
+        const LSTATUS s = RegSetValueExW(k, name.c_str(), 0, type, reinterpret_cast<const BYTE*>(data.c_str()), static_cast<DWORD>((data.size() + 1) * sizeof(wchar_t)));
+        RegCloseKey(k);
+        if (s != ERROR_SUCCESS) { r.why = "cannot write the value"; return r; }
+        e["undone"] = true;
+        e["undoneAt"] = nowIso();
+        writeJournal(j);
+        r.ok = true;
+        return r;
+    }
+    r.why = "no such journal entry";
+    return r;
+}
+
+std::string journalJson() { return readJournal().dump(2); }
+
+}  // namespace horus::win

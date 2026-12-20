@@ -90,7 +90,7 @@ std::vector<Finding> checkAutostarts(const std::vector<Autostart>& items, int* u
                      "بقايا برنامج أُزيل. إذا تمكّن أحد من وضع ملف في هذا المسار فسيعمل بالصلاحية نفسها.",
                      "Left over from a removed program. Anyone who can put a file at that path gets it run with the same rights."};
             f.todo = {"امسحه لو البرنامج مش موجود.", "احذفه إذا لم يعد البرنامج موجودًا.", "Remove it if the program is gone."};
-            f.evidence = {"Name: " + it.name, "RunAs: " + it.runAs, "Path: " + it.file.path + "  [missing]"};
+            f.evidence = {"Name: " + it.name, "Where: " + it.where, "RunAs: " + it.runAs, "Path: " + it.file.path + "  [missing]"};
             out.push_back(f);
             continue;
         }

@@ -186,6 +186,26 @@ function ToolsAndHelp($p, $win) {
     Shot $p '9-eg-help'
     Press $win 'TabPc'
 }
+# fixes with consent: the planted Run value's card offers "Remove from startup"; nothing changes until the person
+# confirms; after removal, Undo puts the value back exactly as it was
+function FixAndUndo($p, $win) {
+    $k = 'run-unsigned:HorusUiFix'
+    for ($i = 0; $i -lt 10 -and -not (Find $win "FixButton:$k"); $i++) { Start-Sleep 1 }
+    Press $win "FixButton:$k"
+    if (-not (Find $win "FixConfirm:$k")) { throw "No confirm step before removing from startup" }
+    if (-not ((Get-ItemProperty $fixRun).PSObject.Properties.Name -contains 'HorusUiFix')) { throw "The Run value changed before the person confirmed" }
+    Press $win "FixConfirm:$k"
+    for ($i = 0; $i -lt 30 -and -not (Find $win "FixUndo:$k"); $i++) { Start-Sleep 1 }
+    if (-not (Find $win "FixUndo:$k")) { throw "No Undo after removing: $(Text $win "FixNote:$k")" }
+    if ((Get-ItemProperty $fixRun).PSObject.Properties.Name -contains 'HorusUiFix') { throw "The Run value is still there after the fix" }
+    Write-Host "fix: $(Text $win "FixNote:$k")"
+    Shot $p '10-eg-fix'
+    Press $win "FixUndo:$k"
+    for ($i = 0; $i -lt 30 -and -not (Find $win "FixButton:$k"); $i++) { Start-Sleep 1 }
+    $back = (Get-Item $fixRun).GetValue('HorusUiFix')
+    Write-Host "undo: $(Text $win "FixNote:$k") | $back"
+    if ($back -ne $fixData) { throw "Undo did not put the Run value back as it was" }
+}
 function Shot($p, [string]$name) {
     [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Start-Sleep 1
     $r = New-Object W+RECT; [W]::GetWindowRect($p.MainWindowHandle, [ref]$r) | Out-Null
@@ -204,6 +224,13 @@ function Shot($p, [string]$name) {
     for ($i = 0; $i -lt $b64.Length; $i += 4000) { Write-Host ("IMG $name " + $b64.Substring($i, [Math]::Min(4000, $b64.Length - $i))) }
     $small.Dispose(); $bmp.Dispose()
 }
+
+# a program in the person's Run key, unsigned and in Temp, so the scan has a finding Horus can fix (and undo)
+$fixRun = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$fixExe = Join-Path $env:TEMP 'horus-ui-fix.exe'
+Copy-Item (Join-Path (Split-Path (Resolve-Path $App)) 'horus-scan.exe') $fixExe -Force
+$fixData = "`"$fixExe`" --no-save"
+New-ItemProperty -Path $fixRun -Name 'HorusUiFix' -Value $fixData -PropertyType String -Force | Out-Null
 
 # 1. first start, Egyptian Arabic, no report yet: the window opens and says no scan yet
 Remove-Item -Recurse -Force (Join-Path $appDir 'reports') -ErrorAction SilentlyContinue
@@ -241,6 +268,7 @@ CardsMatch $win 'eg'
 Shot $p '2-eg-after'
 MessageTab $p $win 'eg'
 LinkTab $p $win 'eg'
+FixAndUndo $p $win
 ToolsAndHelp $p $win
 Stop-Process $p -Force
 
@@ -263,4 +291,6 @@ foreach ($l in 'ar', 'en') {
     LinkTab $p $win $l
     Stop-Process $p -Force
 }
+Remove-ItemProperty -Path $fixRun -Name 'HorusUiFix' -ErrorAction SilentlyContinue
+Remove-Item $fixExe -Force -ErrorAction SilentlyContinue
 Write-Host "ui test passed"
