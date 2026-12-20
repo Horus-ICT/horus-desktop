@@ -798,6 +798,12 @@ namespace winrt::HorusShield::implementation
         HelpOpen().Content(box_value(T(m_lang, S_HelpOpen)));
         RenderTools();
         LinkOnline().Header(box_value(T(m_lang, S_LinkOnline)));
+        // the switches' own On/Off words follow the chosen language (Windows would show its own, often English)
+        for (auto sw : { LinkOnline(), KidsSwitch(), GuardSwitch() })
+        {
+            sw.OnContent(box_value(T(m_lang, S_On)));
+            sw.OffContent(box_value(T(m_lang, S_Off)));
+        }
         LinkOnlineText().Text(T(m_lang, S_LinkOnlineText));
         ShowPage(m_page);
         RenderLink();

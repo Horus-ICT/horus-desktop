@@ -7,6 +7,7 @@ Add-Type @'
 using System; using System.Runtime.InteropServices;
 public static class W { [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool repaint);
   public struct RECT { public int L, T, R, B; } }
 '@
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -17,6 +18,9 @@ function Start-App {
     $p = Start-Process (Resolve-Path $App) -PassThru
     for ($i = 0; $i -lt 60; $i++) { Start-Sleep 1; $p.Refresh(); if ($p.MainWindowHandle -ne 0) { break } }
     if ($p.MainWindowHandle -eq 0) { throw "The window did not open" }
+    # as large as the screen allows, up to 1440x900, so the screenshots can serve the Microsoft Store (1366x768 or more)
+    $sc = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    [W]::MoveWindow($p.MainWindowHandle, $sc.X, $sc.Y, [Math]::Min(1440, $sc.Width), [Math]::Min(900, $sc.Height), $true) | Out-Null
     Start-Sleep 3
     return $p
 }

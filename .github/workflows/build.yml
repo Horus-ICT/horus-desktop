@@ -591,6 +591,8 @@ jobs:
       - name: Drive the window
         shell: powershell
         run: |
+          # Windows Server runners start at 1024x768; a Full HD screen gives the screenshots room
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force; Write-Host "screen: 1920x1080" } catch { Write-Host "screen: kept ($($_.Exception.Message))" }
           # the intel pack first, so the app's scan has it (the app passes --update-intel as well)
           & build-app/x64/Release/horus-scan.exe --update-intel --inventory | Select-String '^intel'
           ./tools/ui-test.ps1
@@ -599,6 +601,35 @@ jobs:
         with:
           name: app-screens
           path: app-screens
+      # Microsoft Store screenshots (1920x1080 PNG): the window test's own captures of the scam checks and the help page,
+      # centred on the app's navy; Arabic and English sets. Never the "This PC" report: CI plants test findings there.
+      - name: Store screenshots
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          New-Item -ItemType Directory -Force store-screenshots | Out-Null
+          $pick = [ordered]@{ 'ar-1-link' = '5-ar-link'; 'ar-2-message' = '4-ar-message'; 'ar-3-qr' = '6-ar-qr'; 'ar-4-help' = '9-eg-help'; 'ar-5-start' = '1-eg-before';
+                              'en-1-link' = '5-en-link'; 'en-2-message' = '4-en-message'; 'en-3-qr' = '6-en-qr' }
+          foreach ($k in $pick.Keys) {
+            $src = "app-screens/$($pick[$k]).png"
+            if (-not (Test-Path $src)) { Write-Error "Missing capture $src"; exit 1 }
+            $img = [System.Drawing.Image]::FromFile((Resolve-Path $src))
+            $canvas = New-Object System.Drawing.Bitmap 1920, 1080
+            $g = [System.Drawing.Graphics]::FromImage($canvas)
+            $g.Clear([System.Drawing.Color]::FromArgb(14, 23, 38))
+            $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+            $scale = [Math]::Min(1.0, [Math]::Min(1800 / $img.Width, 1000 / $img.Height))
+            $w = [int]($img.Width * $scale); $h = [int]($img.Height * $scale)
+            $g.DrawImage($img, [int]((1920 - $w) / 2), [int]((1080 - $h) / 2), $w, $h)
+            $canvas.Save("store-screenshots/$k.png", [System.Drawing.Imaging.ImageFormat]::Png)
+            Write-Host "$k : capture $($img.Width)x$($img.Height)"
+            $g.Dispose(); $canvas.Dispose(); $img.Dispose()
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: store-screenshots
+          path: store-screenshots
+          retention-days: 30
       # a test copy to try on a real PC: only after the window test passed. Unsigned (Windows shows SmartScreen);
       # the signed installer is phase 5. The C++ runtime goes next to the programs so nothing has to be installed.
       - name: Pack the preview
