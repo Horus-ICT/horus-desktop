@@ -4,11 +4,51 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch: {}   # everything, on demand (for example a download build from main)
 
 permissions:
   contents: read
 
+# a newer push to the same pull request replaces the run in progress
+concurrency:
+  group: build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  # which jobs this change needs. Windows minutes cost twice Linux ones, so the Windows jobs run only when what they test
+  # changed. Anything in CMakeLists.txt, third_party or this workflow runs everything. A push to main (a merge of a pull
+  # request that already passed) runs only the Linux jobs; workflow_dispatch runs everything.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      win: ${{ steps.pick.outputs.win }}
+      app: ${{ steps.pick.outputs.app }}
+      parity: ${{ steps.pick.outputs.parity }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - id: pick
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "win=true" >> "$GITHUB_OUTPUT"; echo "app=true" >> "$GITHUB_OUTPUT"; echo "parity=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ "${{ github.event_name }}" = "push" ]; then
+            echo "win=false" >> "$GITHUB_OUTPUT"; echo "app=false" >> "$GITHUB_OUTPUT"; echo "parity=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          files=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
+          echo "$files"
+          any() { echo "$files" | grep -Eq "$1" && echo true || echo false; }
+          all='^(CMakeLists\.txt|third_party/|\.github/workflows/build\.yml)'
+          full=$(any "$all")
+          win=$(any '^(core/|cli/|guard/|tests/|tools/[^/]*\.py$)')
+          app=$(any '^(app/|packaging/|installer/|core/|cli/|guard/|tools/(ui-test|make-msix)\.ps1$|tools/preview-readme\.txt$)')
+          parity=$(any '^(core/src/msg\.cpp|core/include/horus/msg\.h|tests/data/msgcheck/|tests/msg_dump\.cpp|tools/msg_parity\.py)')
+          [ "$full" = true ] && win=true && app=true && parity=true
+          echo "win=$win app=$app parity=$parity"
+          echo "win=$win" >> "$GITHUB_OUTPUT"; echo "app=$app" >> "$GITHUB_OUTPUT"; echo "parity=$parity" >> "$GITHUB_OUTPUT"
+
   core:
     runs-on: ubuntu-latest
     steps:
@@ -21,6 +61,8 @@ jobs:
 
   # the Windows message check must judge every labelled row exactly as the Android app's own MsgCheck does
   parity:
+    needs: changes
+    if: needs.changes.outputs.parity == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -46,6 +88,8 @@ jobs:
           diff android.tsv windows.tsv && echo "same verdict, kinds and link on every row"
 
   windows:
+    needs: changes
+    if: needs.changes.outputs.win == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -521,9 +565,16 @@ jobs:
 
   # the screens: build the WinUI 3 app, then drive the real window with UI Automation
   app:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # the Windows App SDK packages (hundreds of MB) are restored once per version, not on every run
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ hashFiles('app/HorusShield.vcxproj') }}
       - name: Build the scanner
         run: |
           cmake -S . -B build -A x64

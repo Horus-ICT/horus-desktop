@@ -65,5 +65,15 @@ or the computer is sent (only the user agent `HorusShield-Windows`). The pack an
 - CI builds the app and drives the real window with UI Automation (`tools/ui-test.ps1`): before a scan it shows no score; it presses Scan, waits for the report, and requires the score on screen to equal the saved report's and one card per finding; then it reopens in MSA and English and requires the verdict in that language. In each language every card's title must be the report's title in that language, in order, and the English cards must hold no Arabic letters. In each language it also opens the message tab, pastes a prize scam (must be called danger, with its signals in that language and its link shown) and a bank-code SMS (must find nothing). It also opens the link tab and requires a fake NBE link to be called danger and nbe.com.eg a well-known site, in that language. Screenshots of each language are kept as the `app-screens` artifact. When the window test passes, CI packs a test copy, the `HorusShield-preview` artifact (kept 30 days): the app, `horus-scan.exe`, the Microsoft C++ runtime DLLs next to them (nothing to install) and a README in the three languages; the packed scanner must run from the packed folder. It is unsigned until phase 5, so Windows shows SmartScreen.
 - CI downloads the real pack and verifies it with the real key on Windows, flips one byte of the cached copy and requires the scan to refuse it.
 
+## What CI runs, and when
+To stay inside the free Actions allowance (Windows minutes count double) without testing less: a `changes` job picks the
+jobs a pull request needs. The Linux core tests always run. The `windows` job (scanner, collectors, runner scan) runs when
+`core/`, `cli/`, `guard/`, `tests/` or the Python tools change. The `app` job (window test, installer, MSIX) runs when the
+app, packaging, installer or anything compiled into or packed with the app changes. `parity` runs when the message check
+changes. A change to `CMakeLists.txt`, `third_party/` or `build.yml` runs everything, and so does `workflow_dispatch`. A
+push to main (a merge of a pull request that already passed) runs only the Linux jobs. A newer push to a pull request
+cancels the run in progress, the Windows App SDK packages are cached, and `link-eval.yml` runs weekly instead of daily
+(still on every pull request that touches the link check). Skipped jobs count as passed.
+
 ## Next (from the plan)
 Phase 2 next: QR codes and the app's online switch, USB drives, the bait file, kids mode, "I think I was hacked", fixes with consent.

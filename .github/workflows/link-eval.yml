@@ -2,10 +2,10 @@ name: Link check (Windows vs Android, benchmark)
 
 # The Windows link check must judge every benchmark link exactly as the Android app's own UrlCheck.kt does offline,
 # with the same signed threat pack; and the numbers it reaches against outside labels (OpenPhish, phishunt.io via the
-# pack's phish-state.json, Tranco) are printed. Runs on pull requests that touch the link check, daily, and on demand.
+# pack's phish-state.json, Tranco) are printed. Runs on pull requests that touch the link check, weekly, and on demand.
 on:
   schedule:
-    - cron: "17 7 * * *"
+    - cron: "17 7 * * 1"   # weekly (Monday); pull requests that touch the link check still run it
   workflow_dispatch: {}
   pull_request:
     paths:
