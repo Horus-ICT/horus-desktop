@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Horus Shield for Windows, the Microsoft Store (MSIX) package. ${...} values come from packaging/store.json and the
-     version from horus/update.h (tools/make-msix.ps1). The Store re-signs the package; nothing here holds a key.
+<!-- Horus Shield for Windows, the Microsoft Store (MSIX) package. The placeholder values come from packaging/store.json and the
+     version from horus/update.h, filled in by tools/make-msix.ps1. The Store re-signs the package; nothing here holds a key.
      unvirtualizedResources: the scanner must read and the fixes must change the real HKCU Run key and the real files the
      person sees, not a per-package copy; allowElevation: a full scan and a fix to all users' settings ask Windows for
      administrator rights, as the unpackaged build does. -->
