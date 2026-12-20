@@ -218,6 +218,13 @@ jobs:
           Write-Host ("guard CPU: {0:N2}% of one core, {1:N1} MB" -f $pct, ($p.WorkingSet64 / 1MB))
           Stop-Process $p -Force
           if ($pct -ge 1) { Write-Error "The guard uses too much CPU"; exit 1 }
+      # self-update: latest.json is read from GitHub; nothing is downloaded or installed while no signer is pinned
+      - name: Update check (horus-scan --check-update)
+        shell: pwsh
+        run: |
+          $u = (& build/Release/horus-scan.exe --check-update) | ConvertFrom-Json
+          Write-Host "update: current=$($u.current) available=$($u.available) installable=$($u.installable) $($u.why) $($u.reason)"
+          if ($u.current -ne '0.8.0' -or $u.installable) { Write-Error "An update would be installed without a pinned signer"; exit 1 }
       - name: Plant test tasks
         shell: pwsh
         run: |
@@ -561,6 +568,32 @@ jobs:
           & "$dst/horus-scan.exe" --no-save | Out-Null
           if ($LASTEXITCODE -ne 0) { Write-Error "The packed scanner did not run"; exit 1 }
           "{0} files, {1:N1} MB" -f (Get-ChildItem $dst -Recurse -File).Count, ((Get-ChildItem $dst -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
+      # the installer (per person, no administrator): built from the tested folder, installed silently, run, uninstalled
+      - name: Build and test the installer
+        shell: pwsh
+        run: |
+          $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $iscc) { choco install innosetup -y --no-progress | Out-Null; $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 }
+          if (-not $iscc) { Write-Error "Inno Setup not found"; exit 1 }
+          & $iscc.FullName /Q installer/HorusShield.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $setup = Get-Item setup/HorusShield-setup.exe
+          Write-Host ("installer: {0:N1} MB, SHA-256 {1}" -f ($setup.Length / 1MB), (Get-FileHash $setup -Algorithm SHA256).Hash)
+          $p = Start-Process $setup.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER' -Wait -PassThru
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\HorusShield'
+          foreach ($f in 'HorusShield.exe', 'horus-scan.exe', 'horus-guard.exe') { if (-not (Test-Path (Join-Path $dir $f))) { Write-Error "Installed copy is missing $f (exit $($p.ExitCode))"; exit 1 } }
+          & (Join-Path $dir 'horus-scan.exe') --no-save | Out-Null
+          if ($LASTEXITCODE -ne 0) { Write-Error "The installed scanner did not run"; exit 1 }
+          $un = Get-ChildItem $dir -Filter 'unins*.exe' | Select-Object -First 1
+          Start-Process $un.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+          Start-Sleep 3
+          if (Test-Path (Join-Path $dir 'HorusShield.exe')) { Write-Error "Uninstall left the program behind"; exit 1 }
+          Write-Host "installer: installed, ran, uninstalled"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: HorusShield-setup
+          path: setup/HorusShield-setup.exe
+          retention-days: 30
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: HorusShield-preview
