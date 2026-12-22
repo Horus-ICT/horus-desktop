@@ -556,7 +556,7 @@ jobs:
           Remove-Item -Recurse -Force C:\Users\Public\horus-test -ErrorAction SilentlyContinue
           try { Remove-MpPreference -ExclusionPath "$env:TEMP\horus-test-excl" -ErrorAction Stop } catch { }
           exit 0
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: runner-scan
           path: |
@@ -596,7 +596,7 @@ jobs:
           # the intel pack first, so the app's scan has it (the app passes --update-intel as well)
           & build-app/x64/Release/horus-scan.exe --update-intel --inventory | Select-String '^intel'
           ./tools/ui-test.ps1
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: app-screens
@@ -625,7 +625,7 @@ jobs:
             Write-Host "$k : capture $($img.Width)x$($img.Height)"
             $g.Dispose(); $canvas.Dispose(); $img.Dispose()
           }
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: store-screenshots
           path: store-screenshots
@@ -709,17 +709,17 @@ jobs:
           Remove-Item "Cert:\LocalMachine\TrustedPeople\$($cert.Thumbprint)", "Cert:\CurrentUser\My\$($cert.Thumbprint)" -ErrorAction SilentlyContinue
           Remove-Item $pfx, $cer -ErrorAction SilentlyContinue
           if (Get-AppxPackage -Name $store.identityName) { Write-Error "The package was not removed"; exit 1 }
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: HorusShield-store-msix
           path: msix/HorusShield.msix
           retention-days: 30
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: HorusShield-setup
           path: setup/HorusShield-setup.exe
           retention-days: 30
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: HorusShield-preview
           path: preview
