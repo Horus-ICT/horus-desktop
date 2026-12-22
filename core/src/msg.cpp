@@ -185,6 +185,20 @@ const std::vector<U> urgency = list({"هيتقفل", "هيتوقف", "هيتلغ
 const std::vector<U> claims = list({"البنك", "بنك ", "المصرف", "واتساب", "whatsapp", "فودافون", "اورانج", "اتصالات", "شركه الاتصالات", "مباحث", "الشرطه",
     "النيابه", "وزاره", "مايكروسوفت", "ابل", "جوجل", "غوغل", "انستاباي", "instapay", "البريد", "bank", "microsoft", "apple", "google"});
 const std::vector<U> remoteApps = list({"anydesk", "any desk", "teamviewer", "team viewer", "rustdesk", "quicksupport", "انى ديسك", "اني ديسك", "تيم فيور"});
+const std::vector<U> linkWords = list({"الاجهزه المرتبطه", "الاجهزه المربوطه", "ربط جهاز", "اربط جهاز", "ربط الجهاز", "linked devices", "link a device", "link device", "link with phone number"});
+const std::vector<U> inWhatsapp = list({"في واتساب", "في الواتساب", "في الواتس", "جوه واتساب", "جوه الواتس", "داخل واتساب", "داخل الواتساب", "in whatsapp", "into whatsapp", "in your whatsapp", "into your whatsapp"});
+/** "enter the code you received on WhatsApp" goes into another app: an ordinary login, not pairing */
+const std::vector<U> delivered = list({"وصل", "جالك", "جالي", "جاتلك", "استلمت", "بعتنا", "بعتناه", "ارسلنا", "المرسل", "received", "sent", "you got"});
+const std::vector<U> enterVerbs = list({"اكتب", "اكتبي", "اكتبه", "تكتب", "ادخل", "ادخلي", "دخل", "دخلي", "تدخل", "حط", "حطي", "تحط", "امسح", "امسحي", "صور", "اختار", "اختر", "وافق", "enter", "type", "scan", "put", "confirm", "tap", "select"});
+const std::vector<U> photoLure = list({"لقيت صورتك", "لقيت صوره ليك", "لقيت صورك", "وجدت صورتك", "شوف صورتك", "دي صورتك", "مش دي صورتك", "found your photo", "is this you", "your photo is"});
+const std::vector<std::string> knownHosts = {"facebook.com", "fb.watch", "instagram.com", "whatsapp.com", "youtube.com", "youtu.be", "tiktok.com", "photos.google.com", "drive.google.com", "photos.app.goo.gl", "icloud.com", "onedrive.com", "1drv.ms", "dropbox.com", "wetransfer.com", "we.tl", "x.com", "twitter.com"};
+bool isKnownHost(const std::string& host) {
+    std::string h;
+    for (char c : host) h += (c >= 'A' && c <= 'Z') ? static_cast<char>(c + 32) : c;
+    for (const auto& d : knownHosts)
+        if (h == d || (h.size() > d.size() + 1 && h.compare(h.size() - d.size() - 1, d.size() + 1, "." + d) == 0)) return true;
+    return false;
+}
 
 bool negated(const std::vector<U>& t, size_t i) {
     for (size_t j = i >= 2 ? i - 2 : 0; j < i; ++j)
@@ -229,6 +243,19 @@ bool asksSecret(const U& s) {
         }
     }
     return false;
+}
+
+/** Asks for a code to go INTO WhatsApp, or for a device to be linked. A code WhatsApp or a shop sends you is neither. */
+bool asksPairing(const U& s) {
+    static const std::vector<U> codeWords = list({"كود", "الرمز", "رمز", "code", "qr"});
+    const auto t = tokens(s);
+    bool hasEnter = false;
+    for (size_t i = 0; i < t.size(); ++i) {
+        if (in(bare(t[i]), enterVerbs) && !negated(t, i)) { hasEnter = true; break; }
+    }
+    if (!hasEnter) return false;
+    const bool code = any(s, codeWords);
+    return (any(s, linkWords) && code) || (any(s, inWhatsapp) && code && !any(s, delivered));
 }
 
 bool asksMoney(const U& s) {
@@ -321,6 +348,13 @@ Result check(const std::string& raw, const std::vector<std::string>& reportedPho
         sigs.push_back({"bad", {"الرسالة بتطلب منك كود أو رقم سري أو باسورد أو بيانات كارت. مفيش بنك ولا محفظة ولا واتساب ولا شركة اتصالات بيطلب كده أبدًا، لا في رسالة ولا في مكالمة. متبعتهوش لحد.",
                                 "الرسالة تطلب منك رمز تحقق أو رقمًا سريًا أو كلمة مرور أو بيانات بطاقة. لا يطلب أي بنك أو محفظة أو واتساب أو شركة اتصالات هذا أبدًا، لا في رسالة ولا في مكالمة. لا ترسله لأحد.",
                                 "The message asks you for a code, a PIN, a password or card details. No bank, wallet, WhatsApp or phone company ever asks for these, by message or by call. Do not send it to anyone."}});
+    }
+    // 1b. linking someone else's device to your WhatsApp (GhostPairing): you type their pairing code, or scan their QR
+    if (std::any_of(ss.begin(), ss.end(), asksPairing)) {
+        add(kinds, "pairing");
+        sigs.push_back({"bad", {"الرسالة بتطلب تكتب كود جوه واتساب أو تربط جهاز. كده بتضيف جهاز النصاب على حسابك فيقرا كل رسايلك، وواتساب عندك هيفضل شغال عادي. متكتبوش. ولو كتبته، افتح واتساب › الإعدادات › الأجهزة المرتبطة وخرّج اللي متعرفوش.",
+                                "الرسالة تطلب أن تكتب كودًا داخل واتساب أو تربط جهازًا. بهذا تضيف جهاز المحتال إلى حسابك فيقرأ كل رسائلك، ويظل واتساب عندك يعمل عاديًا. لا تكتبه. وإن كتبته، فافتح واتساب › الإعدادات › الأجهزة المرتبطة وأخرج ما لا تعرفه.",
+                                "The message asks you to type a code into WhatsApp or link a device. That adds the scammer's device to your account: it reads all your messages while your WhatsApp keeps working normally. Do not type it. If you did, open WhatsApp › Settings › Linked devices and log out what you do not know."}});
     }
     // 2. remote-control app
     static const U nzl = n("نزل"), hml = n("حمل"), install = n("install"), download = n("download");
@@ -416,7 +450,14 @@ Result check(const std::string& raw, const std::vector<std::string>& reportedPho
                                          "). هذا شكل أشهر رسائل النصب: لا تفتح الرابط ولا تكتب فيه شيئًا. إن كان الأمر حقيقيًا ستجده في التطبيق الرسمي.",
                                          "). This is the shape of the most common scam messages: do not open the link or type anything into it. If it is real, you will find it in the official app."}});
     }
-    const bool danger = hasKind(kinds, "secret") || hasKind(kinds, "remote") || hasKind(kinds, "money") || hasKind(kinds, "mistake") || hasKind(kinds, "reported");
+    // 10. "I found your photo" with a link: how GhostPairing starts, often from a friend's stolen account
+    if (!host.empty() && !horus::links::isOfficial(host) && !isKnownHost(host) && any(text, photoLure)) {
+        add(kinds, "photolure");
+        sigs.push_back({"warn", {"«لقيت صورتك» ومعاها لينك دي حيلة معروفة لسرقة واتساب، وممكن تيجي من حساب صاحبك بعد ما اتسرق. متفتحش اللينك، واسأل صاحبك بمكالمة.",
+                                 "«وجدت صورتك» مع رابط حيلة معروفة لسرقة واتساب، وقد تأتي من حساب صديق سُرق. لا تفتح الرابط، واسأل صديقك بمكالمة.",
+                                 "\"I found your photo\" with a link is a known way to steal WhatsApp accounts, and it can come from a friend's stolen account. Do not open the link; ask your friend by phone."}});
+    }
+    const bool danger = hasKind(kinds, "secret") || hasKind(kinds, "pairing") || hasKind(kinds, "remote") || hasKind(kinds, "money") || hasKind(kinds, "mistake") || hasKind(kinds, "reported");
     res.verdict = danger ? "danger" : !kinds.empty() ? "suspicious" : "none";
     return res;
 }
