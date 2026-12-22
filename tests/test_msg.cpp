@@ -120,7 +120,16 @@ int main() {
         CHECK(k("استثمار مضمون في البيتكوين بعائد 30% في الأسبوع", "invest"));
         CHECK(k("عميل واتساب: حسابك سيتم ايقاف استخدامه", "pressure"));
         CHECK(k("تحديث بياناتك مطلوب من هنا secure-update.xyz", "lurelink"));
-        // what must stay quiet
+        // GhostPairing: linking a device / typing a code into WhatsApp, and "I found your photo" lure
+        auto hasKind = [](const char* t, const char* kind) { const auto r = msg::check(t); for (const auto& x : r.kinds) if (x == kind) return true; return false; };
+        CHECK(hasKind("اكتب الكود ده جوه واتساب علشان تربط جهاز", "pairing") && v("اكتب الكود ده جوه واتساب علشان تربط جهاز") == "danger");
+        CHECK(k("Open WhatsApp Linked devices and enter the code 1234", "pairing"));
+        CHECK(k("لقيت صورتك هنا http://unknown-site.example/pic", "photolure"));
+        CHECK(k("Is this you? Check here http://unknown-site.example/pic", "photolure"));
+        // what must stay quiet (for delivered-code examples, secret may still fire as in MsgCheck.kt, but never pairing)
+        CHECK(!hasKind("Enter the code you received in WhatsApp", "pairing"));
+        CHECK(!hasKind("اكتب الكود اللي جالك في واتساب", "pairing"));
+        CHECK(v("لقيت صورتك هنا https://facebook.com/photo") == "none");
         CHECK(v("لا تعطِ رمز التحقق لأي شخص حتى لو قال إنه من البنك") == "none");
         CHECK(v("استخدم كود الخصم EID25 واحصل على 20% خصم") == "none");
         CHECK(v("شهادة البنك الأهلي بعائد 27% استثمار آمن") == "none");
