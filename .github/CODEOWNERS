@@ -1,0 +1,11 @@
+* @medhatsaif010
+/.github/workflows/ @medhatsaif010
+/core/src/intel.cpp @medhatsaif010
+/core/win/intel_win.cpp @medhatsaif010
+/core/src/update.cpp @medhatsaif010
+/core/include/horus/update.h @medhatsaif010
+/core/src/url.cpp @medhatsaif010
+/core/win/net_win.cpp @medhatsaif010
+/core/win/fix_win.cpp @medhatsaif010
+/installer/ @medhatsaif010
+/packaging/ @medhatsaif010
