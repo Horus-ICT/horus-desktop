@@ -110,7 +110,7 @@ void watch(DWORD intervalMs) {
                 if (GetDriveTypeW(root) == DRIVE_REMOVABLE) { hasRemovable = true; break; }
             }
             if (hasRemovable) {
-                for (const auto& f : horus::usb::check(horus::win::usbDrives(), *pack)) {
+                for (const auto& f : horus::usb::check(horus::win::usbEntries(), *pack)) {
                     horus::guard::Alert a;
                     a.key = "usb:" + f.key;
                     a.sev = f.sev;
