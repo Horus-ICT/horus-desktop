@@ -256,6 +256,91 @@ namespace winrt::HorusShield::implementation
             RegCloseKey(k);
             if (HWND g = FindWindowExW(HWND_MESSAGE, nullptr, L"HorusShieldGuard", nullptr)) PostMessageW(g, WM_CLOSE, 0, 0);
         }
+        RenderGuardLog();
+    }
+
+    void MainWindow::OnGuardLogRefresh(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { RenderGuardLog(); }
+    void MainWindow::OnFilterAll(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { m_filter = 0; Render(); }
+    void MainWindow::OnFilterHigh(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { m_filter = 1; Render(); }
+    void MainWindow::OnFilterMed(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { m_filter = 2; Render(); }
+    void MainWindow::OnFilterLow(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { m_filter = 3; Render(); }
+
+    void MainWindow::RenderGuardLog()
+    {
+        using namespace horus::ui;
+        auto list = GuardLogList();
+        list.Children().Clear();
+        list.FlowDirection(m_lang == EN ? FlowDirection::LeftToRight : FlowDirection::RightToLeft);
+
+        struct LogRow { std::wstring at, sev, title, body; };
+        std::vector<LogRow> rows;
+        try
+        {
+            std::ifstream f(appDir() / L"guard.log", std::ios::binary);
+            std::string ln;
+            while (std::getline(f, ln))
+            {
+                if (ln.empty()) continue;
+                try
+                {
+                    const auto j = nlohmann::json::parse(ln);
+                    const auto title = text3(j["title"]);
+                    const auto body = text3(j["body"]);
+                    rows.push_back({
+                        localTime(wide(j.value("at", std::string()))),
+                        wide(j.value("sev", std::string())),
+                        title[m_lang],
+                        body[m_lang]
+                    });
+                }
+                catch (...) {}
+            }
+        }
+        catch (...) {}
+
+        if (rows.empty())
+        {
+            TextBlock empty;
+            empty.Text(T(m_lang, S_GuardLogEmpty));
+            empty.FontSize(12);
+            empty.Foreground(brush(0x8F, 0x9C, 0xB5));
+            list.Children().Append(empty);
+            return;
+        }
+
+        const size_t start = rows.size() > 8 ? rows.size() - 8 : 0;
+        for (size_t i = rows.size(); i-- > start; )
+        {
+            const auto& r = rows[i];
+            const bool crit = r.sev == L"crit", high = r.sev == L"high", med = r.sev == L"med";
+            auto accent = crit ? brush(0xE5, 0x6B, 0x5E) : high ? brush(0xE5, 0xA9, 0x3B) : med ? brush(0xE6, 0xC1, 0x6C) : brush(0x2E, 0xA8, 0x9C);
+            Border row;
+            row.Background(brush(0x11, 0x1D, 0x35));
+            row.BorderBrush(accent);
+            row.BorderThickness(ThicknessHelper::FromLengths(3, 0, 0, 0));
+            row.CornerRadius(CornerRadiusHelper::FromUniformRadius(8));
+            row.Padding(ThicknessHelper::FromLengths(10, 6, 10, 6));
+            StackPanel sp;
+            sp.Spacing(2);
+            TextBlock head;
+            head.Text(r.at.empty() ? r.title : (r.at + L"  •  " + r.title));
+            head.FontSize(12);
+            head.FontWeight(Microsoft::UI::Text::FontWeights::SemiBold());
+            head.Foreground(brush(0xF1, 0xF4, 0xF9));
+            head.TextWrapping(TextWrapping::Wrap);
+            sp.Children().Append(head);
+            if (!r.body.empty())
+            {
+                TextBlock bd;
+                bd.Text(r.body);
+                bd.FontSize(11);
+                bd.Foreground(brush(0xC7, 0xD0, 0xDF));
+                bd.TextWrapping(TextWrapping::Wrap);
+                sp.Children().Append(bd);
+            }
+            row.Child(sp);
+            list.Children().Append(row);
+        }
     }
 
     bool MainWindow::Packaged()
@@ -532,6 +617,25 @@ namespace winrt::HorusShield::implementation
         CheckLink(u);
     }
 
+    void MainWindow::OnClearLink(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        if (m_linkBusy) return;
+        LinkBox().Text(L"");
+        m_linkChecked = false;
+        m_qrState = 0;
+        RenderLink();
+        LinkBox().Focus(FocusState::Programmatic);
+    }
+
+    void MainWindow::OnLinkKeyDown(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::Input::KeyRoutedEventArgs const& e)
+    {
+        if (e.Key() == Windows::System::VirtualKey::Enter)
+        {
+            e.Handled(true);
+            OnCheckLink(nullptr, nullptr);
+        }
+    }
+
     void MainWindow::OnLinkOnline(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
     {
         if (!m_ready) return;
@@ -660,6 +764,7 @@ namespace winrt::HorusShield::implementation
                 Button go;
                 go.Content(box_value(T(m_lang, S_QrCheckMsg)));
                 go.Style(Application::Current().Resources().Lookup(box_value(L"PrimaryGoldButtonStyle")).as<Style>());
+                setGoldHover(go, true);
                 go.Padding(ThicknessHelper::FromLengths(16, 8, 16, 8));
                 const auto msgText = wide(q.text);
                 go.Click([weak = get_weak(), msgText](IInspectable const&, RoutedEventArgs const&) {
@@ -725,6 +830,16 @@ namespace winrt::HorusShield::implementation
         RenderMessage();
     }
 
+    void MainWindow::OnPasteMessage(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        auto view = Windows::ApplicationModel::DataTransfer::Clipboard::GetContent();
+        if (!view.Contains(Windows::ApplicationModel::DataTransfer::StandardDataFormats::Text())) return;
+        auto self = get_strong();
+        view.GetTextAsync().Completed([self](auto const& op, auto) {
+            try { const auto t = op.GetResults(); self->DispatcherQueue().TryEnqueue([self, t] { self->MsgBox().Text(t); }); } catch (...) {}
+        });
+    }
+
     void MainWindow::OnClearMessage(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
     {
         MsgBox().Text(L"");
@@ -777,6 +892,7 @@ namespace winrt::HorusShield::implementation
             Button go;
             go.Content(box_value(T(m_lang, S_MsgCheckLink)));
             go.Style(Application::Current().Resources().Lookup(box_value(L"PrimaryGoldButtonStyle")).as<Style>());
+            setGoldHover(go, true);
             go.Padding(ThicknessHelper::FromLengths(16, 8, 16, 8));
             const std::string url = m.link;
             go.Click([weak = get_weak(), url](IInspectable const&, RoutedEventArgs const&) {
@@ -798,6 +914,7 @@ namespace winrt::HorusShield::implementation
     {
         if (m_busy) return;
         m_busy = true;
+        m_filter = 0;
         m_status = T(m_lang, horus::ui::S_Scanning);
         Render();
         wchar_t exe[MAX_PATH];
@@ -849,6 +966,7 @@ namespace winrt::HorusShield::implementation
         AppTitle().Text(T(m_lang, S_Title));
         ScanButton().Content(box_value(T(m_lang, S_Scan)));
         FullScanButton().Content(box_value(T(m_lang, S_FullScan)));
+        CompHelpButton().Content(box_value(T(m_lang, S_CompHelpBtn)));
         ToolTipService::SetToolTip(FullScanButton(), box_value(T(m_lang, S_FullScanTip)));
         ScoreOf().Text(T(m_lang, S_ScoreOf));
         FindingsTitle().Text(T(m_lang, S_Findings));
@@ -857,6 +975,7 @@ namespace winrt::HorusShield::implementation
         MsgIntro().Text(T(m_lang, S_MsgIntro));
         MsgBox().PlaceholderText(T(m_lang, S_MsgPlaceholder));
         MsgCheckButton().Content(box_value(T(m_lang, S_MsgCheck)));
+        MsgPasteButton().Content(box_value(T(m_lang, S_MsgPaste)));
         MsgClearButton().Content(box_value(T(m_lang, S_MsgClear)));
         TabLink().Content(box_value(T(m_lang, S_TabLink)));
         LinkIntro().Text(T(m_lang, S_LinkIntro));
@@ -864,10 +983,13 @@ namespace winrt::HorusShield::implementation
         LinkCheckButton().Content(box_value(T(m_lang, S_LinkCheck)));
         LinkPasteButton().Content(box_value(T(m_lang, S_LinkPaste)));
         LinkQrButton().Content(box_value(T(m_lang, S_QrButton)));
+        LinkClearButton().Content(box_value(T(m_lang, S_LinkClear)));
         ToolsBox().Header(box_value(T(m_lang, S_ToolsHeader)));
         KidsSwitch().Header(box_value(T(m_lang, S_KidsSwitch)));
         GuardSwitch().Header(box_value(T(m_lang, S_GuardSwitch)));
         GuardText().Text(T(m_lang, S_GuardText));
+        GuardLogTitle().Text(T(m_lang, S_GuardLogTitle));
+        GuardLogRefresh().Content(box_value(T(m_lang, S_GuardLogRefresh)));
         KidsText().Text(T(m_lang, S_KidsText));
         BaitButton().Content(box_value(T(m_lang, S_BaitButton)));
         TabHelp().Content(box_value(T(m_lang, S_TabHelp)));
@@ -881,6 +1003,7 @@ namespace winrt::HorusShield::implementation
         HelpEvidence().Content(box_value(T(m_lang, S_HelpEvidence)));
         HelpOpen().Content(box_value(T(m_lang, S_HelpOpen)));
         RenderTools();
+        RenderGuardLog();
         LinkOnline().Header(box_value(T(m_lang, S_LinkOnline)));
         // the switches' own On/Off words follow the chosen language (Windows would show its own, often English)
         for (auto sw : { LinkOnline(), KidsSwitch(), GuardSwitch() })
@@ -909,6 +1032,7 @@ namespace winrt::HorusShield::implementation
             PreviousText().Text(L"");
             Headline().Text(T(m_lang, S_NoScanYet));
             Summary().Text(T(m_lang, S_NoScanYetText));
+            CompHelpButton().Visibility(Visibility::Collapsed);
         }
         else
         {
@@ -920,6 +1044,7 @@ namespace winrt::HorusShield::implementation
             Headline().Text(T(m_lang, comp ? S_CompHead : susp ? S_SuspHead : S_CleanHead));
             Summary().Text(T(m_lang, comp ? S_CompText : susp ? S_SuspText : S_CleanText));
             ScoreText().Foreground((comp || r.score < 50) ? brush(0xE5, 0x6B, 0x5E) : (susp || r.score < 70) ? brush(0xE5, 0xA9, 0x3B) : brush(0x2E, 0xA8, 0x9C));
+            CompHelpButton().Visibility(comp ? Visibility::Visible : Visibility::Collapsed);
         }
         std::wstring status = m_status;
         if (status.empty() && r.loaded) status = std::wstring(T(m_lang, S_LastScan)) + localTime(r.scannedAt);
@@ -928,6 +1053,34 @@ namespace winrt::HorusShield::implementation
         std::wstring allowed;
         for (const auto& a : r.allowed) allowed += (allowed.empty() ? L"" : (m_lang == EN ? L", " : L"، ")) + a[m_lang];
         AllowedText().Text(allowed.empty() ? L"" : std::wstring(T(m_lang, S_Allowed)) + allowed);
+
+        // Severity filter pills (default 0 = All, preserving exact report order for UI tests)
+        int nHigh = 0, nMed = 0, nLow = 0;
+        for (const auto& f : r.findings)
+        {
+            if (f.sev == L"crit" || f.sev == L"high") ++nHigh;
+            else if (f.sev == L"med") ++nMed;
+            else ++nLow;
+        }
+        const bool showFilters = r.loaded && !r.findings.empty();
+        FilterBar().Visibility(showFilters ? Visibility::Visible : Visibility::Collapsed);
+        if (showFilters)
+        {
+            auto res = Application::Current().Resources();
+            auto activeStyle = res.Lookup(box_value(L"PrimaryGoldButtonStyle")).as<Style>();
+            auto idleStyle = res.Lookup(box_value(L"SecondaryLapisButtonStyle")).as<Style>();
+            auto pill = [&](Button const& b, S label, int count, int id) {
+                b.Content(box_value(std::wstring(T(m_lang, label)) + L" (" + std::to_wstring(count) + L")"));
+                const bool on = m_filter == id;
+                b.Style(on ? activeStyle : idleStyle);
+                setGoldHover(b, on);
+                b.CornerRadius(CornerRadiusHelper::FromUniformRadius(14));
+            };
+            pill(FilterAll(), S_FilterAll, static_cast<int>(r.findings.size()), 0);
+            pill(FilterHigh(), S_FilterHigh, nHigh, 1);
+            pill(FilterMed(), S_FilterMed, nMed, 2);
+            pill(FilterLow(), S_FilterLow, nLow, 3);
+        }
 
         auto list = FindingsList();
         list.Children().Clear();
@@ -938,9 +1091,14 @@ namespace winrt::HorusShield::implementation
             t.Foreground(brush(0x2E, 0xA8, 0x9C));
             list.Children().Append(t);
         }
+        int shownCount = 0;
         for (const auto& f : r.findings)
         {
             const bool crit = f.sev == L"crit", high = f.sev == L"high", med = f.sev == L"med";
+            if (m_filter == 1 && !(crit || high)) continue;
+            if (m_filter == 2 && !med) continue;
+            if (m_filter == 3 && (crit || high || med)) continue;
+            ++shownCount;
             auto accent = crit ? brush(0xE5, 0x6B, 0x5E) : high ? brush(0xE5, 0xA9, 0x3B) : med ? brush(0xE6, 0xC1, 0x6C) : brush(0x8F, 0x9C, 0xB5);
             Border card;
             card.Background(brush(0x11, 0x1D, 0x35));
@@ -1024,8 +1182,8 @@ namespace winrt::HorusShield::implementation
                         body.Children().Append(note);
                         Button yes, no;
                         yes.Content(box_value(T(m_lang, S_FixConfirm)));
-                        yes.Background(brush(0xD9, 0xB4, 0x5A));
-                        yes.Foreground(brush(0x1A, 0x14, 0x05));
+                        yes.Style(Application::Current().Resources().Lookup(box_value(L"PrimaryGoldButtonStyle")).as<Style>());
+                        setGoldHover(yes, true);
                         AutomationProperties::SetAutomationId(yes, L"FixConfirm:" + key);
                         no.Content(box_value(T(m_lang, S_FixCancel)));
                         AutomationProperties::SetAutomationId(no, L"FixCancel:" + key);
@@ -1084,6 +1242,13 @@ namespace winrt::HorusShield::implementation
             }
             card.Child(body);
             list.Children().Append(card);
+        }
+        if (r.loaded && !r.findings.empty() && shownCount == 0)
+        {
+            TextBlock t;
+            t.Text(T(m_lang, S_FilterEmpty));
+            t.Foreground(brush(0x8F, 0x9C, 0xB5));
+            list.Children().Append(t);
         }
     }
 }

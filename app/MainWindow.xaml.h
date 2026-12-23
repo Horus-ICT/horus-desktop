@@ -54,13 +54,22 @@ namespace winrt::HorusShield::implementation
         void OnQrPicture(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnLinkOnline(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnCheckMessage(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnPasteMessage(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnClearMessage(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnClearLink(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnLinkKeyDown(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::Input::KeyRoutedEventArgs const&);
+        void OnGuardLogRefresh(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnFilterAll(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnFilterHigh(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnFilterMed(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnFilterLow(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
 
     private:
         void StartScan(bool elevated);
         void FinishScan(int outcome);   // 0 done, 1 failed, 2 cancelled in the Windows prompt
         void ApplyLanguage();
         void Render();
+        void RenderGuardLog();
         void SaveLanguage();   // ui.json: the language and the online switch
         void CheckLink(std::string const& url);
         void CheckQr(std::vector<uint8_t> grey, int width, int height, bool read);
@@ -80,6 +89,7 @@ namespace winrt::HorusShield::implementation
         bool m_ready = false;
         std::wstring m_status;
         int m_page = 0;
+        int m_filter = 0;              // findings severity filter: 0 all, 1 crit+high, 2 med, 3 low
         bool m_linkChecked = false, m_linkBusy = false;
         horus::url::Result m_link;
         // fixes with consent, per finding key: 1 asking to confirm, 2 working, 3 removed (m_fixId), 4 failed, 5 undone
