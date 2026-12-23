@@ -63,11 +63,13 @@ namespace winrt::HorusShield::implementation
         void OnFilterHigh(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnFilterMed(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnFilterLow(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnThemeToggle(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
 
     private:
         void StartScan(bool elevated);
         void FinishScan(int outcome);   // 0 done, 1 failed, 2 cancelled in the Windows prompt
         void ApplyLanguage();
+        void ApplyTheme();
         void Render();
         void RenderGuardLog();
         void SaveLanguage();   // ui.json: the language and the online switch
@@ -87,6 +89,7 @@ namespace winrt::HorusShield::implementation
         Report m_report;
         bool m_busy = false;
         bool m_ready = false;
+        bool m_light = false;          // false = Lapis Obsidian (dark), true = Warm Papyrus (light)
         std::wstring m_status;
         int m_page = 0;
         int m_filter = 0;              // findings severity filter: 0 all, 1 crit+high, 2 med, 3 low

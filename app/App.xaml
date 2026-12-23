@@ -33,6 +33,11 @@
             <SolidColorBrush x:Key="HorusGoldPressedBrush" Color="{StaticResource HorusGoldPressedColor}" />
             <SolidColorBrush x:Key="HorusOnGoldBrush" Color="{StaticResource HorusOnGoldColor}" />
             <SolidColorBrush x:Key="HorusFaienceBrush" Color="{StaticResource HorusFaienceColor}" />
+            <SolidColorBrush x:Key="HorusCarnelianBrush" Color="{StaticResource HorusCarnelianColor}" />
+            <SolidColorBrush x:Key="HorusDangerBgBrush" Color="#FF2A1A22" />
+            <SolidColorBrush x:Key="HorusTextBrush" Color="#FFF1F4F9" />
+            <SolidColorBrush x:Key="HorusText2Brush" Color="#FFC7D0DF" />
+            <SolidColorBrush x:Key="HorusMutedBrush" Color="#FF8F9CB5" />
 
             <!-- Override Windows system-blue accents so ToggleSwitch & focus rings match Horus -->
             <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="{StaticResource HorusFaienceColor}" />
@@ -62,7 +67,7 @@
             <!-- Secondary subtle Lapis button -->
             <Style x:Key="SecondaryLapisButtonStyle" TargetType="Button">
                 <Setter Property="Background" Value="{StaticResource HorusElevatedBrush}" />
-                <Setter Property="Foreground" Value="#FFF1F4F9" />
+                <Setter Property="Foreground" Value="{StaticResource HorusTextBrush}" />
                 <Setter Property="BorderBrush" Value="{StaticResource HorusBorderBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
                 <Setter Property="CornerRadius" Value="10" />

@@ -25,6 +25,7 @@ enum S {
     S_FilterAll, S_FilterHigh, S_FilterMed, S_FilterLow, S_FilterEmpty,
     S_GuardLogTitle, S_GuardLogEmpty, S_GuardLogRefresh,
     S_CompHelpBtn, S_MsgPaste, S_LinkClear,
+    S_ThemeLight, S_ThemeDark,
     S_Count
 };
 
@@ -174,6 +175,8 @@ inline const wchar_t* const kStrings[S_Count][3] = {
     /* S_CompHelpBtn */ {L"افتح خطوات الطوارئ", L"افتح خطوات الطوارئ", L"Open emergency steps"},
     /* S_MsgPaste */ {L"الزق من الحافظة", L"لصق من الحافظة", L"Paste from clipboard"},
     /* S_LinkClear */ {L"امسح", L"مسح", L"Clear"},
+    /* S_ThemeLight */ {L"ورق بردي (فاتح)", L"ورق بردي (فاتح)", L"Papyrus Light"},
+    /* S_ThemeDark */ {L"ليلي (داكن)", L"ليلي (داكن)", L"Lapis Dark"},
 };
 
 inline const wchar_t* T(Lang l, S s) { return kStrings[s][l]; }

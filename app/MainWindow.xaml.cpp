@@ -71,20 +71,45 @@ namespace
     }
 
     SolidColorBrush brush(uint8_t r, uint8_t g, uint8_t b) { return SolidColorBrush(Windows::UI::Color{ 255, r, g, b }); }
+    SolidColorBrush resBrush(wchar_t const* key)
+    {
+        return Application::Current().Resources().Lookup(box_value(key)).as<SolidColorBrush>();
+    }
+    void setBrushColor(wchar_t const* key, uint8_t r, uint8_t g, uint8_t b)
+    {
+        auto res = Application::Current().Resources();
+        if (res.HasKey(box_value(key)))
+        {
+            if (auto br = res.Lookup(box_value(key)).try_as<SolidColorBrush>())
+                br.Color(Windows::UI::Color{ 255, r, g, b });
+        }
+    }
     /** Wraps an LTR URL or Windows path in Unicode LRI/PDI so RTL Arabic text never scrambles slashes or colons. */
     std::wstring bidiLtr(std::wstring const& s) { return L"\u2066" + s + L"\u2069"; }
-    /** Sets explicit Electrum Gold or Lapis hover/pressed brushes on a Button's own ResourceDictionary (WinUI 3 safe). */
-    void setGoldHover(Button const& b, bool gold)
+    /** Sets explicit Primary CTA (Electrum Gold on dark, Royal Navy on light) hover/pressed brushes on a Button's own ResourceDictionary (WinUI 3 safe). */
+    void setGoldHover(Button const& b, bool primary, bool light = false)
     {
         auto r = b.Resources();
-        if (gold)
+        if (primary)
         {
-            r.Insert(box_value(L"ButtonBackgroundPointerOver"), brush(0xF0, 0xD2, 0x89));
-            r.Insert(box_value(L"ButtonBackgroundPressed"), brush(0xC9, 0x9D, 0x3B));
-            r.Insert(box_value(L"ButtonForegroundPointerOver"), brush(0x16, 0x11, 0x05));
-            r.Insert(box_value(L"ButtonForegroundPressed"), brush(0x16, 0x11, 0x05));
-            r.Insert(box_value(L"ButtonBorderBrushPointerOver"), brush(0xF0, 0xD2, 0x89));
-            r.Insert(box_value(L"ButtonBorderBrushPressed"), brush(0xC9, 0x9D, 0x3B));
+            if (light)
+            {
+                r.Insert(box_value(L"ButtonBackgroundPointerOver"), brush(0x1E, 0x32, 0x57));
+                r.Insert(box_value(L"ButtonBackgroundPressed"), brush(0x0C, 0x16, 0x28));
+                r.Insert(box_value(L"ButtonForegroundPointerOver"), brush(0xFF, 0xFF, 0xFF));
+                r.Insert(box_value(L"ButtonForegroundPressed"), brush(0xFF, 0xFF, 0xFF));
+                r.Insert(box_value(L"ButtonBorderBrushPointerOver"), brush(0x1E, 0x32, 0x57));
+                r.Insert(box_value(L"ButtonBorderBrushPressed"), brush(0x0C, 0x16, 0x28));
+            }
+            else
+            {
+                r.Insert(box_value(L"ButtonBackgroundPointerOver"), brush(0xF0, 0xD2, 0x89));
+                r.Insert(box_value(L"ButtonBackgroundPressed"), brush(0xC9, 0x9D, 0x3B));
+                r.Insert(box_value(L"ButtonForegroundPointerOver"), brush(0x16, 0x11, 0x05));
+                r.Insert(box_value(L"ButtonForegroundPressed"), brush(0x16, 0x11, 0x05));
+                r.Insert(box_value(L"ButtonBorderBrushPointerOver"), brush(0xF0, 0xD2, 0x89));
+                r.Insert(box_value(L"ButtonBorderBrushPressed"), brush(0xC9, 0x9D, 0x3B));
+            }
         }
         else
         {
@@ -178,6 +203,7 @@ namespace winrt::HorusShield::implementation
             m_lang = l == "ar" ? horus::ui::AR : l == "en" ? horus::ui::EN : l == "eg" ? horus::ui::EG : m_lang;
             m_online = j.value("online", false) == true;
             m_kids = j.value("kids", false) == true;
+            m_light = j.value("theme", std::string()) == "light";
         }
         catch (...) {}
         m_report = loadNewest();
@@ -202,6 +228,93 @@ namespace winrt::HorusShield::implementation
         }
         try { m_baitPath = wide(nlohmann::json::parse(slurp(appDir() / L"bait.json")).value("path", std::string())); } catch (...) {}
         m_ready = true;
+        ApplyTheme();
+        ApplyLanguage();
+    }
+
+    void MainWindow::ApplyTheme()
+    {
+        Root().RequestedTheme(m_light ? ElementTheme::Light : ElementTheme::Dark);
+        if (m_light)
+        {
+            // Warm Papyrus Light Royal Pigments (matches Horus Mobile Light Mode)
+            setBrushColor(L"HorusBgBrush", 0xF5, 0xF1, 0xE6);
+            setBrushColor(L"HorusSurfaceBrush", 0xFF, 0xFD, 0xF7);
+            setBrushColor(L"HorusElevatedBrush", 0xED, 0xE6, 0xD4);
+            setBrushColor(L"HorusBorderBrush", 0xE3, 0xDA, 0xC5);
+            setBrushColor(L"HorusGoldBrush", 0x9A, 0x6F, 0x12);
+            setBrushColor(L"HorusOnGoldBrush", 0xFF, 0xFF, 0xFF);
+            setBrushColor(L"HorusFaienceBrush", 0x16, 0x7B, 0x71);
+            setBrushColor(L"HorusCarnelianBrush", 0xB8, 0x38, 0x2C);
+            setBrushColor(L"HorusDangerBgBrush", 0xFC, 0xEC, 0xEA);
+            setBrushColor(L"HorusTextBrush", 0x12, 0x1B, 0x2E);
+            setBrushColor(L"HorusText2Brush", 0x3D, 0x4A, 0x63);
+            setBrushColor(L"HorusMutedBrush", 0x64, 0x72, 0x8A);
+            setBrushColor(L"ToggleSwitchFillOn", 0x16, 0x7B, 0x71);
+            setBrushColor(L"ToggleSwitchFillOnPointerOver", 0x1E, 0x92, 0x86);
+            setBrushColor(L"ToggleSwitchFillOnPressed", 0x11, 0x62, 0x5A);
+            setBrushColor(L"ButtonBackgroundPointerOver", 0xE4, 0xDB, 0xC5);
+            setBrushColor(L"ButtonBackgroundPressed", 0xD8, 0xCD, 0xB4);
+            setBrushColor(L"ButtonForegroundPointerOver", 0x12, 0x1B, 0x2E);
+            setBrushColor(L"ButtonForegroundPressed", 0x12, 0x1B, 0x2E);
+            setBrushColor(L"ButtonBorderBrushPointerOver", 0x9A, 0x6F, 0x12);
+            setBrushColor(L"ButtonBorderBrushPressed", 0x7E, 0x59, 0x0D);
+        }
+        else
+        {
+            // Lapis Obsidian Dark Royal Pigments
+            setBrushColor(L"HorusBgBrush", 0x09, 0x11, 0x22);
+            setBrushColor(L"HorusSurfaceBrush", 0x11, 0x1D, 0x35);
+            setBrushColor(L"HorusElevatedBrush", 0x18, 0x27, 0x44);
+            setBrushColor(L"HorusBorderBrush", 0x24, 0x34, 0x54);
+            setBrushColor(L"HorusGoldBrush", 0xE6, 0xC1, 0x6C);
+            setBrushColor(L"HorusOnGoldBrush", 0x16, 0x11, 0x05);
+            setBrushColor(L"HorusFaienceBrush", 0x2E, 0xA8, 0x9C);
+            setBrushColor(L"HorusCarnelianBrush", 0xE5, 0x6B, 0x5E);
+            setBrushColor(L"HorusDangerBgBrush", 0x2A, 0x1A, 0x22);
+            setBrushColor(L"HorusTextBrush", 0xF1, 0xF4, 0xF9);
+            setBrushColor(L"HorusText2Brush", 0xC7, 0xD0, 0xDF);
+            setBrushColor(L"HorusMutedBrush", 0x8F, 0x9C, 0xB5);
+            setBrushColor(L"ToggleSwitchFillOn", 0x2E, 0xA8, 0x9C);
+            setBrushColor(L"ToggleSwitchFillOnPointerOver", 0x3B, 0xB9, 0xAC);
+            setBrushColor(L"ToggleSwitchFillOnPressed", 0x24, 0x8B, 0x81);
+            setBrushColor(L"ButtonBackgroundPointerOver", 0x21, 0x33, 0x58);
+            setBrushColor(L"ButtonBackgroundPressed", 0x16, 0x24, 0x40);
+            setBrushColor(L"ButtonForegroundPointerOver", 0xF1, 0xF4, 0xF9);
+            setBrushColor(L"ButtonForegroundPressed", 0xF1, 0xF4, 0xF9);
+            setBrushColor(L"ButtonBorderBrushPointerOver", 0xE6, 0xC1, 0x6C);
+            setBrushColor(L"ButtonBorderBrushPressed", 0xC9, 0x9D, 0x3B);
+        }
+        if (Microsoft::UI::Windowing::AppWindowTitleBar::IsCustomizationSupported())
+        {
+            auto tb = AppWindow().TitleBar();
+            const Windows::UI::Color bg = m_light ? Windows::UI::Color{ 255, 0xF5, 0xF1, 0xE6 } : Windows::UI::Color{ 255, 0x09, 0x11, 0x22 };
+            const Windows::UI::Color fg = m_light ? Windows::UI::Color{ 255, 0x9A, 0x6F, 0x12 } : Windows::UI::Color{ 255, 0xE6, 0xC1, 0x6C };
+            const Windows::UI::Color fgDim = m_light ? Windows::UI::Color{ 255, 0x64, 0x72, 0x8A } : Windows::UI::Color{ 255, 0x8F, 0x9C, 0xB5 };
+            const Windows::UI::Color hov = m_light ? Windows::UI::Color{ 255, 0xE4, 0xDB, 0xC5 } : Windows::UI::Color{ 255, 0x18, 0x27, 0x44 };
+            const Windows::UI::Color hovFg = m_light ? Windows::UI::Color{ 255, 0x12, 0x1B, 0x2E } : Windows::UI::Color{ 255, 0xF1, 0xF4, 0xF9 };
+            tb.BackgroundColor(bg);
+            tb.InactiveBackgroundColor(bg);
+            tb.ForegroundColor(fg);
+            tb.InactiveForegroundColor(fgDim);
+            tb.ButtonBackgroundColor(bg);
+            tb.ButtonInactiveBackgroundColor(bg);
+            tb.ButtonForegroundColor(fg);
+            tb.ButtonInactiveForegroundColor(fgDim);
+            tb.ButtonHoverBackgroundColor(hov);
+            tb.ButtonHoverForegroundColor(hovFg);
+            tb.ButtonPressedBackgroundColor(m_light ? Windows::UI::Color{ 255, 0xD8, 0xCD, 0xB4 } : Windows::UI::Color{ 255, 0x24, 0x34, 0x54 });
+            tb.ButtonPressedForegroundColor(fg);
+        }
+        for (auto const& b : { ScanButton(), LinkCheckButton(), MsgCheckButton(), HelpEvidence() }) setGoldHover(b, true, m_light);
+    }
+
+    void MainWindow::OnThemeToggle(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        if (!m_ready) return;
+        m_light = !m_light;
+        SaveLanguage();
+        ApplyTheme();
         ApplyLanguage();
     }
 
@@ -221,7 +334,7 @@ namespace winrt::HorusShield::implementation
         fs::create_directories(appDir(), ec);
         std::ofstream o(appDir() / L"ui.json", std::ios::binary | std::ios::trunc);
         o << "{\"lang\":\"" << (m_lang == horus::ui::AR ? "ar" : m_lang == horus::ui::EN ? "en" : "eg") << "\",\"online\":" << (m_online ? "true" : "false")
-          << ",\"kids\":" << (m_kids ? "true" : "false") << "}";
+          << ",\"kids\":" << (m_kids ? "true" : "false") << ",\"theme\":\"" << (m_light ? "light" : "dark") << "\"}";
     }
 
     void MainWindow::OnTabPc(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(0); }
@@ -303,7 +416,7 @@ namespace winrt::HorusShield::implementation
             TextBlock empty;
             empty.Text(T(m_lang, S_GuardLogEmpty));
             empty.FontSize(12);
-            empty.Foreground(brush(0x8F, 0x9C, 0xB5));
+            empty.Foreground(resBrush(L"HorusMutedBrush"));
             list.Children().Append(empty);
             return;
         }
@@ -313,9 +426,9 @@ namespace winrt::HorusShield::implementation
         {
             const auto& r = rows[i];
             const bool crit = r.sev == L"crit", high = r.sev == L"high", med = r.sev == L"med";
-            auto accent = crit ? brush(0xE5, 0x6B, 0x5E) : high ? brush(0xE5, 0xA9, 0x3B) : med ? brush(0xE6, 0xC1, 0x6C) : brush(0x2E, 0xA8, 0x9C);
+            auto accent = crit ? resBrush(L"HorusCarnelianBrush") : high ? brush(0xE5, 0xA9, 0x3B) : med ? resBrush(L"HorusGoldBrush") : resBrush(L"HorusFaienceBrush");
             Border row;
-            row.Background(brush(0x11, 0x1D, 0x35));
+            row.Background(resBrush(L"HorusSurfaceBrush"));
             row.BorderBrush(accent);
             row.BorderThickness(ThicknessHelper::FromLengths(3, 0, 0, 0));
             row.CornerRadius(CornerRadiusHelper::FromUniformRadius(8));
@@ -326,7 +439,7 @@ namespace winrt::HorusShield::implementation
             head.Text(r.at.empty() ? r.title : (r.at + L"  •  " + r.title));
             head.FontSize(12);
             head.FontWeight(Microsoft::UI::Text::FontWeights::SemiBold());
-            head.Foreground(brush(0xF1, 0xF4, 0xF9));
+            head.Foreground(resBrush(L"HorusTextBrush"));
             head.TextWrapping(TextWrapping::Wrap);
             sp.Children().Append(head);
             if (!r.body.empty())
@@ -334,7 +447,7 @@ namespace winrt::HorusShield::implementation
                 TextBlock bd;
                 bd.Text(r.body);
                 bd.FontSize(11);
-                bd.Foreground(brush(0xC7, 0xD0, 0xDF));
+                bd.Foreground(resBrush(L"HorusText2Brush"));
                 bd.TextWrapping(TextWrapping::Wrap);
                 sp.Children().Append(bd);
             }
@@ -543,7 +656,7 @@ namespace winrt::HorusShield::implementation
         auto idleStyle = res.Lookup(box_value(L"SecondaryLapisButtonStyle")).as<Style>();
         auto paint = [&](Button const& b, bool on) {
             b.Style(on ? activeStyle : idleStyle);
-            setGoldHover(b, on);
+            setGoldHover(b, on, m_light);
             b.CornerRadius(CornerRadiusHelper::FromUniformRadius(18));
         };
         paint(TabPc(), page == 0);
@@ -964,6 +1077,7 @@ namespace winrt::HorusShield::implementation
         using namespace horus::ui;
         Root().FlowDirection(m_lang == EN ? FlowDirection::LeftToRight : FlowDirection::RightToLeft);
         AppTitle().Text(T(m_lang, S_Title));
+        ThemeButton().Content(box_value(T(m_lang, m_light ? S_ThemeDark : S_ThemeLight)));
         ScanButton().Content(box_value(T(m_lang, S_Scan)));
         FullScanButton().Content(box_value(T(m_lang, S_FullScan)));
         CompHelpButton().Content(box_value(T(m_lang, S_CompHelpBtn)));
@@ -1073,7 +1187,7 @@ namespace winrt::HorusShield::implementation
                 b.Content(box_value(std::wstring(T(m_lang, label)) + L" (" + std::to_wstring(count) + L")"));
                 const bool on = m_filter == id;
                 b.Style(on ? activeStyle : idleStyle);
-                setGoldHover(b, on);
+                setGoldHover(b, on, m_light);
                 b.CornerRadius(CornerRadiusHelper::FromUniformRadius(14));
             };
             pill(FilterAll(), S_FilterAll, static_cast<int>(r.findings.size()), 0);
@@ -1088,7 +1202,7 @@ namespace winrt::HorusShield::implementation
         {
             TextBlock t;
             t.Text(T(m_lang, S_NoFindings));
-            t.Foreground(brush(0x2E, 0xA8, 0x9C));
+            t.Foreground(resBrush(L"HorusFaienceBrush"));
             list.Children().Append(t);
         }
         int shownCount = 0;
@@ -1099,9 +1213,9 @@ namespace winrt::HorusShield::implementation
             if (m_filter == 2 && !med) continue;
             if (m_filter == 3 && (crit || high || med)) continue;
             ++shownCount;
-            auto accent = crit ? brush(0xE5, 0x6B, 0x5E) : high ? brush(0xE5, 0xA9, 0x3B) : med ? brush(0xE6, 0xC1, 0x6C) : brush(0x8F, 0x9C, 0xB5);
+            auto accent = crit ? resBrush(L"HorusCarnelianBrush") : high ? brush(0xE5, 0xA9, 0x3B) : med ? resBrush(L"HorusGoldBrush") : resBrush(L"HorusMutedBrush");
             Border card;
-            card.Background(brush(0x11, 0x1D, 0x35));
+            card.Background(resBrush(L"HorusSurfaceBrush"));
             card.BorderBrush(accent);
             card.BorderThickness(ThicknessHelper::FromLengths(4, 0, 0, 0));
             card.CornerRadius(CornerRadiusHelper::FromUniformRadius(12));
@@ -1119,16 +1233,16 @@ namespace winrt::HorusShield::implementation
             title.TextWrapping(TextWrapping::Wrap);
             title.FontSize(16);
             title.FontWeight(Microsoft::UI::Text::FontWeights::SemiBold());
-            title.Foreground(brush(0xEE, 0xF1, 0xF6));
+            title.Foreground(resBrush(L"HorusTextBrush"));
             AutomationProperties::SetAutomationId(title, L"FindingTitle");   // one per card, for screen readers' lists and the UI test
             TextBlock why;
             why.Text(std::wstring(T(m_lang, S_Why)) + f.why[m_lang]);
             why.TextWrapping(TextWrapping::Wrap);
-            why.Foreground(brush(0xC9, 0xD1, 0xDF));
+            why.Foreground(resBrush(L"HorusText2Brush"));
             TextBlock todo;
             todo.Text(std::wstring(T(m_lang, S_Todo)) + f.todo[m_lang]);
             todo.TextWrapping(TextWrapping::Wrap);
-            todo.Foreground(brush(0xE3, 0xC4, 0x7A));
+            todo.Foreground(resBrush(L"HorusGoldBrush"));
             body.Children().Append(sev);
             body.Children().Append(title);
             body.Children().Append(why);
