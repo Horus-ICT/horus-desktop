@@ -156,6 +156,12 @@
                                         <Button x:Name="HardenCfaBtn" Click="OnHardenCfa" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="12,6" FontSize="12" AutomationProperties.AutomationId="HardenCfaBtn" />
                                         <Button x:Name="HardenPuaBtn" Click="OnHardenPua" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="12,6" FontSize="12" AutomationProperties.AutomationId="HardenPuaBtn" />
                                     </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                        <Button x:Name="PostureScanBtn" Click="OnPostureScan" Style="{StaticResource PrimaryGoldButtonStyle}" Padding="14,6" FontSize="12" AutomationProperties.AutomationId="PostureScanBtn" />
+                                        <ProgressRing x:Name="PostureBusy" IsActive="False" Width="18" Height="18" Foreground="{StaticResource HorusFaienceBrush}" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="PostureScoreText" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{StaticResource HorusGoldBrush}" AutomationProperties.AutomationId="PostureScoreText" />
+                                    <StackPanel x:Name="PostureList" Spacing="6" AutomationProperties.AutomationId="PostureList" />
                                     <TextBlock x:Name="HardenStatus" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource HorusFaienceBrush}" AutomationProperties.AutomationId="HardenStatus" />
                                 </StackPanel>
                             </Border>

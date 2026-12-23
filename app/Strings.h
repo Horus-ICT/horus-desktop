@@ -39,6 +39,9 @@ enum S {
     S_HardenOk, S_HardenFail,
     S_UpdateBtn, S_UpdateChecking, S_UpdateUpToDate, S_UpdateAvailable,
     S_UpdateDownloadBtn, S_UpdateDownloading, S_UpdateReady, S_UpdateInstallBtn, S_UpdateFailed, S_UpdateClose,
+    S_PostureBtn, S_PostureScore, S_PostureWin10Eol, S_PostureFixBtn, S_PostureOk, S_PostureWeak,
+    S_PostureRdp, S_PostureSmb1, S_PostureSmbSign, S_PostureLsa, S_PostureDrvBlk, S_PostureHvci,
+    S_PostureLlmnr, S_PostureWebCli, S_PostureWsh, S_PostureCfa,
     S_Count
 };
 
@@ -261,6 +264,22 @@ inline const wchar_t* const kStrings[S_Count][3] = {
     /* S_UpdateInstallBtn */ {L"ثبّت الآن", L"تثبيت الآن", L"Install now"},
     /* S_UpdateFailed */ {L"ماقدرناش نكمّل فحص أو تحميل التحديث دلوقتي. جرّب تاني أو نزّله من horusict.com/download-windows.", L"تعذّر إكمال فحص أو تنزيل التحديث الآن. حاول مجددًا أو نزّله من horusict.com/download-windows.", L"Could not complete update check or download right now. Try again or visit horusict.com/download-windows."},
     /* S_UpdateClose */ {L"إغلاق", L"إغلاق", L"Close"},
+    /* S_PostureBtn */ {L"افحص جاهزية الويندوز ضد الـ Zero-Day (10 نقاط)", L"افحص جاهزية Windows ضد Zero-Day (10 نقاط)", L"Audit Win 10/11 Zero-Day posture (10 checks)"},
+    /* S_PostureScore */ {L"جاهزية تقوية الويندوز: ", L"جاهزية تقوية Windows: ", L"Windows hardening posture: "},
+    /* S_PostureWin10Eol */ {L"تحذير: Windows 10 انتهى دعمه الأمني المجاني (أكتوبر 2025) — تفعيل التقويات دي ضروري جدًا.", L"تحذير: انتهى الدعم الأمني المجاني لـ Windows 10 (أكتوبر 2025) — تفعيل هذه التقويات ضروري جدًا.", L"Warning: Windows 10 free security updates ended (Oct 2025) — enabling these mitigations is critical."},
+    /* S_PostureFixBtn */ {L"قوّي الآن", L"تقوية الآن", L"Harden now"},
+    /* S_PostureOk */ {L"مُفعّل ✓", L"مُفعّل ✓", L"Hardened ✓"},
+    /* S_PostureWeak */ {L"غير محمي", L"غير محمي", L"Exposed"},
+    /* S_PostureRdp */ {L"إغلاق الدخول عن بُعد (RDP)", L"إيقاف سطح المكتب البعيد (RDP)", L"Remote Desktop (RDP) disabled"},
+    /* S_PostureSmb1 */ {L"إغلاق ثغرة SMBv1 القديمة", L"إيقاف بروتوكول SMBv1 القديم", L"Legacy SMBv1 disabled"},
+    /* S_PostureSmbSign */ {L"فرض التوقيع الرقمي للشبكة (SMB Signing)", L"فرض توقيع SMB للشبكة المحلية", L"SMB Signing enforced (anti-relay)"},
+    /* S_PostureLsa */ {L"حماية ذاكرة كلمات المرور (LSA RunAsPPL)", L"حماية ذاكرة كلمات المرور (LSA RunAsPPL)", L"LSASS Credential Protection (RunAsPPL)"},
+    /* S_PostureDrvBlk */ {L"حظر التعريفات الضعيفة (BYOVD Blocklist)", L"حظر التعريفات الضعيفة (BYOVD Blocklist)", L"Vulnerable Driver Blocklist (anti-BYOVD)"},
+    /* S_PostureHvci */ {L"سلامة ذاكرة النواة (HVCI / Memory Integrity)", L"سلامة ذاكرة النواة (HVCI / Memory Integrity)", L"Kernel Memory Integrity (HVCI)"},
+    /* S_PostureLlmnr */ {L"إغلاق تسميم الشبكة المحلية (LLMNR)", L"إيقاف بروتوكول LLMNR للشبكة المحلية", L"LLMNR multicast poisoning disabled"},
+    /* S_PostureWebCli */ {L"إغلاق خدمة WebClient (ضد ثغرات NTLM Relay)", L"إيقاف خدمة WebClient (ضد NTLM Relay)", L"WebClient service disabled (anti-NTLM relay)"},
+    /* S_PostureWsh */ {L"حظر سكربتات .vbs/.js التلقائية (WSH)", L"حظر مشغّل سكربتات WSH (.vbs/.js)", L"Windows Script Host (.vbs/.js) blocked"},
+    /* S_PostureCfa */ {L"حماية المجلدات من الفدية (Controlled Folder Access)", L"حماية المجلدات من الفدية (Controlled Folder Access)", L"Ransomware Controlled Folder Access"},
 };
 
 inline const wchar_t* T(Lang l, S s) { return kStrings[s][l]; }

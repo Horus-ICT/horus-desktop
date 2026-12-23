@@ -1,7 +1,7 @@
 ; Horus Shield for Windows: per-person installer (no administrator needed). Built in CI with Inno Setup from the tested
 ; preview folder. Unsigned until Horus ICT has a code-signing certificate (Windows SmartScreen will warn).
 #ifndef AppVersion
-  #define AppVersion "0.9.0"
+  #define AppVersion "0.9.1"
 #endif
 #ifndef Source
   #define Source "..\preview\HorusShield"
