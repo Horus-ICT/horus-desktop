@@ -4,6 +4,7 @@
 // Copyright (c) 2026 Horus ICT (horusict.com). All rights reserved. Proprietary and confidential.
 #include "pch.h"
 #include "MainWindow.xaml.h"
+#include "horus/update.h"
 #include "../core/win/intel_win.h"
 #include "../core/win/net_win.h"
 #include "../core/win/image_win.h"
@@ -710,6 +711,131 @@ namespace winrt::HorusShield::implementation
             self->HardenStatus().Foreground(code == 0 ? resBrush(L"HorusFaienceBrush") : resBrush(L"HorusCarnelianBrush"));
             self->HardenStatus().Text(T(self->m_lang, code == 0 ? S_HardenOk : S_HardenFail));
         }, true);
+    }
+
+    void MainWindow::OnCheckUpdate(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        if (m_updateBusy) return;
+        m_updateBusy = true;
+        m_updateState = 1;
+        m_updateVersion.clear();
+        m_updatePath.clear();
+        RenderUpdateBanner();
+        auto self = get_strong();
+        RunScanner(L"--check-update", [self](int) {
+            self->m_updateBusy = false;
+            nlohmann::json j;
+            try
+            {
+                const auto raw = slurp(appDir() / L"update.json");
+                if (!raw.empty()) j = nlohmann::json::parse(raw);
+            }
+            catch (...) {}
+            if (!j.is_object())
+            {
+                self->m_updateState = 6;
+            }
+            else if (j.value("available", false))
+            {
+                self->m_updateVersion = wide(j.value("version", std::string()));
+                self->m_updateState = 3;
+            }
+            else if (j.value("why", std::string()) == "no newer version")
+            {
+                self->m_updateState = 2;
+            }
+            else
+            {
+                self->m_updateState = 6;
+            }
+            self->RenderUpdateBanner();
+        });
+    }
+
+    void MainWindow::OnUpdateAction(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        if (m_updateBusy) return;
+        if (m_updateState == 3)
+        {
+            m_updateBusy = true;
+            m_updateState = 4;
+            RenderUpdateBanner();
+            auto self = get_strong();
+            RunScanner(L"--download-update", [self](int code) {
+                self->m_updateBusy = false;
+                nlohmann::json j;
+                try
+                {
+                    const auto raw = slurp(appDir() / L"update_dl.json");
+                    if (!raw.empty()) j = nlohmann::json::parse(raw);
+                }
+                catch (...) {}
+                if (code == 0 && j.is_object() && j.value("ok", false))
+                {
+                    self->m_updatePath = wide(j.value("path", std::string()));
+                    self->m_updateState = 5;
+                }
+                else
+                {
+                    self->m_updateState = 6;
+                }
+                self->RenderUpdateBanner();
+            });
+        }
+        else if (m_updateState == 5 && !m_updatePath.empty())
+        {
+            ShellExecuteW(nullptr, L"open", m_updatePath.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            this->Close();
+        }
+    }
+
+    void MainWindow::OnUpdateClose(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        if (m_updateBusy) return;
+        m_updateState = 0;
+        RenderUpdateBanner();
+    }
+
+    void MainWindow::RenderUpdateBanner()
+    {
+        using namespace horus::ui;
+        UpdateButton().IsEnabled(!m_updateBusy);
+        UpdateBusy().IsActive(m_updateBusy);
+        if (m_updateState == 0)
+        {
+            UpdateBanner().Visibility(Visibility::Collapsed);
+            return;
+        }
+        UpdateBanner().Visibility(Visibility::Visible);
+        UpdateActionBtn().Visibility(Visibility::Collapsed);
+        if (m_updateState == 1)
+        {
+            UpdateText().Text(T(m_lang, S_UpdateChecking));
+        }
+        else if (m_updateState == 2)
+        {
+            UpdateText().Text(std::wstring(T(m_lang, S_UpdateUpToDate)) + wide(horus::update::kVersion));
+        }
+        else if (m_updateState == 3)
+        {
+            UpdateText().Text(std::wstring(T(m_lang, S_UpdateAvailable)) + m_updateVersion + L"  (v" + wide(horus::update::kVersion) + L")");
+            UpdateActionBtn().Content(box_value(T(m_lang, S_UpdateDownloadBtn)));
+            UpdateActionBtn().Visibility(Visibility::Visible);
+        }
+        else if (m_updateState == 4)
+        {
+            UpdateText().Text(T(m_lang, S_UpdateDownloading));
+        }
+        else if (m_updateState == 5)
+        {
+            UpdateText().Text(T(m_lang, S_UpdateReady));
+            UpdateActionBtn().Content(box_value(T(m_lang, S_UpdateInstallBtn)));
+            UpdateActionBtn().Visibility(Visibility::Visible);
+        }
+        else
+        {
+            UpdateText().Text(T(m_lang, S_UpdateFailed));
+        }
     }
 
     void MainWindow::OnLiveNetScan(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
@@ -1657,6 +1783,8 @@ namespace winrt::HorusShield::implementation
         HardenSmbBtn().Content(box_value(T(m_lang, S_HardenSmbBtn)));
         HardenCfaBtn().Content(box_value(T(m_lang, S_HardenCfaBtn)));
         HardenPuaBtn().Content(box_value(T(m_lang, S_HardenPuaBtn)));
+        UpdateButton().Content(box_value(T(m_lang, S_UpdateBtn)));
+        UpdateCloseBtn().Content(box_value(T(m_lang, S_UpdateClose)));
         TabHelp().Content(box_value(T(m_lang, S_TabHelp)));
         HelpIntro().Text(T(m_lang, S_HelpIntro));
         Help1().Text(T(m_lang, S_Help1));
@@ -1670,6 +1798,7 @@ namespace winrt::HorusShield::implementation
         RenderTools();
         RenderGuardLog();
         RenderFileScan();
+        RenderUpdateBanner();
         LinkOnline().Header(box_value(T(m_lang, S_LinkOnline)));
         // the switches' own On/Off words follow the chosen language (Windows would show its own, often English)
         for (auto sw : { LinkOnline(), KidsSwitch(), GuardSwitch() })

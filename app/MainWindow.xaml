@@ -36,6 +36,7 @@
                 <TextBlock x:Name="AppTitle" FontSize="26" FontWeight="SemiBold" Foreground="{StaticResource HorusGoldBrush}" VerticalAlignment="Center" />
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Button x:Name="UpdateButton" Click="OnCheckUpdate" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="12,6" FontSize="12" AutomationProperties.AutomationId="UpdateButton" />
                 <Button x:Name="ThemeButton" Click="OnThemeToggle" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="12,6" FontSize="12" AutomationProperties.AutomationId="ThemeButton" />
                 <ComboBox x:Name="LangBox" MinWidth="130" SelectionChanged="OnLang" AutomationProperties.AutomationId="LangBox">
                     <ComboBoxItem Content="مصري" />
@@ -45,13 +46,31 @@
             </StackPanel>
         </Grid>
 
-        <!-- five destinations: this PC, home Wi-Fi, message, link/QR, or incident response -->
-        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8">
-            <Button x:Name="TabPc" Click="OnTabPc" Padding="18,8" CornerRadius="18" BorderThickness="1" AutomationProperties.AutomationId="TabPc" />
-            <Button x:Name="TabNet" Click="OnTabNet" Padding="18,8" CornerRadius="18" BorderThickness="1" AutomationProperties.AutomationId="TabNet" />
-            <Button x:Name="TabMsg" Click="OnTabMsg" Padding="18,8" CornerRadius="18" BorderThickness="1" AutomationProperties.AutomationId="TabMsg" />
-            <Button x:Name="TabLink" Click="OnTabLink" Padding="18,8" CornerRadius="18" BorderThickness="1" AutomationProperties.AutomationId="TabLink" />
-            <Button x:Name="TabHelp" Click="OnTabHelp" Padding="18,8" CornerRadius="18" BorderThickness="1" AutomationProperties.AutomationId="TabHelp" />
+        <!-- five destinations: this PC, home Wi-Fi, message, link/QR, or incident response + collapsible updater banner -->
+        <StackPanel Grid.Row="1" Spacing="8">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button x:Name="TabPc" Click="OnTabPc" Padding="18,8" CornerRadius="18" BorderThickness="1" AutomationProperties.AutomationId="TabPc" />
+                <Button x:Name="TabNet" Click="OnTabNet" Padding="18,8" CornerRadius="18" BorderThickness="1" AutomationProperties.AutomationId="TabNet" />
+                <Button x:Name="TabMsg" Click="OnTabMsg" Padding="18,8" CornerRadius="18" BorderThickness="1" AutomationProperties.AutomationId="TabMsg" />
+                <Button x:Name="TabLink" Click="OnTabLink" Padding="18,8" CornerRadius="18" BorderThickness="1" AutomationProperties.AutomationId="TabLink" />
+                <Button x:Name="TabHelp" Click="OnTabHelp" Padding="18,8" CornerRadius="18" BorderThickness="1" AutomationProperties.AutomationId="TabHelp" />
+            </StackPanel>
+            <Border x:Name="UpdateBanner" Visibility="Collapsed" Background="{StaticResource HorusSurfaceBrush}" BorderBrush="{StaticResource HorusGoldBrush}" BorderThickness="1.5" CornerRadius="12" Padding="14,10">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <ProgressRing x:Name="UpdateBusy" IsActive="False" Width="20" Height="20" Foreground="{StaticResource HorusGoldBrush}" />
+                        <TextBlock x:Name="UpdateText" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource HorusTextBrush}" VerticalAlignment="Center" AutomationProperties.AutomationId="UpdateText" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Button x:Name="UpdateActionBtn" Click="OnUpdateAction" Visibility="Collapsed" Style="{StaticResource PrimaryGoldButtonStyle}" Padding="14,6" FontSize="12" AutomationProperties.AutomationId="UpdateActionBtn" />
+                        <Button x:Name="UpdateCloseBtn" Click="OnUpdateClose" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="10,6" FontSize="12" AutomationProperties.AutomationId="UpdateCloseBtn" />
+                    </StackPanel>
+                </Grid>
+            </Border>
         </StackPanel>
 
         <Grid Grid.Row="2">

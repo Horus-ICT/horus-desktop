@@ -105,21 +105,62 @@ int main(int argc, char** argv) {
             return r.ok ? 0 : 1;
         }
         if (std::strcmp(argv[i], "--check-update") == 0) {
-            // GET latest.json from GitHub (nothing about the person is sent); nothing is downloaded or installed while no
-            // release signer is pinned (horus/update.h)
+            // GET latest.json from GitHub (nothing about the person is sent); save to update.json for the UI.
             nlohmann::json j = {{"current", horus::update::kVersion}};
             try {
                 const auto o = horus::update::choose(horus::win::intel::download(horus::update::kLatestUrl, 64 * 1024), horus::update::kVersion);
                 j["available"] = o.available;
-                if (o.available) { j["version"] = o.version; j["setup"] = o.url; } else j["why"] = o.why;
+                if (o.available) { j["version"] = o.version; j["setup"] = o.url; j["sha256"] = o.sha256; } else j["why"] = o.why;
             } catch (const std::exception& e) {
                 j["available"] = false;
                 j["why"] = e.what();
             }
-            j["installable"] = false;
+            j["installable"] = !std::string(horus::update::kSigner).empty();
             j["reason"] = std::string(horus::update::kSigner).empty() ? "no release signer is pinned yet (code signing)" : "";
-            std::printf("%s\n", j.dump().c_str());
+            const std::string text = j.dump();
+            std::error_code ec;
+            stdfs::create_directories(appDir(), ec);
+            { std::ofstream out(appDir() / L"update.json", std::ios::binary | std::ios::trunc); out << text; }
+            std::printf("%s\n", text.c_str());
             return 0;
+        }
+        if (std::strcmp(argv[i], "--download-update") == 0) {
+            // Re-fetch latest.json from the pinned GitHub URL, download the installer over HTTPS (GitHub hosts only),
+            // verify its exact SHA-256, and write it to %LOCALAPPDATA%\HorusShield\updates\ without auto-executing it.
+            nlohmann::json j = {{"ok", false}, {"current", horus::update::kVersion}};
+            try {
+                const auto o = horus::update::choose(horus::win::intel::download(horus::update::kLatestUrl, 64 * 1024), horus::update::kVersion);
+                if (!o.available) {
+                    j["why"] = o.why;
+                } else {
+                    const std::string bytes = horus::win::intel::download(o.url, 128 * 1024 * 1024);
+                    if (!horus::update::shaMatches(bytes, o.sha256)) {
+                        j["why"] = "SHA-256 verification failed";
+                    } else {
+                        std::string safeVer;
+                        for (char c : o.version)
+                            if (std::isalnum(static_cast<unsigned char>(c)) || c == '.' || c == '-') safeVer += c;
+                        if (safeVer.empty()) safeVer = "latest";
+                        const auto dir = appDir() / L"updates";
+                        std::error_code ec;
+                        stdfs::create_directories(dir, ec);
+                        const auto dest = dir / (L"HorusShield-setup-" + std::wstring(safeVer.begin(), safeVer.end()) + L".exe");
+                        { std::ofstream out(dest, std::ios::binary | std::ios::trunc); out.write(bytes.data(), static_cast<std::streamsize>(bytes.size())); }
+                        j["ok"] = true;
+                        j["version"] = o.version;
+                        j["sha256"] = o.sha256;
+                        j["path"] = u8(dest.wstring());
+                    }
+                }
+            } catch (const std::exception& e) {
+                j["why"] = e.what();
+            }
+            const std::string text = j.dump();
+            std::error_code ec;
+            stdfs::create_directories(appDir(), ec);
+            { std::ofstream out(appDir() / L"update_dl.json", std::ios::binary | std::ios::trunc); out << text; }
+            std::printf("%s\n", text.c_str());
+            return j.value("ok", false) ? 0 : 1;
         }
         if (std::strcmp(argv[i], "--journal") == 0) { std::printf("%s\n", horus::win::journalJson().c_str()); return 0; }
         if (std::strcmp(argv[i], "--inventory") == 0) inventory = true;

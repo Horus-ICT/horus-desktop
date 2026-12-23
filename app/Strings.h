@@ -37,6 +37,8 @@ enum S {
     S_FileScanSigned, S_FileScanUnsigned, S_FileScanWeb, S_FileScanDoubleExt, S_FileScanAllFiles,
     S_HardenTitle, S_HardenSub, S_HardenRdpBtn, S_HardenSmbBtn, S_HardenCfaBtn, S_HardenPuaBtn,
     S_HardenOk, S_HardenFail,
+    S_UpdateBtn, S_UpdateChecking, S_UpdateUpToDate, S_UpdateAvailable,
+    S_UpdateDownloadBtn, S_UpdateDownloading, S_UpdateReady, S_UpdateInstallBtn, S_UpdateFailed, S_UpdateClose,
     S_Count
 };
 
@@ -249,6 +251,16 @@ inline const wchar_t* const kStrings[S_Count][3] = {
     /* S_HardenPuaBtn */ {L"فعّل حظر البرامج غير المرغوبة (PUA)", L"فعّل حظر التطبيقات غير المرغوبة (PUA)", L"Enable Defender PUA Protection"},
     /* S_HardenOk */ {L"تم تطبيق إعداد التقوية بنجاح.", L"تم تطبيق إعداد التقوية بنجاح.", L"Hardening setting applied successfully."},
     /* S_HardenFail */ {L"ماقدرناش نطبّق الإعداد (اتأكد إنك وافقت على شباك Windows).", L"تعذّر تطبيق الإعداد (تأكد من الموافقة على نافذة الصلاحيات).", L"Could not apply setting (make sure you approved the Windows prompt)."},
+    /* S_UpdateBtn */ {L"↻ تحديثات", L"↻ تحديثات", L"↻ Updates"},
+    /* S_UpdateChecking */ {L"بندوّر على تحديثات جديدة لحورس شيلد...", L"جارٍ البحث عن تحديثات جديدة لحورس شيلد...", L"Checking for Horus Shield updates..."},
+    /* S_UpdateUpToDate */ {L"أنت على أحدث إصدار من حورس شيلد: v", L"أنت على أحدث إصدار من حورس شيلد: v", L"You are on the latest version of Horus Shield: v"},
+    /* S_UpdateAvailable */ {L"فيه إصدار جديد متاح من حورس شيلد: v", L"يتوفر إصدار جديد من حورس شيلد: v", L"New Horus Shield version available: v"},
+    /* S_UpdateDownloadBtn */ {L"نزّل التحديث (SHA-256)", L"تنزيل التحديث (SHA-256)", L"Download update (SHA-256)"},
+    /* S_UpdateDownloading */ {L"بننزّل التحديث وبنتأكد من بصمته SHA-256... ثواني.", L"جارٍ تنزيل التحديث والتحقق من بصمته SHA-256... لحظات.", L"Downloading update and verifying SHA-256..."},
+    /* S_UpdateReady */ {L"التحديث نزل واتأكدنا من بصمته SHA-256 بنجاح! دوس «ثبّت الآن» عشان يبدأ التثبيت.", L"تم تنزيل التحديث والتحقق من بصمته SHA-256 بنجاح! اضغط «تثبيت الآن» للبدء.", L"Update downloaded and SHA-256 verified! Press \"Install now\" to start setup."},
+    /* S_UpdateInstallBtn */ {L"ثبّت الآن", L"تثبيت الآن", L"Install now"},
+    /* S_UpdateFailed */ {L"ماقدرناش نكمّل فحص أو تحميل التحديث دلوقتي. جرّب تاني أو نزّله من horusict.com/download-windows.", L"تعذّر إكمال فحص أو تنزيل التحديث الآن. حاول مجددًا أو نزّله من horusict.com/download-windows.", L"Could not complete update check or download right now. Try again or visit horusict.com/download-windows."},
+    /* S_UpdateClose */ {L"إغلاق", L"إغلاق", L"Close"},
 };
 
 inline const wchar_t* T(Lang l, S s) { return kStrings[s][l]; }

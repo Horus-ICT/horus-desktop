@@ -77,6 +77,9 @@ namespace winrt::HorusShield::implementation
         void OnHardenSmb(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnHardenCfa(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnHardenPua(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnCheckUpdate(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnUpdateAction(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnUpdateClose(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
 
     private:
         void StartScan(bool elevated);
@@ -88,6 +91,7 @@ namespace winrt::HorusShield::implementation
         void RenderHomeNet();
         void RenderLiveNet();
         void RenderFileScan();
+        void RenderUpdateBanner();
         void ApplyDnsPreset(std::wstring preset);
         void ApplyHardeningAction(std::wstring action);
         void LoadTrustedDevices();
@@ -110,6 +114,10 @@ namespace winrt::HorusShield::implementation
         bool m_busy = false;
         bool m_netBusy = false;
         bool m_liveBusy = false;
+        bool m_updateBusy = false;
+        int m_updateState = 0;         // 0 hidden/idle, 1 checking, 2 up-to-date, 3 available, 4 downloading, 5 ready, 6 failed
+        std::wstring m_updateVersion;
+        std::wstring m_updatePath;
         bool m_ready = false;
         bool m_light = false;          // false = Lapis Obsidian (dark), true = Warm Papyrus (light)
         std::wstring m_status;
