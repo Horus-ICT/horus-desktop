@@ -286,6 +286,21 @@
                 <Border Background="{StaticResource HorusSurfaceBrush}" BorderBrush="{StaticResource HorusBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="16">
                     <TextBlock x:Name="Help5" FontSize="14" TextWrapping="Wrap" Foreground="{StaticResource HorusText2Brush}" />
                 </Border>
+
+                <!-- Ransomware Rescue, Protected Rollback Vault & Offline Family Decryptor Matcher -->
+                <Border Background="{StaticResource HorusSurfaceBrush}" BorderBrush="{StaticResource HorusGoldBrush}" BorderThickness="1.5" CornerRadius="14" Padding="16">
+                    <StackPanel Spacing="10">
+                        <TextBlock x:Name="RescueTitle" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource HorusGoldBrush}" />
+                        <TextBlock x:Name="RescueSub" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource HorusMutedBrush}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="VaultSnapBtn" Click="OnVaultSnapshot" Style="{StaticResource PrimaryGoldButtonStyle}" Padding="12,8" FontSize="12" AutomationProperties.AutomationId="VaultSnapBtn" />
+                            <Button x:Name="VaultRestoreBtn" Click="OnVaultRestore" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="12,8" FontSize="12" AutomationProperties.AutomationId="VaultRestoreBtn" />
+                            <Button x:Name="RescueIdBtn" Click="OnRescueId" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="12,8" FontSize="12" AutomationProperties.AutomationId="RescueIdBtn" />
+                            <ProgressRing x:Name="RescueBusy" IsActive="False" Width="20" Height="20" Foreground="{StaticResource HorusFaienceBrush}" />
+                        </StackPanel>
+                        <TextBlock x:Name="RescueResult" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource HorusText2Brush}" IsTextSelectionEnabled="True" AutomationProperties.AutomationId="RescueResult" />
+                    </StackPanel>
+                </Border>
             </StackPanel>
         </ScrollViewer>
 
