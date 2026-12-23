@@ -72,6 +72,11 @@ namespace winrt::HorusShield::implementation
         void OnDnsSec(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnDnsDhcp(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnLiveNetScan(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnScanFile(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnHardenRdp(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnHardenSmb(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnHardenCfa(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnHardenPua(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
 
     private:
         void StartScan(bool elevated);
@@ -82,7 +87,9 @@ namespace winrt::HorusShield::implementation
         void RenderGuardLog();
         void RenderHomeNet();
         void RenderLiveNet();
+        void RenderFileScan();
         void ApplyDnsPreset(std::wstring preset);
+        void ApplyHardeningAction(std::wstring action);
         void LoadTrustedDevices();
         void SaveTrustedDevices();
         void SaveLanguage();   // ui.json: the language and the online switch

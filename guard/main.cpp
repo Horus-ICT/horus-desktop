@@ -4,8 +4,10 @@
 // line, to %LOCALAPPDATA%\HorusShield\guard.log so the app (and the CI test) can show them.
 // Copyright (c) 2026 Horus ICT (horusict.com). All rights reserved. Proprietary and confidential.
 #include "horus/guard.h"
+#include "horus/usb.h"
 #include "../core/win/guard_win.h"
 #include "../core/win/intel_win.h"
+#include "../core/win/usb_win.h"
 
 #include <windows.h>
 #include <shellapi.h>
@@ -84,6 +86,7 @@ void watch(DWORD intervalMs) {
     auto pack = std::make_shared<horus::intel::Pack>();
     std::thread([pack] { *pack = horus::win::intel::loadCached(); }).join();
     horus::guard::Snapshot before = horus::win::guardSnapshot(*pack, true);
+    DWORD prevDrives = GetLogicalDrives();
     ULONGLONG lastC2 = GetTickCount64();
     while (!g_stop) {
         for (DWORD waited = 0; waited < intervalMs && !g_stop; waited += 250) Sleep(250);
@@ -95,6 +98,29 @@ void watch(DWORD intervalMs) {
         if (!c2) now.c2 = before.c2;
         auto alerts = horus::guard::compare(before, now);
         before = std::move(now);
+        // Instant USB Shield: when a new removable drive appears, scan its root immediately
+        const DWORD curDrives = GetLogicalDrives();
+        const DWORD added = curDrives & ~prevDrives;
+        prevDrives = curDrives;
+        if (added) {
+            bool hasRemovable = false;
+            for (int d = 0; d < 26; ++d) {
+                if (!(added & (1u << d))) continue;
+                wchar_t root[4] = {static_cast<wchar_t>(L'A' + d), L':', L'\\', L'\0'};
+                if (GetDriveTypeW(root) == DRIVE_REMOVABLE) { hasRemovable = true; break; }
+            }
+            if (hasRemovable) {
+                for (const auto& f : horus::usb::check(horus::win::usbEntries(), *pack)) {
+                    horus::guard::Alert a;
+                    a.key = "usb:" + f.key;
+                    a.sev = f.sev;
+                    a.title = f.title;
+                    a.body = f.todo;
+                    a.evidence = f.evidence;
+                    alerts.push_back(std::move(a));
+                }
+            }
+        }
         if (alerts.empty()) continue;
         for (const auto& a : alerts) logAlert(a);
         {

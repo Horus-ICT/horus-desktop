@@ -614,6 +614,104 @@ namespace winrt::HorusShield::implementation
         }, true);
     }
 
+    void MainWindow::OnScanFile(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        wchar_t file[MAX_PATH] = {};
+        std::wstring filter = std::wstring(horus::ui::T(m_lang, horus::ui::S_FileScanAllFiles)) + L" (*.*)";
+        filter.push_back(L'\0');
+        filter += L"*.*";
+        filter.push_back(L'\0');
+        filter.push_back(L'\0');
+        OPENFILENAMEW ofn{};
+        ofn.lStructSize = sizeof ofn;
+        ofn.hwndOwner = GetActiveWindow();
+        ofn.lpstrFilter = filter.c_str();
+        ofn.lpstrFile = file;
+        ofn.nMaxFile = MAX_PATH;
+        ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+        if (!GetOpenFileNameW(&ofn)) return;
+
+        ScanFileButton().IsEnabled(false);
+        FileScanBusy().IsActive(true);
+        auto self = get_strong();
+        std::wstring arg = L"--scan-file \"";
+        arg += file;
+        arg += L"\"";
+        RunScanner(std::move(arg), [self](int) {
+            self->ScanFileButton().IsEnabled(true);
+            self->FileScanBusy().IsActive(false);
+            self->RenderFileScan();
+        });
+    }
+
+    void MainWindow::RenderFileScan()
+    {
+        using namespace horus::ui;
+        nlohmann::json j;
+        try
+        {
+            const auto raw = slurp(appDir() / L"file_scan.json");
+            if (!raw.empty()) j = nlohmann::json::parse(raw);
+        }
+        catch (...) {}
+        if (!j.is_object() || !j.value("exists", false)) { FileScanResult().Text(L""); return; }
+
+        const std::string verdict = j.value("verdict", std::string("clean"));
+        const std::string name = j.value("name", std::string());
+        const std::string sha = j.value("sha256", std::string());
+        const bool signedOk = j.value("signed", false);
+        const std::string signer = j.value("signer", std::string());
+        const bool doubleExt = j.value("doubleExt", false);
+        const bool fromWeb = j.value("fromWeb", false);
+
+        std::wstring msg = wide(name) + L"\n";
+        if (verdict == "danger")
+        {
+            FileScanResult().Foreground(resBrush(L"HorusCarnelianBrush"));
+            msg += T(m_lang, S_FileScanDanger);
+        }
+        else if (verdict == "suspicious")
+        {
+            FileScanResult().Foreground(brush(0xE5, 0xA9, 0x3B));
+            msg += T(m_lang, S_FileScanSusp);
+        }
+        else
+        {
+            FileScanResult().Foreground(resBrush(L"HorusFaienceBrush"));
+            msg += T(m_lang, S_FileScanClean);
+        }
+        msg += L"\n• ";
+        if (signedOk) msg += std::wstring(T(m_lang, S_FileScanSigned)) + wide(signer);
+        else msg += T(m_lang, S_FileScanUnsigned);
+        if (doubleExt) msg += L"\n• " + std::wstring(T(m_lang, S_FileScanDoubleExt));
+        if (fromWeb) msg += L"\n• " + std::wstring(T(m_lang, S_FileScanWeb));
+        if (!sha.empty()) msg += L"\n• SHA-256: " + wide(sha.substr(0, 16)) + L"...";
+        FileScanResult().Text(msg);
+    }
+
+    void MainWindow::OnHardenRdp(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ApplyHardeningAction(L"disable-rdp"); }
+    void MainWindow::OnHardenSmb(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ApplyHardeningAction(L"disable-smbv1"); }
+    void MainWindow::OnHardenCfa(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ApplyHardeningAction(L"enable-cfa"); }
+    void MainWindow::OnHardenPua(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ApplyHardeningAction(L"enable-pua"); }
+
+    void MainWindow::ApplyHardeningAction(std::wstring action)
+    {
+        HardenRdpBtn().IsEnabled(false);
+        HardenSmbBtn().IsEnabled(false);
+        HardenCfaBtn().IsEnabled(false);
+        HardenPuaBtn().IsEnabled(false);
+        auto self = get_strong();
+        RunScanner(L"--harden " + action, [self](int code) {
+            using namespace horus::ui;
+            self->HardenRdpBtn().IsEnabled(true);
+            self->HardenSmbBtn().IsEnabled(true);
+            self->HardenCfaBtn().IsEnabled(true);
+            self->HardenPuaBtn().IsEnabled(true);
+            self->HardenStatus().Foreground(code == 0 ? resBrush(L"HorusFaienceBrush") : resBrush(L"HorusCarnelianBrush"));
+            self->HardenStatus().Text(T(self->m_lang, code == 0 ? S_HardenOk : S_HardenFail));
+        }, true);
+    }
+
     void MainWindow::OnLiveNetScan(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
     {
         if (m_liveBusy) return;
@@ -1551,6 +1649,14 @@ namespace winrt::HorusShield::implementation
         GuardLogRefresh().Content(box_value(T(m_lang, S_GuardLogRefresh)));
         KidsText().Text(T(m_lang, S_KidsText));
         BaitButton().Content(box_value(T(m_lang, S_BaitButton)));
+        FileScanTitle().Text(T(m_lang, S_FileScanTitle));
+        ScanFileButton().Content(box_value(T(m_lang, S_FileScanBtn)));
+        HardenTitle().Text(T(m_lang, S_HardenTitle));
+        HardenSub().Text(T(m_lang, S_HardenSub));
+        HardenRdpBtn().Content(box_value(T(m_lang, S_HardenRdpBtn)));
+        HardenSmbBtn().Content(box_value(T(m_lang, S_HardenSmbBtn)));
+        HardenCfaBtn().Content(box_value(T(m_lang, S_HardenCfaBtn)));
+        HardenPuaBtn().Content(box_value(T(m_lang, S_HardenPuaBtn)));
         TabHelp().Content(box_value(T(m_lang, S_TabHelp)));
         HelpIntro().Text(T(m_lang, S_HelpIntro));
         Help1().Text(T(m_lang, S_Help1));
@@ -1563,6 +1669,7 @@ namespace winrt::HorusShield::implementation
         HelpOpen().Content(box_value(T(m_lang, S_HelpOpen)));
         RenderTools();
         RenderGuardLog();
+        RenderFileScan();
         LinkOnline().Header(box_value(T(m_lang, S_LinkOnline)));
         // the switches' own On/Off words follow the chosen language (Windows would show its own, often English)
         for (auto sw : { LinkOnline(), KidsSwitch(), GuardSwitch() })

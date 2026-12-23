@@ -195,6 +195,45 @@ int main(int argc, char** argv) {
             std::printf("%s\n", fixJson(r).c_str());
             return r.ok ? 0 : 1;
         }
+        else if (std::strcmp(argv[i], "--harden") == 0 && i + 1 < argc) {
+            const auto r = horus::win::applyHardening(argv[i + 1]);
+            std::printf("%s\n", fixJson(r).c_str());
+            return r.ok ? 0 : 1;
+        }
+        else if (std::strcmp(argv[i], "--scan-file") == 0 && i + 1 < argc) {
+            const std::wstring wpath = warg(i + 1);
+            const std::string path = u8(wpath);
+            const auto pack = horus::win::intel::loadCached();
+            const auto info = horus::win::fileInfo(path);
+            const std::string fname = u8(stdfs::path(wpath).filename().wstring());
+            std::string lowName = fname;
+            for (char& c : lowName) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            bool doubleExt = false;
+            for (const char* doc : {".pdf.", ".doc.", ".docx.", ".xls.", ".xlsx.", ".jpg.", ".jpeg.", ".png.", ".txt.", ".mp4."}) {
+                if (lowName.find(doc) != std::string::npos) {
+                    for (const char* ex : {".exe", ".scr", ".bat", ".cmd", ".vbs", ".js", ".ps1", ".com", ".pif", ".hta", ".msi"}) {
+                        if (lowName.size() >= std::strlen(ex) && lowName.compare(lowName.size() - std::strlen(ex), std::strlen(ex), ex) == 0) doubleExt = true;
+                    }
+                }
+            }
+            std::string lowHash = info.sha256;
+            for (char& c : lowHash) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            const bool knownMalware = !lowHash.empty() && pack.malwareSha256.count(lowHash) > 0;
+            const bool fromWeb = GetFileAttributesW((wpath + L":Zone.Identifier").c_str()) != INVALID_FILE_ATTRIBUTES;
+            const bool signedOk = (info.signature == "Valid");
+            const std::string verdict = knownMalware ? "danger" : (doubleExt || (info.exists && !signedOk)) ? "suspicious" : "clean";
+            nlohmann::json out = {
+                {"exists", info.exists}, {"path", path}, {"name", fname},
+                {"sha256", info.sha256}, {"signed", signedOk}, {"signer", info.signer},
+                {"knownMalware", knownMalware}, {"doubleExt", doubleExt}, {"fromWeb", fromWeb}, {"verdict", verdict}
+            };
+            const std::string text = out.dump();
+            std::error_code ec;
+            stdfs::create_directories(appDir(), ec);
+            { std::ofstream o(appDir() / L"file_scan.json", std::ios::binary | std::ios::trunc); o << text; }
+            std::printf("%s\n", text.c_str());
+            return info.exists ? 0 : 1;
+        }
         else if (std::strcmp(argv[i], "--kids") == 0) kidsMode = true;   // this is a child's PC: add kids mode's checks
         else if (std::strcmp(argv[i], "--usb-root") == 0 && i + 1 < argc) usbRoot = argv[++i];   // CI: a folder judged as if it were a flash drive
         else if (std::strcmp(argv[i], "--check-link") == 0 && i + 1 < argc) checkLink = argv[++i];   // judged offline, nothing opened or sent

@@ -113,6 +113,33 @@
                             <TextBlock x:Name="KidsText" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource HorusMutedBrush}" />
                             <Button x:Name="BaitButton" Click="OnBait" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="16,8" AutomationProperties.AutomationId="BaitButton" />
                             <TextBlock x:Name="BaitText" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource HorusMutedBrush}" IsTextSelectionEnabled="True" AutomationProperties.AutomationId="BaitText" />
+                            <!-- Offline File Scanner: Authenticode signature, SHA-256 malware hash, double-extension & Mark-of-the-Web -->
+                            <Border Background="{StaticResource HorusBgBrush}" BorderBrush="{StaticResource HorusBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="12">
+                                <StackPanel Spacing="8">
+                                    <TextBlock x:Name="FileScanTitle" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource HorusGoldBrush}" />
+                                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                        <Button x:Name="ScanFileButton" Click="OnScanFile" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="14,6" FontSize="12" AutomationProperties.AutomationId="ScanFileButton" />
+                                        <ProgressRing x:Name="FileScanBusy" IsActive="False" Width="20" Height="20" Foreground="{StaticResource HorusFaienceBrush}" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="FileScanResult" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource HorusText2Brush}" IsTextSelectionEnabled="True" AutomationProperties.AutomationId="FileScanResult" />
+                                </StackPanel>
+                            </Border>
+                            <!-- 1-Click Windows Security Hardening (elevated UAC per action) -->
+                            <Border Background="{StaticResource HorusBgBrush}" BorderBrush="{StaticResource HorusBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="12">
+                                <StackPanel Spacing="8">
+                                    <TextBlock x:Name="HardenTitle" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource HorusGoldBrush}" />
+                                    <TextBlock x:Name="HardenSub" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource HorusMutedBrush}" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button x:Name="HardenRdpBtn" Click="OnHardenRdp" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="12,6" FontSize="12" AutomationProperties.AutomationId="HardenRdpBtn" />
+                                        <Button x:Name="HardenSmbBtn" Click="OnHardenSmb" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="12,6" FontSize="12" AutomationProperties.AutomationId="HardenSmbBtn" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button x:Name="HardenCfaBtn" Click="OnHardenCfa" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="12,6" FontSize="12" AutomationProperties.AutomationId="HardenCfaBtn" />
+                                        <Button x:Name="HardenPuaBtn" Click="OnHardenPua" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="12,6" FontSize="12" AutomationProperties.AutomationId="HardenPuaBtn" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="HardenStatus" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource HorusFaienceBrush}" AutomationProperties.AutomationId="HardenStatus" />
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
                     </Expander>
                 </StackPanel>
