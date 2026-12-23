@@ -339,7 +339,7 @@ namespace winrt::HorusShield::implementation
     }
 
     void MainWindow::OnTabPc(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(0); }
-    void MainWindow::OnTabNet(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(4); RenderHomeNet(); }
+    void MainWindow::OnTabNet(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(4); RenderHomeNet(); RenderLiveNet(); }
     void MainWindow::OnTabMsg(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(1); }
     void MainWindow::OnTabLink(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(2); }
     void MainWindow::OnTabHelp(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(3); }
@@ -590,6 +590,183 @@ namespace winrt::HorusShield::implementation
                 }
                 card.Child(row);
                 devList.Children().Append(card);
+            }
+        }
+    }
+
+    void MainWindow::OnDnsFamily(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ApplyDnsPreset(L"family"); }
+    void MainWindow::OnDnsSec(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ApplyDnsPreset(L"security"); }
+    void MainWindow::OnDnsDhcp(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ApplyDnsPreset(L"dhcp"); }
+
+    void MainWindow::ApplyDnsPreset(std::wstring preset)
+    {
+        DnsFamilyButton().IsEnabled(false);
+        DnsSecButton().IsEnabled(false);
+        DnsDhcpButton().IsEnabled(false);
+        auto self = get_strong();
+        RunScanner(L"--set-dns " + preset, [self](int code) {
+            using namespace horus::ui;
+            self->DnsFamilyButton().IsEnabled(true);
+            self->DnsSecButton().IsEnabled(true);
+            self->DnsDhcpButton().IsEnabled(true);
+            self->DnsStatus().Foreground(code == 0 ? resBrush(L"HorusFaienceBrush") : resBrush(L"HorusCarnelianBrush"));
+            self->DnsStatus().Text(T(self->m_lang, code == 0 ? S_DnsApplied : S_DnsFailed));
+        }, true);
+    }
+
+    void MainWindow::OnLiveNetScan(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        if (m_liveBusy) return;
+        m_liveBusy = true;
+        LiveBusy().IsActive(true);
+        LiveScanButton().IsEnabled(false);
+        auto self = get_strong();
+        RunScanner(L"--net-live", [self](int) {
+            self->m_liveBusy = false;
+            self->LiveBusy().IsActive(false);
+            self->LiveScanButton().IsEnabled(true);
+            self->RenderLiveNet();
+        });
+    }
+
+    void MainWindow::RenderLiveNet()
+    {
+        using namespace horus::ui;
+        auto portsList = LivePortsList();
+        auto appsList = LiveAppsList();
+        portsList.Children().Clear();
+        appsList.Children().Clear();
+
+        nlohmann::json j;
+        bool loaded = false;
+        try
+        {
+            const auto raw = slurp(appDir() / L"live_net.json");
+            if (!raw.empty()) { j = nlohmann::json::parse(raw); loaded = j.is_object(); }
+        }
+        catch (...) {}
+
+        if (!loaded)
+        {
+            TextBlock empty;
+            empty.Text(T(m_lang, S_LiveEmpty));
+            empty.Foreground(resBrush(L"HorusMutedBrush"));
+            appsList.Children().Append(empty);
+            return;
+        }
+
+        // 1. Open Listening Ports (0.0.0.0)
+        if (j.contains("listening") && j["listening"].is_array() && !j["listening"].empty())
+        {
+            TextBlock ph;
+            ph.Text(T(m_lang, S_LivePortsTitle));
+            ph.FontSize(14);
+            ph.FontWeight(Microsoft::UI::Text::FontWeights::SemiBold());
+            ph.Foreground(resBrush(L"HorusGoldBrush"));
+            portsList.Children().Append(ph);
+            for (const auto& p : j["listening"])
+            {
+                const int port = p.value("port", 0);
+                const std::string proc = p.value("process", std::string());
+                const bool risky = p.value("risky", false);
+                Border b;
+                b.Background(resBrush(L"HorusSurfaceBrush"));
+                b.BorderBrush(risky ? resBrush(L"HorusCarnelianBrush") : resBrush(L"HorusBorderBrush"));
+                b.BorderThickness(ThicknessHelper::FromLengths(3, 0, 0, 0));
+                b.CornerRadius(CornerRadiusHelper::FromUniformRadius(8));
+                b.Padding(ThicknessHelper::FromLengths(12, 6, 12, 6));
+                TextBlock t;
+                std::wstring line = L"0.0.0.0:" + std::to_wstring(port) + L"  •  " + wide(proc);
+                if (risky) line += L"  [" + std::wstring(T(m_lang, S_RiskyPortBadge)) + L"]";
+                t.Text(line);
+                t.FontSize(12);
+                t.Foreground(risky ? resBrush(L"HorusCarnelianBrush") : resBrush(L"HorusText2Brush"));
+                b.Child(t);
+                portsList.Children().Append(b);
+            }
+        }
+
+        // 2. Active Outbound Apps + 1-Click Firewall Block/Unblock
+        if (j.contains("apps") && j["apps"].is_array())
+        {
+            TextBlock ah;
+            ah.Text(std::wstring(T(m_lang, S_LiveAppsTitle)) + L" (" + std::to_wstring(j["apps"].size()) + L")");
+            ah.FontSize(14);
+            ah.FontWeight(Microsoft::UI::Text::FontWeights::SemiBold());
+            ah.Foreground(resBrush(L"HorusGoldBrush"));
+            appsList.Children().Append(ah);
+            for (const auto& a : j["apps"])
+            {
+                const std::string name = a.value("name", std::string());
+                const std::string path = a.value("path", std::string());
+                const bool blocked = a.value("blocked", false);
+                std::wstring remStr;
+                if (a.contains("remotes") && a["remotes"].is_array())
+                    for (const auto& r : a["remotes"]) if (r.is_string()) remStr += (remStr.empty() ? L"" : L", ") + wide(r.get<std::string>());
+
+                Border card;
+                card.Background(resBrush(L"HorusSurfaceBrush"));
+                card.BorderBrush(blocked ? resBrush(L"HorusCarnelianBrush") : resBrush(L"HorusBorderBrush"));
+                card.BorderThickness(ThicknessHelper::FromLengths(4, 0, 0, 0));
+                card.CornerRadius(CornerRadiusHelper::FromUniformRadius(12));
+                card.Padding(ThicknessHelper::FromLengths(14, 10, 14, 10));
+
+                Grid row;
+                row.FlowDirection(m_lang == EN ? FlowDirection::LeftToRight : FlowDirection::RightToLeft);
+                ColumnDefinition c0, c1;
+                c0.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
+                c1.Width(GridLengthHelper::Auto());
+                row.ColumnDefinitions().Append(c0);
+                row.ColumnDefinitions().Append(c1);
+
+                StackPanel info;
+                info.Spacing(3);
+                if (blocked)
+                {
+                    TextBlock bd;
+                    bd.Text(T(m_lang, S_BlockedBadge));
+                    bd.FontSize(11);
+                    bd.FontWeight(Microsoft::UI::Text::FontWeights::SemiBold());
+                    bd.Foreground(resBrush(L"HorusCarnelianBrush"));
+                    info.Children().Append(bd);
+                }
+                TextBlock nm;
+                nm.Text(wide(name));
+                nm.FontSize(14);
+                nm.FontWeight(Microsoft::UI::Text::FontWeights::SemiBold());
+                nm.Foreground(resBrush(L"HorusTextBrush"));
+                info.Children().Append(nm);
+                if (!remStr.empty())
+                {
+                    TextBlock rt;
+                    rt.Text(bidiLtr(remStr));
+                    rt.FontSize(11);
+                    rt.TextWrapping(TextWrapping::Wrap);
+                    rt.Foreground(resBrush(L"HorusMutedBrush"));
+                    info.Children().Append(rt);
+                }
+                Grid::SetColumn(info, 0);
+                row.Children().Append(info);
+
+                if (!path.empty())
+                {
+                    Button btn;
+                    btn.Content(box_value(T(m_lang, blocked ? S_UnblockBtn : S_BlockBtn)));
+                    btn.Style(Application::Current().Resources().Lookup(box_value(L"SecondaryLapisButtonStyle")).as<Style>());
+                    btn.Padding(ThicknessHelper::FromLengths(12, 6, 12, 6));
+                    btn.FontSize(12);
+                    btn.VerticalAlignment(VerticalAlignment::Center);
+                    const std::wstring wpath = wide(path);
+                    auto self = get_strong();
+                    btn.Click([self, wpath, blocked](IInspectable const&, RoutedEventArgs const&) {
+                        const std::wstring cmd = (blocked ? L"--unblock-app \"" : L"--block-app \"") + wpath + L"\"";
+                        self->RunScanner(cmd, [self](int) { self->OnLiveNetScan(nullptr, nullptr); }, true);
+                    });
+                    Grid::SetColumn(btn, 1);
+                    row.Children().Append(btn);
+                }
+                card.Child(row);
+                appsList.Children().Append(card);
             }
         }
     }
@@ -1346,6 +1523,13 @@ namespace winrt::HorusShield::implementation
         RouterGuideBox().Header(box_value(T(m_lang, S_NetGuideHeader)));
         RouterGuideSteps().Text(T(m_lang, S_NetGuideSteps));
         NetDevicesTitle().Text(T(m_lang, S_NetDevicesTitle));
+        DnsCardTitle().Text(T(m_lang, S_DnsCardTitle));
+        DnsCardSub().Text(T(m_lang, S_DnsCardSub));
+        DnsFamilyButton().Content(box_value(T(m_lang, S_DnsFamilyBtn)));
+        DnsSecButton().Content(box_value(T(m_lang, S_DnsSecBtn)));
+        DnsDhcpButton().Content(box_value(T(m_lang, S_DnsDhcpBtn)));
+        LiveTitle().Text(T(m_lang, S_LiveTitle));
+        LiveScanButton().Content(box_value(T(m_lang, S_LiveScanBtn)));
         TabMsg().Content(box_value(T(m_lang, S_TabMsg)));
         MsgIntro().Text(T(m_lang, S_MsgIntro));
         MsgBox().PlaceholderText(T(m_lang, S_MsgPlaceholder));
@@ -1392,6 +1576,7 @@ namespace winrt::HorusShield::implementation
         Render();
         RenderMessage();
         RenderHomeNet();
+        RenderLiveNet();
     }
 
     void MainWindow::Render()

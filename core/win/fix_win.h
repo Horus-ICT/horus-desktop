@@ -20,5 +20,9 @@ FixResult removeRun(const horus::fix::Where& where, const std::wstring& value);
 FixResult undo(const std::string& id);
 /** The journal as JSON text (an array; empty array if none). */
 std::string journalJson();
+/** Adds or removes Windows Firewall block rules for [exePath] (refuses critical Windows binaries). Requires administrator rights. */
+FixResult blockAppFirewall(const std::wstring& exePath, bool block);
+/** Applies a safe DNS preset ("family" 1.1.1.3, "security" 9.9.9.9, or "dhcp" automatic) to active IPv4 adapters. Requires administrator rights. */
+FixResult setSafeDns(const std::string& preset);
 
 }  // namespace horus::win

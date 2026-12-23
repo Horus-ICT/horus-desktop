@@ -68,6 +68,10 @@ namespace winrt::HorusShield::implementation
         void OnTabNet(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnNetScan(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnOpenRouter(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnDnsFamily(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnDnsSec(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnDnsDhcp(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnLiveNetScan(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
 
     private:
         void StartScan(bool elevated);
@@ -77,6 +81,8 @@ namespace winrt::HorusShield::implementation
         void Render();
         void RenderGuardLog();
         void RenderHomeNet();
+        void RenderLiveNet();
+        void ApplyDnsPreset(std::wstring preset);
         void LoadTrustedDevices();
         void SaveTrustedDevices();
         void SaveLanguage();   // ui.json: the language and the online switch
@@ -96,6 +102,7 @@ namespace winrt::HorusShield::implementation
         Report m_report;
         bool m_busy = false;
         bool m_netBusy = false;
+        bool m_liveBusy = false;
         bool m_ready = false;
         bool m_light = false;          // false = Lapis Obsidian (dark), true = Warm Papyrus (light)
         std::wstring m_status;

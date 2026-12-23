@@ -45,6 +45,11 @@ struct HomeSnapshot {
     horus::home::RouterInfo router;
 };
 HomeSnapshot scanHomeActive(const horus::intel::Pack& pack);
+/** Live active outbound TCP connections by app and listening ports bound to 0.0.0.0. */
+struct LiveAppConn { std::string name, path; std::vector<std::string> remotes; bool blocked = false; };
+struct OpenPort { int port = 0; std::string process; bool risky = false; };
+struct LiveNetSnapshot { std::vector<LiveAppConn> apps; std::vector<OpenPort> listening; };
+LiveNetSnapshot liveNetState();
 /** Port forwards the router reports over UPnP (Windows' NATUPnP object), waited for at most 20 seconds. */
 std::vector<horus::home::PortMapping> portMappings(bool* routerAnswered, bool* timedOut);
 /** Extensions of Chrome, Edge, Brave and Opera (Preferences and manifests of every profile) and Firefox (extensions.json). */
