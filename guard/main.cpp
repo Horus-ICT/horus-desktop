@@ -125,6 +125,7 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_TRAY) {
         if (LOWORD(l) == NIN_BALLOONUSERCLICK || LOWORD(l) == WM_LBUTTONDBLCLK) openApp();
         if (LOWORD(l) == WM_RBUTTONUP || LOWORD(l) == WM_CONTEXTMENU) {
+            readLanguage();
             HMENU menu = CreatePopupMenu();
             AppendMenuW(menu, MF_STRING, ID_OPEN, say(L"افتح حورس شيلد", L"افتح حورس شيلد", L"Open Horus Shield"));
             AppendMenuW(menu, MF_STRING | (g_paused ? MF_CHECKED : 0), ID_PAUSE, say(L"وقّف المراقبة مؤقتًا", L"أوقف المراقبة مؤقتًا", L"Pause watching"));
@@ -135,7 +136,13 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             const UINT c = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | (g_lang != 2 ? TPM_LAYOUTRTL : 0), p.x, p.y, 0, h, nullptr);
             DestroyMenu(menu);
             if (c == ID_OPEN) openApp();
-            if (c == ID_PAUSE) g_paused = !g_paused;
+            if (c == ID_PAUSE) {
+                g_paused = !g_paused;
+                wcsncpy_s(g_icon.szTip, g_paused
+                    ? say(L"حارس حورس متوقف مؤقتًا", L"حارس حورس متوقف مؤقتًا", L"Horus guard is paused")
+                    : say(L"حارس حورس شغال", L"حارس حورس يعمل", L"Horus guard is watching"), _TRUNCATE);
+                Shell_NotifyIconW(NIM_MODIFY, &g_icon);
+            }
             if (c == ID_EXIT) DestroyWindow(h);
         }
         return 0;
