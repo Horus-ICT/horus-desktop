@@ -165,6 +165,36 @@ int main(int argc, char** argv) {
             std::printf("%s\n", text.c_str());
             return 0;
         }
+        else if (std::strcmp(argv[i], "--net-live") == 0) {
+            const auto snap = horus::win::liveNetState();
+            nlohmann::json apps = nlohmann::json::array();
+            for (const auto& a : snap.apps)
+                apps.push_back({{"name", a.name}, {"path", a.path}, {"remotes", a.remotes}, {"blocked", a.blocked}});
+            nlohmann::json ports = nlohmann::json::array();
+            for (const auto& p : snap.listening)
+                ports.push_back({{"port", p.port}, {"process", p.process}, {"risky", p.risky}});
+            const std::string text = nlohmann::json{{"apps", apps}, {"listening", ports}}.dump();
+            std::error_code ec;
+            stdfs::create_directories(appDir(), ec);
+            { std::ofstream o(appDir() / L"live_net.json", std::ios::binary | std::ios::trunc); o << text; }
+            std::printf("%s\n", text.c_str());
+            return 0;
+        }
+        else if (std::strcmp(argv[i], "--block-app") == 0 && i + 1 < argc) {
+            const auto r = horus::win::blockAppFirewall(warg(i + 1), true);
+            std::printf("%s\n", fixJson(r).c_str());
+            return r.ok ? 0 : 1;
+        }
+        else if (std::strcmp(argv[i], "--unblock-app") == 0 && i + 1 < argc) {
+            const auto r = horus::win::blockAppFirewall(warg(i + 1), false);
+            std::printf("%s\n", fixJson(r).c_str());
+            return r.ok ? 0 : 1;
+        }
+        else if (std::strcmp(argv[i], "--set-dns") == 0 && i + 1 < argc) {
+            const auto r = horus::win::setSafeDns(argv[i + 1]);
+            std::printf("%s\n", fixJson(r).c_str());
+            return r.ok ? 0 : 1;
+        }
         else if (std::strcmp(argv[i], "--kids") == 0) kidsMode = true;   // this is a child's PC: add kids mode's checks
         else if (std::strcmp(argv[i], "--usb-root") == 0 && i + 1 < argc) usbRoot = argv[++i];   // CI: a folder judged as if it were a flash drive
         else if (std::strcmp(argv[i], "--check-link") == 0 && i + 1 < argc) checkLink = argv[++i];   // judged offline, nothing opened or sent

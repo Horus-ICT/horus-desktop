@@ -258,6 +258,29 @@
                 <!-- Connected Wi-Fi Devices Radar -->
                 <TextBlock x:Name="NetDevicesTitle" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource HorusTextBrush}" />
                 <StackPanel x:Name="NetDevicesList" Spacing="8" AutomationProperties.AutomationId="NetDevicesList" />
+
+                <!-- One-click Safe & Family DNS Switcher -->
+                <Border Background="{StaticResource HorusSurfaceBrush}" BorderBrush="{StaticResource HorusBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="18">
+                    <StackPanel Spacing="10">
+                        <TextBlock x:Name="DnsCardTitle" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource HorusGoldBrush}" />
+                        <TextBlock x:Name="DnsCardSub" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource HorusMutedBrush}" />
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Button x:Name="DnsFamilyButton" Click="OnDnsFamily" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="14,8" AutomationProperties.AutomationId="DnsFamilyButton" />
+                            <Button x:Name="DnsSecButton" Click="OnDnsSec" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="14,8" AutomationProperties.AutomationId="DnsSecButton" />
+                            <Button x:Name="DnsDhcpButton" Click="OnDnsDhcp" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="14,8" AutomationProperties.AutomationId="DnsDhcpButton" />
+                        </StackPanel>
+                        <TextBlock x:Name="DnsStatus" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource HorusFaienceBrush}" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Live PC Connections & Open Listening Ports -->
+                <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                    <TextBlock x:Name="LiveTitle" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource HorusTextBrush}" VerticalAlignment="Center" />
+                    <Button x:Name="LiveScanButton" Click="OnLiveNetScan" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="14,6" FontSize="12" AutomationProperties.AutomationId="LiveScanButton" />
+                    <ProgressRing x:Name="LiveBusy" IsActive="False" Width="22" Height="22" Foreground="{StaticResource HorusFaienceBrush}" />
+                </StackPanel>
+                <StackPanel x:Name="LivePortsList" Spacing="6" />
+                <StackPanel x:Name="LiveAppsList" Spacing="8" AutomationProperties.AutomationId="LiveAppsList" />
             </StackPanel>
         </ScrollViewer>
         </Grid>

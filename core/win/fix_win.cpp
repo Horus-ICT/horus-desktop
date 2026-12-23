@@ -2,9 +2,17 @@
 #include "fix_win.h"
 #include "intel_win.h"
 
+#define WIN32_LEAN_AND_MEAN
+#include <winsock2.h>
 #include <windows.h>
+#include <iphlpapi.h>
+#include <netfw.h>
 #include <srrestoreptapi.h>
 #include <nlohmann/json.hpp>
+
+#pragma comment(lib, "iphlpapi.lib")
+#pragma comment(lib, "ole32.lib")
+#pragma comment(lib, "oleaut32.lib")
 
 #include <chrono>
 #include <cstdio>
@@ -172,5 +180,116 @@ FixResult undo(const std::string& id) {
 }
 
 std::string journalJson() { return readJournal().dump(2); }
+
+FixResult blockAppFirewall(const std::wstring& exePath, bool block) {
+    FixResult r;
+    if (exePath.size() < 5 || exePath.find(L'"') != std::wstring::npos) { r.why = "invalid path"; return r; }
+    std::wstring low = exePath;
+    for (auto& c : low) c = static_cast<wchar_t>(towlower(c));
+    if (low.size() < 4 || low.compare(low.size() - 4, 4, L".exe") != 0) { r.why = "not an executable"; return r; }
+    const auto slash = low.find_last_of(L"\\/");
+    const std::wstring base = slash == std::wstring::npos ? low : low.substr(slash + 1);
+    for (const wchar_t* keep : {L"svchost.exe", L"lsass.exe", L"csrss.exe", L"services.exe", L"wininit.exe", L"explorer.exe", L"horusshield.exe", L"horus-scan.exe", L"horus-guard.exe"}) {
+        if (base == keep) { r.why = "protected system or Horus binary"; return r; }
+    }
+    const std::wstring nameOut = L"HorusBlock Out: " + base;
+    const std::wstring nameIn = L"HorusBlock In: " + base;
+    const bool comInit = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
+    INetFwPolicy2* pol = nullptr;
+    INetFwRules* rules = nullptr;
+    if (SUCCEEDED(CoCreateInstance(__uuidof(NetFwPolicy2), nullptr, CLSCTX_INPROC_SERVER, __uuidof(INetFwPolicy2), reinterpret_cast<void**>(&pol))) && pol) {
+        if (SUCCEEDED(pol->get_Rules(&rules)) && rules) {
+            auto removeRule = [&](const std::wstring& nm) {
+                BSTR b = SysAllocString(nm.c_str());
+                if (b) { rules->Remove(b); SysFreeString(b); }
+            };
+            removeRule(nameOut);
+            removeRule(nameIn);
+            if (!block) {
+                r.ok = true;
+            } else {
+                auto addRule = [&](const std::wstring& nm, NET_FW_RULE_DIRECTION dir) -> bool {
+                    INetFwRule* rule = nullptr;
+                    if (FAILED(CoCreateInstance(__uuidof(NetFwRule), nullptr, CLSCTX_INPROC_SERVER, __uuidof(INetFwRule), reinterpret_cast<void**>(&rule))) || !rule) return false;
+                    BSTR bn = SysAllocString(nm.c_str());
+                    BSTR ba = SysAllocString(exePath.c_str());
+                    BSTR bg = SysAllocString(L"Horus Shield");
+                    rule->put_Name(bn);
+                    rule->put_ApplicationName(ba);
+                    rule->put_Grouping(bg);
+                    rule->put_Direction(dir);
+                    rule->put_Action(NET_FW_ACTION_BLOCK);
+                    rule->put_Profiles(NET_FW_PROFILE2_ALL);
+                    rule->put_Enabled(VARIANT_TRUE);
+                    const HRESULT hr = rules->Add(rule);
+                    if (bn) SysFreeString(bn);
+                    if (ba) SysFreeString(ba);
+                    if (bg) SysFreeString(bg);
+                    rule->Release();
+                    return SUCCEEDED(hr);
+                };
+                const bool okOut = addRule(nameOut, NET_FW_RULE_DIR_OUT);
+                const bool okIn = addRule(nameIn, NET_FW_RULE_DIR_IN);
+                r.ok = okOut && okIn;
+                if (!r.ok) r.why = "firewall rule creation failed (admin required)";
+            }
+            rules->Release();
+        } else r.why = "cannot access firewall rules";
+        pol->Release();
+    } else r.why = "cannot open Windows Firewall";
+    if (comInit) CoUninitialize();
+    return r;
+}
+
+FixResult setSafeDns(const std::string& preset) {
+    FixResult r;
+    std::wstring p1, p2;
+    bool dhcp = false;
+    if (preset == "family") { p1 = L"1.1.1.3"; p2 = L"1.0.0.3"; }
+    else if (preset == "security") { p1 = L"9.9.9.9"; p2 = L"149.112.112.112"; }
+    else if (preset == "dhcp") { dhcp = true; }
+    else { r.why = "unknown preset"; return r; }
+
+    ULONG sz = 32 * 1024;
+    std::vector<BYTE> buf(sz);
+    if (GetAdaptersAddresses(AF_INET, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST, nullptr,
+                             reinterpret_cast<PIP_ADAPTER_ADDRESSES>(buf.data()), &sz) != ERROR_SUCCESS) {
+        r.why = "cannot enumerate adapters";
+        return r;
+    }
+    wchar_t sysDir[MAX_PATH] = {};
+    GetSystemDirectoryW(sysDir, MAX_PATH);
+    const std::wstring netsh = std::wstring(sysDir) + L"\\netsh.exe";
+    auto runNetsh = [&](std::wstring args) -> bool {
+        std::wstring cmd = L"\"" + netsh + L"\" " + args;
+        STARTUPINFOW si{};
+        si.cb = sizeof si;
+        PROCESS_INFORMATION pi{};
+        if (!CreateProcessW(netsh.c_str(), cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) return false;
+        WaitForSingleObject(pi.hProcess, 15000);
+        DWORD code = 1;
+        GetExitCodeProcess(pi.hProcess, &code);
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+        return code == 0;
+    };
+
+    int updated = 0;
+    for (auto* a = reinterpret_cast<PIP_ADAPTER_ADDRESSES>(buf.data()); a; a = a->Next) {
+        if (a->OperStatus != IfOperStatusUp || a->IfType == IF_TYPE_SOFTWARE_LOOPBACK || a->IfIndex == 0) continue;
+        const std::wstring idx = std::to_wstring(a->IfIndex);
+        if (dhcp) {
+            if (runNetsh(L"interface ipv4 set dnsservers name=" + idx + L" source=dhcp")) ++updated;
+        } else {
+            if (runNetsh(L"interface ipv4 set dnsservers name=" + idx + L" source=static address=" + p1 + L" validate=no")) {
+                runNetsh(L"interface ipv4 add dnsservers name=" + idx + L" address=" + p2 + L" index=2 validate=no");
+                ++updated;
+            }
+        }
+    }
+    r.ok = updated > 0;
+    if (!r.ok) r.why = "no active adapter updated (admin required)";
+    return r;
+}
 
 }  // namespace horus::win

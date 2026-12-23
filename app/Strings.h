@@ -30,6 +30,9 @@ enum S {
     S_NetWifi, S_NetDns, S_NetPorts, S_NetNoPorts, S_NetDevicesTitle, S_NetEmpty,
     S_NetRouterBadge, S_NetCameraBadge, S_NetTrustedBadge, S_NetUnknownBadge,
     S_NetTrustBtn, S_NetUntrustBtn, S_NetGuideHeader, S_NetGuideSteps,
+    S_DnsCardTitle, S_DnsCardSub, S_DnsFamilyBtn, S_DnsSecBtn, S_DnsDhcpBtn, S_DnsApplied, S_DnsFailed,
+    S_LiveTitle, S_LiveScanBtn, S_LivePortsTitle, S_LiveNoPorts, S_LiveAppsTitle, S_LiveEmpty,
+    S_BlockBtn, S_UnblockBtn, S_BlockedBadge, S_RiskyPortBadge,
     S_Count
 };
 
@@ -205,6 +208,25 @@ inline const wchar_t* const kStrings[S_Count][3] = {
     /* S_NetGuideSteps */ {L"1. غيّر باسورد الأدمن بتاع صفحة الراوتر (متسيبش الباسورد اللي على الضهر).\n2. اقفل WPS (دي أسهل ثغرة لسرقة الواي فاي).\n3. اختار تشفير WPA2-AES أو WPA3 وباسورد واي فاي طويل.\n4. اقفل UPnP والإدارة عن بُعد (Remote Management / TR-069).\n5. لو لقيت جهاز غريب في القايمة تحت، احظر الـ MAC بتاعه من صفحة الراوتر وغيّر باسورد الواي فاي.",
                            L"1. غيّر كلمة مرور مسؤول صفحة الراوتر ولا تترك كلمة المرور الافتراضية.\n2. أوقف ميزة WPS فورًا (أسهل ثغرة لاختراق الواي فاي).\n3. اختر تشفير WPA2-AES أو WPA3 وكلمة مرور قوية.\n4. أوقف UPnP والإدارة عن بُعد (Remote Management).\n5. إن وجدت جهازًا غريبًا في القائمة، احظر عنوان MAC الخاص به من صفحة الراوتر وغيّر كلمة مرور الواي فاي.",
                            L"1. Change the router admin password (do not keep the default on the sticker).\n2. Disable WPS immediately (easiest way to crack Wi-Fi).\n3. Use WPA2-AES or WPA3 encryption with a strong password.\n4. Disable UPnP and Remote Management.\n5. If you spot an unknown device below, block its MAC in your router and change the Wi-Fi password."},
+    /* S_DnsCardTitle */ {L"تبديل الـ DNS الآمن والعائلي (بضغطة واحدة)", L"تبديل DNS الآمن والعائلي (بضغطة واحدة)", L"One-click Safe & Family DNS"},
+    /* S_DnsCardSub */ {L"بيغيّر الـ DNS على الجهاز بس (Windows هيسألك الإذن)، وتقدر ترجّعه للافتراضي في أي وقت.",
+                        L"يغيّر إعدادات DNS على هذا الجهاز فقط (سيطلب Windows إذنك)، ويمكنك العودة للافتراضي في أي وقت.",
+                        L"Changes DNS on this PC only (Windows will ask for permission), and you can reset to automatic DHCP any time."},
+    /* S_DnsFamilyBtn */ {L"حماية العائلة والأطفال (1.1.1.3)", L"حماية العائلة والأطفال (1.1.1.3)", L"Family Protection (1.1.1.3)"},
+    /* S_DnsSecBtn */ {L"حماية من النصب والفيروسات (9.9.9.9)", L"حماية من الاحتيال والبرمجيات الضارة (9.9.9.9)", L"Security DNS (9.9.9.9)"},
+    /* S_DnsDhcpBtn */ {L"رجّع الافتراضي (DHCP)", L"استعادة الافتراضي (DHCP)", L"Reset to Automatic (DHCP)"},
+    /* S_DnsApplied */ {L"تم تحديث الـ DNS بنجاح.", L"تم تحديث إعدادات DNS بنجاح.", L"DNS settings updated successfully."},
+    /* S_DnsFailed */ {L"ماقدرناش نغيّر الـ DNS (اتأكد إنك وافقت على شباك Windows).", L"تعذّر تحديث DNS (تأكد من الموافقة على نافذة الصلاحيات).", L"Could not update DNS (make sure you approved the Windows prompt)."},
+    /* S_LiveTitle */ {L"مين بيكلم النت دلوقتي؟ والبورتات المفتوحة", L"الاتصالات النشطة الآن والمنافذ المفتوحة", L"Active PC connections & open ports"},
+    /* S_LiveScanBtn */ {L"حدّث اتصالات الجهاز", L"حدّث اتصالات الجهاز", L"Refresh PC connections"},
+    /* S_LivePortsTitle */ {L"بورتات مفتوحة على الجهاز (0.0.0.0)", L"منافذ مفتوحة على الجهاز (0.0.0.0)", L"Open listening ports (0.0.0.0)"},
+    /* S_LiveNoPorts */ {L"مفيش بورتات حساسة مفتوحة حاليًا.", L"لا توجد منافذ حساسة مفتوحة حاليًا.", L"No sensitive listening ports found."},
+    /* S_LiveAppsTitle */ {L"البرامج المتصلة بالإنترنت الآن", L"البرامج المتصلة بالإنترنت الآن", L"Apps currently connected to the internet"},
+    /* S_LiveEmpty */ {L"دوس «حدّث اتصالات الجهاز» عشان تشوف كل برنامج بيتصل بالنت دلوقتي وتتحكم فيه.", L"اضغط «حدّث اتصالات الجهاز» لعرض البرامج المتصلة بالإنترنت والتحكم بها.", L"Press \"Refresh PC connections\" to inspect active apps and control firewall access."},
+    /* S_BlockBtn */ {L"اقفل النت عنه", L"حظر من الإنترنت", L"Block internet"},
+    /* S_UnblockBtn */ {L"فك الحظر", L"إلغاء الحظر", L"Unblock"},
+    /* S_BlockedBadge */ {L"محظور في الجدار الناري", L"محظور في جدار الحماية", L"Blocked in Firewall"},
+    /* S_RiskyPortBadge */ {L"بورت حساس", L"منفذ حساس", L"Sensitive port"},
 };
 
 inline const wchar_t* T(Lang l, S s) { return kStrings[s][l]; }

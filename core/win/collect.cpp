@@ -1069,6 +1069,129 @@ HomeSnapshot scanHomeActive(const horus::intel::Pack& pack) {
     return snap;
 }
 
+LiveNetSnapshot liveNetState() {
+    LiveNetSnapshot out;
+    auto pidPath = [](DWORD pid) -> std::string {
+        if (pid == 0 || pid == 4) return "System";
+        HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+        if (!h) return {};
+        wchar_t buf[MAX_PATH * 2] = {};
+        DWORD sz = static_cast<DWORD>(std::size(buf));
+        std::string res;
+        if (QueryFullProcessImageNameW(h, 0, buf, &sz)) res = utf8(std::wstring(buf, sz));
+        CloseHandle(h);
+        return res;
+    };
+    auto baseName = [](const std::string& p) -> std::string {
+        const auto s = p.find_last_of("\\/");
+        return s == std::string::npos ? p : p.substr(s + 1);
+    };
+    auto isRiskyPort = [](int p) {
+        switch (p) {
+            case 21: case 22: case 23: case 135: case 139: case 445:
+            case 1433: case 3306: case 3389: case 5432: case 5900: case 5985: case 5986:
+                return true;
+            default: return false;
+        }
+    };
+
+    // Collect currently Horus-blocked exe paths (lowercase) from Windows Firewall
+    std::set<std::string> blockedPaths;
+    if (SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) {
+        Com<INetFwPolicy2> pol;
+        if (SUCCEEDED(CoCreateInstance(__uuidof(NetFwPolicy2), nullptr, CLSCTX_INPROC_SERVER, __uuidof(INetFwPolicy2), reinterpret_cast<void**>(pol.put()))) && pol) {
+            Com<INetFwRules> rules;
+            if (SUCCEEDED(pol->get_Rules(rules.put())) && rules) {
+                Com<IUnknown> unk;
+                Com<IEnumVARIANT> en;
+                if (SUCCEEDED(rules->get__NewEnum(unk.put())) && unk && SUCCEEDED(unk->QueryInterface(IID_IEnumVARIANT, reinterpret_cast<void**>(en.put()))) && en) {
+                    for (;;) {
+                        VARIANT v;
+                        VariantInit(&v);
+                        ULONG got = 0;
+                        if (en->Next(1, &v, &got) != S_OK || got == 0) { VariantClear(&v); break; }
+                        if (v.vt == VT_DISPATCH && v.pdispVal) {
+                            Com<INetFwRule> r;
+                            if (SUCCEEDED(v.pdispVal->QueryInterface(__uuidof(INetFwRule), reinterpret_cast<void**>(r.put()))) && r) {
+                                BSTR nm = nullptr, app = nullptr;
+                                VARIANT_BOOL enab = VARIANT_FALSE;
+                                r->get_Name(&nm);
+                                r->get_Enabled(&enab);
+                                r->get_ApplicationName(&app);
+                                if (enab == VARIANT_TRUE && nm && app && std::wstring(nm).rfind(L"HorusBlock Out: ", 0) == 0) {
+                                    std::string p = utf8(app);
+                                    for (char& c : p) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                                    blockedPaths.insert(p);
+                                }
+                                if (nm) SysFreeString(nm);
+                                if (app) SysFreeString(app);
+                            }
+                        }
+                        VariantClear(&v);
+                    }
+                }
+            }
+        }
+        CoUninitialize();
+    }
+
+    std::map<std::string, LiveAppConn> byApp;
+    std::set<int> seenListen;
+    DWORD sz = 0;
+    GetExtendedTcpTable(nullptr, &sz, FALSE, AF_INET, TCP_TABLE_OWNER_PID_ALL, 0);
+    std::vector<BYTE> buf(sz + 4096);
+    sz = static_cast<DWORD>(buf.size());
+    if (GetExtendedTcpTable(buf.data(), &sz, FALSE, AF_INET, TCP_TABLE_OWNER_PID_ALL, 0) == NO_ERROR) {
+        const auto* tbl = reinterpret_cast<const MIB_TCPTABLE_OWNER_PID*>(buf.data());
+        for (DWORD i = 0; i < tbl->dwNumEntries; ++i) {
+            const auto& row = tbl->table[i];
+            if (row.dwState == MIB_TCP_STATE_LISTEN) {
+                if (row.dwLocalAddr != 0) continue;   // 0.0.0.0 only (exposed to LAN/external)
+                const int lp = ntohs(static_cast<u_short>(row.dwLocalPort));
+                if (lp <= 0 || !seenListen.insert(lp).second) continue;
+                const std::string p = pidPath(row.dwOwningPid);
+                out.listening.push_back({lp, p.empty() ? ("PID " + std::to_string(row.dwOwningPid)) : baseName(p), isRiskyPort(lp)});
+            } else if (row.dwState == MIB_TCP_STATE_ESTAB) {
+                const uint32_t rem = ntohl(row.dwRemoteAddr);
+                if (rem == 0 || ((rem >> 24) & 0xFF) == 127) continue;   // skip loopback
+                char rip[32];
+                in_addr ia{};
+                ia.s_addr = row.dwRemoteAddr;
+                inet_ntop(AF_INET, &ia, rip, sizeof rip);
+                const int rp = ntohs(static_cast<u_short>(row.dwRemotePort));
+                const std::string p = pidPath(row.dwOwningPid);
+                if (p.empty() || p == "System") continue;
+                std::string key = p;
+                for (char& c : key) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                auto& entry = byApp[key];
+                if (entry.path.empty()) {
+                    entry.path = p;
+                    entry.name = baseName(p);
+                    entry.blocked = blockedPaths.count(key) > 0;
+                }
+                const std::string ep = std::string(rip) + ":" + std::to_string(rp);
+                if (entry.remotes.size() < 6 && std::find(entry.remotes.begin(), entry.remotes.end(), ep) == entry.remotes.end())
+                    entry.remotes.push_back(ep);
+            }
+        }
+    }
+    for (auto& [_, a] : byApp) out.apps.push_back(std::move(a));
+    // Also surface any Horus-blocked apps that currently have 0 active connections so the user can Unblock them!
+    for (const auto& bp : blockedPaths) {
+        if (byApp.count(bp)) continue;
+        LiveAppConn a;
+        a.path = bp;
+        a.name = baseName(bp);
+        a.blocked = true;
+        out.apps.push_back(std::move(a));
+    }
+    std::sort(out.listening.begin(), out.listening.end(), [](const OpenPort& a, const OpenPort& b) {
+        if (a.risky != b.risky) return a.risky > b.risky;
+        return a.port < b.port;
+    });
+    return out;
+}
+
 namespace {
 struct UpnpJob {
     std::vector<horus::home::PortMapping> maps;
