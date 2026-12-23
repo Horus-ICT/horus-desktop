@@ -893,6 +893,116 @@ namespace winrt::HorusShield::implementation
         });
     }
 
+    void MainWindow::OnBehaviorScan(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        BehaviorScanBtn().IsEnabled(false);
+        BehaviorBusy().IsActive(true);
+        auto self = get_strong();
+        RunScanner(L"--behavior-audit", [self](int) {
+            self->BehaviorScanBtn().IsEnabled(true);
+            self->BehaviorBusy().IsActive(false);
+            self->RenderBehavior();
+        });
+    }
+
+    void MainWindow::RenderBehavior()
+    {
+        using namespace horus::ui;
+        auto list = BehaviorList();
+        list.Children().Clear();
+        nlohmann::json j;
+        try
+        {
+            const auto raw = slurp(appDir() / L"behavior_audit.json");
+            if (!raw.empty()) j = nlohmann::json::parse(raw);
+        }
+        catch (...) {}
+        if (!j.is_object() || !j.contains("flagged") || !j["flagged"].is_array())
+        {
+            BehaviorStatus().Text(L"");
+            return;
+        }
+        const int learned = j.value("learnedApps", 0);
+        const auto& flagged = j["flagged"];
+        if (flagged.empty())
+        {
+            BehaviorStatus().Foreground(resBrush(L"HorusFaienceBrush"));
+            BehaviorStatus().Text(std::wstring(T(m_lang, S_BehClean)) + std::to_wstring(learned));
+            return;
+        }
+        BehaviorStatus().Foreground(resBrush(L"HorusCarnelianBrush"));
+        BehaviorStatus().Text(std::wstring(T(m_lang, S_BehFlagged)) + std::to_wstring(flagged.size()));
+
+        for (const auto& f : flagged)
+        {
+            const uint32_t pid = f.value("pid", 0u);
+            const std::string name = f.value("name", std::string());
+            const std::string parent = f.value("parent", std::string());
+            const std::string reason = f.value("reason", std::string());
+            const int score = f.value("score", 0);
+            const bool canFreeze = f.value("canFreeze", false);
+
+            Border card;
+            card.Background(resBrush(L"HorusSurfaceBrush"));
+            card.BorderBrush(resBrush(L"HorusCarnelianBrush"));
+            card.BorderThickness(ThicknessHelper::FromLengths(3, 0, 0, 0));
+            card.CornerRadius(CornerRadiusHelper::FromUniformRadius(8));
+            card.Padding(ThicknessHelper::FromLengths(10, 6, 10, 6));
+
+            Grid row;
+            ColumnDefinition c0; c0.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
+            ColumnDefinition c1; c1.Width(GridLengthHelper::Auto());
+            row.ColumnDefinitions().Append(c0);
+            row.ColumnDefinitions().Append(c1);
+
+            TextBlock lbl;
+            lbl.Text(wide(parent) + L" → " + wide(name) + L" (PID " + std::to_wstring(pid) + L", Risk " + std::to_wstring(score) + L")\n" + wide(reason));
+            lbl.FontSize(12);
+            lbl.TextWrapping(TextWrapping::Wrap);
+            lbl.Foreground(resBrush(L"HorusTextBrush"));
+            lbl.VerticalAlignment(VerticalAlignment::Center);
+            row.Children().Append(lbl);
+
+            if (canFreeze && pid > 4)
+            {
+                StackPanel btns;
+                btns.Orientation(Orientation::Horizontal);
+                btns.Spacing(6);
+                Grid::SetColumn(btns, 1);
+
+                Button freezeBtn;
+                freezeBtn.Content(box_value(T(m_lang, S_BehFreezeBtn)));
+                freezeBtn.FontSize(11);
+                freezeBtn.Padding(ThicknessHelper::FromLengths(8, 4, 8, 4));
+                auto self = get_strong();
+                freezeBtn.Click([self, pid](IInspectable const&, RoutedEventArgs const&) {
+                    self->RunScanner(L"--freeze-pid " + std::to_wstring(pid), [self](int code) {
+                        if (code == 0)
+                        {
+                            self->BehaviorStatus().Foreground(resBrush(L"HorusFaienceBrush"));
+                            self->BehaviorStatus().Text(T(self->m_lang, S_BehFrozen));
+                        }
+                    }, true);
+                });
+                btns.Children().Append(freezeBtn);
+
+                Button resumeBtn;
+                resumeBtn.Content(box_value(T(m_lang, S_BehResumeBtn)));
+                resumeBtn.FontSize(11);
+                resumeBtn.Padding(ThicknessHelper::FromLengths(8, 4, 8, 4));
+                resumeBtn.Click([self, pid](IInspectable const&, RoutedEventArgs const&) {
+                    self->RunScanner(L"--resume-pid " + std::to_wstring(pid), [self](int) {
+                        self->RunScanner(L"--behavior-audit", [self](int) { self->RenderBehavior(); });
+                    }, true);
+                });
+                btns.Children().Append(resumeBtn);
+                row.Children().Append(btns);
+            }
+            card.Child(row);
+            list.Children().Append(card);
+        }
+    }
+
     void MainWindow::OnHardenRdp(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ApplyHardeningAction(L"disable-rdp"); }
     void MainWindow::OnHardenSmb(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ApplyHardeningAction(L"disable-smbv1"); }
     void MainWindow::OnHardenCfa(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ApplyHardeningAction(L"enable-cfa"); }
@@ -2079,6 +2189,8 @@ namespace winrt::HorusShield::implementation
         GuardText().Text(T(m_lang, S_GuardText));
         GuardLogTitle().Text(T(m_lang, S_GuardLogTitle));
         GuardLogRefresh().Content(box_value(T(m_lang, S_GuardLogRefresh)));
+        BehaviorTitle().Text(T(m_lang, S_BehTitle));
+        BehaviorScanBtn().Content(box_value(T(m_lang, S_BehScanBtn)));
         KidsText().Text(T(m_lang, S_KidsText));
         BaitButton().Content(box_value(T(m_lang, S_BaitButton)));
         FileScanTitle().Text(T(m_lang, S_FileScanTitle));
@@ -2114,6 +2226,7 @@ namespace winrt::HorusShield::implementation
         RenderFileScan();
         RenderUpdateBanner();
         RenderPosture();
+        RenderBehavior();
         LinkOnline().Header(box_value(T(m_lang, S_LinkOnline)));
         // the switches' own On/Off words follow the chosen language (Windows would show its own, often English)
         for (auto sw : { LinkOnline(), KidsSwitch(), GuardSwitch() })

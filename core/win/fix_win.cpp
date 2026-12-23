@@ -1,10 +1,12 @@
 // Fixes with consent on Windows (see fix_win.h). The journal lives at %LOCALAPPDATA%\HorusShield\journal.json.
 #include "fix_win.h"
 #include "intel_win.h"
+#include "horus/behavior.h"
 
 #define WIN32_LEAN_AND_MEAN
 #include <winsock2.h>
 #include <windows.h>
+#include <tlhelp32.h>
 #include <iphlpapi.h>
 #include <netfw.h>
 #include <srrestoreptapi.h>
@@ -18,6 +20,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <sstream>
 
 namespace horus::win {
@@ -420,6 +423,111 @@ std::string winPostureJson() {
         {"displayVersion", dispVer},
         {"win10Eol", win10Eol},
         {"checks", arr}
+    };
+    return out.dump();
+}
+
+FixResult suspendProcess(uint32_t pid, bool freeze) {
+    FixResult r;
+    if (pid == 0 || pid == 4 || pid == GetCurrentProcessId()) {
+        r.why = "refused: system or self PID";
+        return r;
+    }
+    HANDLE h = OpenProcess(PROCESS_SUSPEND_RESUME | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!h) {
+        r.why = "could not open process (access denied or exited)";
+        return r;
+    }
+    wchar_t img[MAX_PATH] = {};
+    DWORD sz = MAX_PATH;
+    if (QueryFullProcessImageNameW(h, 0, img, &sz)) {
+        const std::string base = utf8(std::filesystem::path(img).filename().wstring());
+        if (horus::behavior::isProtectedSystemProcess(base)) {
+            CloseHandle(h);
+            r.why = "refused: protected Windows or Horus process";
+            return r;
+        }
+    }
+    using NtProcFn = LONG(NTAPI*)(HANDLE);
+    HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    auto fn = ntdll ? reinterpret_cast<NtProcFn>(GetProcAddress(ntdll, freeze ? "NtSuspendProcess" : "NtResumeProcess")) : nullptr;
+    if (fn && fn(h) == 0) {
+        r.ok = true;
+    } else {
+        r.why = "NtSuspendProcess/NtResumeProcess failed";
+    }
+    CloseHandle(h);
+    return r;
+}
+
+std::string behaviorAuditJson() {
+    const auto baseDir = std::filesystem::path(horus::win::intel::cacheDir()).parent_path();
+    const auto basePath = baseDir / L"behavior.json";
+    horus::behavior::Baseline base;
+    try {
+        std::ifstream in(basePath);
+        if (in) {
+            const auto bj = nlohmann::json::parse(in);
+            if (bj.is_object() && bj.contains("knownApps") && bj["knownApps"].is_array()) {
+                for (const auto& a : bj["knownApps"])
+                    if (a.is_string()) base.knownApps.insert(a.get<std::string>());
+            }
+            if (bj.is_object() && bj.contains("knownPairs") && bj["knownPairs"].is_array()) {
+                for (const auto& p : bj["knownPairs"])
+                    if (p.is_string()) base.knownPairs.insert(p.get<std::string>());
+            }
+        }
+    } catch (...) {}
+
+    struct RawProc { uint32_t pid; uint32_t ppid; std::string name; std::string path; };
+    std::vector<RawProc> procs;
+    std::map<uint32_t, std::string> pidToName;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap != INVALID_HANDLE_VALUE) {
+        PROCESSENTRY32W pe{};
+        pe.dwSize = sizeof pe;
+        if (Process32FirstW(snap, &pe)) {
+            do {
+                const std::string nm = utf8(pe.szExeFile);
+                pidToName[pe.th32ProcessID] = nm;
+                std::string full;
+                HANDLE ph = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pe.th32ProcessID);
+                if (ph) {
+                    wchar_t img[MAX_PATH] = {};
+                    DWORD sz = MAX_PATH;
+                    if (QueryFullProcessImageNameW(ph, 0, img, &sz)) full = utf8(img);
+                    CloseHandle(ph);
+                }
+                procs.push_back({pe.th32ProcessID, pe.th32ParentProcessID, nm, full});
+            } while (Process32NextW(snap, &pe));
+        }
+        CloseHandle(snap);
+    }
+
+    nlohmann::json flagged = nlohmann::json::array();
+    for (const auto& p : procs) {
+        horus::behavior::ProcessEvent ev{p.pid, p.ppid, p.name, pidToName.count(p.ppid) ? pidToName[p.ppid] : "", p.path};
+        const auto v = horus::behavior::evaluate(ev, base);
+        if (v.score >= 30) {
+            flagged.push_back({
+                {"pid", p.pid}, {"name", p.name}, {"parent", ev.parentName}, {"path", p.path},
+                {"score", v.score}, {"reason", v.reason}, {"canFreeze", !v.protectedProc}
+            });
+        } else {
+            horus::behavior::learn(base, ev);
+        }
+    }
+
+    // Persist updated local-only behavioral baseline
+    nlohmann::json saved = {{"knownApps", base.knownApps}, {"knownPairs", base.knownPairs}};
+    std::error_code ec;
+    std::filesystem::create_directories(baseDir, ec);
+    { std::ofstream o(basePath, std::ios::binary | std::ios::trunc); o << saved.dump(); }
+
+    nlohmann::json out = {
+        {"processCount", static_cast<int>(procs.size())},
+        {"learnedApps", static_cast<int>(base.knownApps.size())},
+        {"flagged", flagged}
     };
     return out.dump();
 }

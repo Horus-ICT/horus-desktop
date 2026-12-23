@@ -128,6 +128,18 @@
                                     <StackPanel x:Name="GuardLogList" Spacing="6" AutomationProperties.AutomationId="GuardLogList" />
                                 </StackPanel>
                             </Border>
+                            <!-- Adaptive Behavioral Guard & Reversible Process Freeze (NtSuspendProcess) -->
+                            <Border Background="{StaticResource HorusBgBrush}" BorderBrush="{StaticResource HorusBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="12">
+                                <StackPanel Spacing="8">
+                                    <TextBlock x:Name="BehaviorTitle" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource HorusGoldBrush}" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                        <Button x:Name="BehaviorScanBtn" Click="OnBehaviorScan" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="14,6" FontSize="12" AutomationProperties.AutomationId="BehaviorScanBtn" />
+                                        <ProgressRing x:Name="BehaviorBusy" IsActive="False" Width="18" Height="18" Foreground="{StaticResource HorusFaienceBrush}" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="BehaviorStatus" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource HorusText2Brush}" AutomationProperties.AutomationId="BehaviorStatus" />
+                                    <StackPanel x:Name="BehaviorList" Spacing="6" AutomationProperties.AutomationId="BehaviorList" />
+                                </StackPanel>
+                            </Border>
                             <ToggleSwitch x:Name="KidsSwitch" Toggled="OnKids" AutomationProperties.AutomationId="KidsSwitch" />
                             <TextBlock x:Name="KidsText" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource HorusMutedBrush}" />
                             <Button x:Name="BaitButton" Click="OnBait" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="16,8" AutomationProperties.AutomationId="BaitButton" />

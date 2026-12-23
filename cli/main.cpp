@@ -536,6 +536,26 @@ int main(int argc, char** argv) {
             std::printf("%s\n", out.dump().c_str());
             return restored > 0 ? 0 : 1;
         }
+        else if (std::strcmp(argv[i], "--behavior-audit") == 0) {
+            const std::string text = horus::win::behaviorAuditJson();
+            std::error_code ec;
+            stdfs::create_directories(appDir(), ec);
+            { std::ofstream o(appDir() / L"behavior_audit.json", std::ios::binary | std::ios::trunc); o << text; }
+            std::printf("%s\n", text.c_str());
+            return 0;
+        }
+        else if (std::strcmp(argv[i], "--freeze-pid") == 0 && i + 1 < argc) {
+            const uint32_t pid = static_cast<uint32_t>(std::strtoul(argv[i + 1], nullptr, 10));
+            const auto r = horus::win::suspendProcess(pid, true);
+            std::printf("%s\n", fixJson(r).c_str());
+            return r.ok ? 0 : 1;
+        }
+        else if (std::strcmp(argv[i], "--resume-pid") == 0 && i + 1 < argc) {
+            const uint32_t pid = static_cast<uint32_t>(std::strtoul(argv[i + 1], nullptr, 10));
+            const auto r = horus::win::suspendProcess(pid, false);
+            std::printf("%s\n", fixJson(r).c_str());
+            return r.ok ? 0 : 1;
+        }
         else if (std::strcmp(argv[i], "--kids") == 0) kidsMode = true;   // this is a child's PC: add kids mode's checks
         else if (std::strcmp(argv[i], "--usb-root") == 0 && i + 1 < argc) usbRoot = argv[++i];   // CI: a folder judged as if it were a flash drive
         else if (std::strcmp(argv[i], "--check-link") == 0 && i + 1 < argc) checkLink = argv[++i];   // judged offline, nothing opened or sent
