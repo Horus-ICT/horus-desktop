@@ -42,6 +42,8 @@ enum S {
     S_PostureBtn, S_PostureScore, S_PostureWin10Eol, S_PostureFixBtn, S_PostureOk, S_PostureWeak,
     S_PostureRdp, S_PostureSmb1, S_PostureSmbSign, S_PostureLsa, S_PostureDrvBlk, S_PostureHvci,
     S_PostureLlmnr, S_PostureWebCli, S_PostureWsh, S_PostureCfa,
+    S_AvQuickBtn, S_AvSelfTestBtn, S_AvQuarantineBtn, S_AvQuarantined, S_AvQuickClean, S_AvQuickHits,
+    S_AvFavCorrupt, S_AvSelfTestOk, S_AvSelfTestFail,
     S_Count
 };
 
@@ -280,6 +282,15 @@ inline const wchar_t* const kStrings[S_Count][3] = {
     /* S_PostureWebCli */ {L"إغلاق خدمة WebClient (ضد ثغرات NTLM Relay)", L"إيقاف خدمة WebClient (ضد NTLM Relay)", L"WebClient service disabled (anti-NTLM relay)"},
     /* S_PostureWsh */ {L"حظر سكربتات .vbs/.js التلقائية (WSH)", L"حظر مشغّل سكربتات WSH (.vbs/.js)", L"Windows Script Host (.vbs/.js) blocked"},
     /* S_PostureCfa */ {L"حماية المجلدات من الفدية (Controlled Folder Access)", L"حماية المجلدات من الفدية (Controlled Folder Access)", L"Ransomware Controlled Folder Access"},
+    /* S_AvQuickBtn */ {L"فحص سريع للملفات (Downloads/Desktop/Temp)", L"فحص سريع للملفات (التنزيلات/سطح المكتب/المؤقتة)", L"Quick AV scan (Downloads/Desktop/Temp)"},
+    /* S_AvSelfTestBtn */ {L"اختبار جاهزية الحماية", L"اختبار جاهزية الحماية", L"Safe defense self-test"},
+    /* S_AvQuarantineBtn */ {L"عزل في الحجر الصحي", L"عزل في الحجر الصحي", L"Quarantine"},
+    /* S_AvQuarantined */ {L"تم عزل الملف وتشفيره بأمان داخل خزينة حورس.", L"تم عزل الملف وتشفيره بأمان داخل خزينة الحجر الصحي.", L"File safely quarantined in Horus Vault."},
+    /* S_AvQuickClean */ {L"ملقيناش ملفات مشبوهة في المجلدات المفحوصة. عدد الملفات: ", L"لم نجد ملفات مشبوهة في المجلدات المفحوصة. عدد الملفات: ", L"No suspicious files found in scanned folders. Files checked: "},
+    /* S_AvQuickHits */ {L"لقينا ملفات محتاجة مراجعة أو عزل: ", L"تم العثور على ملفات تحتاج مراجعة أو عزل: ", L"Files flagged for review or quarantine: "},
+    /* S_AvFavCorrupt */ {L"تحذير FAV: ترويسة الملف تالفة أو مشفّرة رغم امتداده!", L"تحذير FAV: ترويسة الملف تالفة أو مشفّرة رغم امتداده!", L"FAV warning: file header is corrupted or encrypted!"},
+    /* S_AvSelfTestOk */ {L"اختبار جاهزية الحماية نجح بالكامل (4/4): كشف الامتداد الخادع + كشف التشفير الجزئي FAV + كشف السكربتات + خزينة الحجر الصحي شغالين 100%.", L"نجح اختبار جاهزية الحماية بالكامل (4/4): كشف الامتداد المخادع + كشف التشفير الجزئي FAV + كشف السكربتات + خزينة الحجر الصحي تعمل 100%.", L"Safe defense self-test passed (4/4): double-extension, FAV partial encryption, script heuristics & Quarantine Vault verified."},
+    /* S_AvSelfTestFail */ {L"اختبار الجاهزية ماكملش بالكامل.", L"لم يكتمل اختبار الجاهزية بالكامل.", L"Defense self-test did not fully pass."},
 };
 
 inline const wchar_t* T(Lang l, S s) { return kStrings[s][l]; }

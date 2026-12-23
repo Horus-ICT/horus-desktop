@@ -664,6 +664,7 @@ namespace winrt::HorusShield::implementation
         const std::string signer = j.value("signer", std::string());
         const bool doubleExt = j.value("doubleExt", false);
         const bool fromWeb = j.value("fromWeb", false);
+        const bool formatCorrupt = j.value("formatCorrupt", false);
 
         std::wstring msg = wide(name) + L"\n";
         if (verdict == "danger")
@@ -685,9 +686,113 @@ namespace winrt::HorusShield::implementation
         if (signedOk) msg += std::wstring(T(m_lang, S_FileScanSigned)) + wide(signer);
         else msg += T(m_lang, S_FileScanUnsigned);
         if (doubleExt) msg += L"\n• " + std::wstring(T(m_lang, S_FileScanDoubleExt));
+        if (formatCorrupt) msg += L"\n• " + std::wstring(T(m_lang, S_AvFavCorrupt));
         if (fromWeb) msg += L"\n• " + std::wstring(T(m_lang, S_FileScanWeb));
         if (!sha.empty()) msg += L"\n• SHA-256: " + wide(sha.substr(0, 16)) + L"...";
         FileScanResult().Text(msg);
+    }
+
+    void MainWindow::OnQuickAv(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        QuickAvBtn().IsEnabled(false);
+        ScanFileButton().IsEnabled(false);
+        FileScanBusy().IsActive(true);
+        auto self = get_strong();
+        RunScanner(L"--quick-av", [self](int) {
+            self->QuickAvBtn().IsEnabled(true);
+            self->ScanFileButton().IsEnabled(true);
+            self->FileScanBusy().IsActive(false);
+            self->RenderAvScan();
+        });
+    }
+
+    void MainWindow::RenderAvScan()
+    {
+        using namespace horus::ui;
+        auto list = AvHitsList();
+        list.Children().Clear();
+        nlohmann::json j;
+        try
+        {
+            const auto raw = slurp(appDir() / L"av_scan.json");
+            if (!raw.empty()) j = nlohmann::json::parse(raw);
+        }
+        catch (...) {}
+        if (!j.is_object() || !j.contains("threats") || !j["threats"].is_array()) return;
+
+        const int scanned = j.value("scanned", 0);
+        const auto& threats = j["threats"];
+        if (threats.empty())
+        {
+            FileScanResult().Foreground(resBrush(L"HorusFaienceBrush"));
+            FileScanResult().Text(std::wstring(T(m_lang, S_AvQuickClean)) + std::to_wstring(scanned));
+            return;
+        }
+        FileScanResult().Foreground(resBrush(L"HorusCarnelianBrush"));
+        FileScanResult().Text(std::wstring(T(m_lang, S_AvQuickHits)) + std::to_wstring(threats.size()) + L" / " + std::to_wstring(scanned));
+
+        for (const auto& t : threats)
+        {
+            const std::string name = t.value("name", std::string());
+            const std::string path = t.value("path", std::string());
+            const int score = t.value("score", 0);
+
+            Border card;
+            card.Background(resBrush(L"HorusSurfaceBrush"));
+            card.BorderBrush(resBrush(L"HorusCarnelianBrush"));
+            card.BorderThickness(ThicknessHelper::FromLengths(3, 0, 0, 0));
+            card.CornerRadius(CornerRadiusHelper::FromUniformRadius(8));
+            card.Padding(ThicknessHelper::FromLengths(10, 6, 10, 6));
+
+            Grid row;
+            ColumnDefinition c0; c0.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
+            ColumnDefinition c1; c1.Width(GridLengthHelper::Auto());
+            row.ColumnDefinitions().Append(c0);
+            row.ColumnDefinitions().Append(c1);
+
+            TextBlock lbl;
+            lbl.Text(wide(name) + L"  (Risk " + std::to_wstring(score) + L"/100)");
+            lbl.FontSize(12);
+            lbl.TextWrapping(TextWrapping::Wrap);
+            lbl.Foreground(resBrush(L"HorusTextBrush"));
+            lbl.VerticalAlignment(VerticalAlignment::Center);
+            row.Children().Append(lbl);
+
+            Button qBtn;
+            qBtn.Content(box_value(T(m_lang, S_AvQuarantineBtn)));
+            qBtn.FontSize(11);
+            qBtn.Padding(ThicknessHelper::FromLengths(10, 4, 10, 4));
+            Grid::SetColumn(qBtn, 1);
+            auto self = get_strong();
+            std::wstring wpath = wide(path);
+            qBtn.Click([self, wpath](IInspectable const&, RoutedEventArgs const&) {
+                self->RunScanner(L"--quarantine \"" + wpath + L"\"", [self](int code) {
+                    if (code == 0)
+                    {
+                        self->FileScanResult().Foreground(resBrush(L"HorusFaienceBrush"));
+                        self->FileScanResult().Text(T(self->m_lang, S_AvQuarantined));
+                        self->RunScanner(L"--quick-av", [self](int) { self->RenderAvScan(); });
+                    }
+                });
+            });
+            row.Children().Append(qBtn);
+            card.Child(row);
+            list.Children().Append(card);
+        }
+    }
+
+    void MainWindow::OnSelfTest(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        SelfTestBtn().IsEnabled(false);
+        FileScanBusy().IsActive(true);
+        auto self = get_strong();
+        RunScanner(L"--self-test", [self](int code) {
+            using namespace horus::ui;
+            self->SelfTestBtn().IsEnabled(true);
+            self->FileScanBusy().IsActive(false);
+            self->FileScanResult().Foreground(code == 0 ? resBrush(L"HorusFaienceBrush") : resBrush(L"HorusCarnelianBrush"));
+            self->FileScanResult().Text(T(self->m_lang, code == 0 ? S_AvSelfTestOk : S_AvSelfTestFail));
+        });
     }
 
     void MainWindow::OnHardenRdp(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ApplyHardeningAction(L"disable-rdp"); }
@@ -1880,6 +1985,8 @@ namespace winrt::HorusShield::implementation
         BaitButton().Content(box_value(T(m_lang, S_BaitButton)));
         FileScanTitle().Text(T(m_lang, S_FileScanTitle));
         ScanFileButton().Content(box_value(T(m_lang, S_FileScanBtn)));
+        QuickAvBtn().Content(box_value(T(m_lang, S_AvQuickBtn)));
+        SelfTestBtn().Content(box_value(T(m_lang, S_AvSelfTestBtn)));
         HardenTitle().Text(T(m_lang, S_HardenTitle));
         HardenSub().Text(T(m_lang, S_HardenSub));
         HardenRdpBtn().Content(box_value(T(m_lang, S_HardenRdpBtn)));

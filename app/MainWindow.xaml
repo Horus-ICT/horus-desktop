@@ -136,11 +136,14 @@
                             <Border Background="{StaticResource HorusBgBrush}" BorderBrush="{StaticResource HorusBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="12">
                                 <StackPanel Spacing="8">
                                     <TextBlock x:Name="FileScanTitle" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource HorusGoldBrush}" />
-                                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                         <Button x:Name="ScanFileButton" Click="OnScanFile" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="14,6" FontSize="12" AutomationProperties.AutomationId="ScanFileButton" />
+                                        <Button x:Name="QuickAvBtn" Click="OnQuickAv" Style="{StaticResource PrimaryGoldButtonStyle}" Padding="14,6" FontSize="12" AutomationProperties.AutomationId="QuickAvBtn" />
+                                        <Button x:Name="SelfTestBtn" Click="OnSelfTest" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="12,6" FontSize="12" AutomationProperties.AutomationId="SelfTestBtn" />
                                         <ProgressRing x:Name="FileScanBusy" IsActive="False" Width="20" Height="20" Foreground="{StaticResource HorusFaienceBrush}" />
                                     </StackPanel>
                                     <TextBlock x:Name="FileScanResult" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource HorusText2Brush}" IsTextSelectionEnabled="True" AutomationProperties.AutomationId="FileScanResult" />
+                                    <StackPanel x:Name="AvHitsList" Spacing="6" AutomationProperties.AutomationId="AvHitsList" />
                                 </StackPanel>
                             </Border>
                             <!-- 1-Click Windows Security Hardening (elevated UAC per action) -->

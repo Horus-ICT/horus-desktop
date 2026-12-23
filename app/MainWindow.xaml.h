@@ -81,6 +81,8 @@ namespace winrt::HorusShield::implementation
         void OnUpdateAction(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnUpdateClose(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnPostureScan(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnQuickAv(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnSelfTest(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
 
     private:
         void StartScan(bool elevated);
@@ -94,6 +96,7 @@ namespace winrt::HorusShield::implementation
         void RenderFileScan();
         void RenderUpdateBanner();
         void RenderPosture();
+        void RenderAvScan();
         void ApplyDnsPreset(std::wstring preset);
         void ApplyHardeningAction(std::wstring action);
         void LoadTrustedDevices();
