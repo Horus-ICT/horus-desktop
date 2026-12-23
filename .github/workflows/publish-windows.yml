@@ -16,6 +16,9 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: core/include/horus/update.h
       - name: Download HorusShield-setup artifact and publish public Windows release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -31,15 +34,26 @@ jobs:
             echo "No unexpired HorusShield-setup artifact found." >&2
             exit 1
           fi
-          echo "Using Build-and-test run: $RUN_ID"
+          VERSION=$(grep -oE 'kVersion\s*=\s*"[^"]+"' core/include/horus/update.h | head -n1 | cut -d'"' -f2)
+          VERSION="${VERSION:-0.9.0}"
+          echo "Using Build-and-test run: $RUN_ID (version $VERSION)"
           mkdir -p dist
           gh run download "$RUN_ID" --repo "${{ github.repository }}" --name HorusShield-setup --dir dist
           ls -lh dist/HorusShield-setup.exe
           (cd dist && sha256sum HorusShield-setup.exe > HorusShield-setup.exe.sha256)
           HASH=$(cut -d' ' -f1 dist/HorusShield-setup.exe.sha256)
+          cat > dist/latest.json <<JSON
+          {
+            "version": "${VERSION}",
+            "setup": "https://github.com/${{ github.repository }}/releases/download/windows/HorusShield-setup.exe",
+            "sha256": "${HASH}"
+          }
+          JSON
+          cat dist/latest.json
           NOTES=$(cat <<EOF
-          Official **Horus Shield for Windows** (Windows 10 / 11, 64-bit) preview installer.
+          Official **Horus Shield for Windows** v${VERSION} (Windows 10 / 11, 64-bit) installer.
 
+          - **Version:** \`${VERSION}\`
           - **Installer:** \`HorusShield-setup.exe\` (per-user Inno Setup, no administrator rights required)
           - **SHA-256:** \`${HASH}\`
           - **Source run:** https://github.com/${{ github.repository }}/actions/runs/${RUN_ID}
@@ -47,10 +61,10 @@ jobs:
           EOF
           )
           if gh release view windows --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload windows dist/HorusShield-setup.exe dist/HorusShield-setup.exe.sha256 --repo "${{ github.repository }}" --clobber
-            gh release edit windows --repo "${{ github.repository }}" --title "Horus Shield for Windows (Preview)" --notes "$NOTES"
+            gh release upload windows dist/HorusShield-setup.exe dist/HorusShield-setup.exe.sha256 dist/latest.json --repo "${{ github.repository }}" --clobber
+            gh release edit windows --repo "${{ github.repository }}" --title "Horus Shield for Windows (v${VERSION})" --notes "$NOTES"
           else
-            gh release create windows dist/HorusShield-setup.exe dist/HorusShield-setup.exe.sha256 \
+            gh release create windows dist/HorusShield-setup.exe dist/HorusShield-setup.exe.sha256 dist/latest.json \
               --repo "${{ github.repository }}" --target main --prerelease \
-              --title "Horus Shield for Windows (Preview)" --notes "$NOTES"
+              --title "Horus Shield for Windows (v${VERSION})" --notes "$NOTES"
           fi
