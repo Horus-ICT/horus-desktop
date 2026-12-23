@@ -24,5 +24,7 @@ std::string journalJson();
 FixResult blockAppFirewall(const std::wstring& exePath, bool block);
 /** Applies a safe DNS preset ("family" 1.1.1.3, "security" 9.9.9.9, or "dhcp" automatic) to active IPv4 adapters. Requires administrator rights. */
 FixResult setSafeDns(const std::string& preset);
+/** Applies an allowlisted Windows hardening action ("disable-rdp", "enable-rdp", "disable-smbv1", "enable-pua", "enable-cfa", "disable-cfa"). Requires admin. */
+FixResult applyHardening(const std::string& action);
 
 }  // namespace horus::win

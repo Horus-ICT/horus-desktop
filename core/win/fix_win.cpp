@@ -292,4 +292,50 @@ FixResult setSafeDns(const std::string& preset) {
     return r;
 }
 
+FixResult applyHardening(const std::string& action) {
+    FixResult r;
+    auto setRegDword = [](HKEY root, const wchar_t* sub, const wchar_t* valName, DWORD val) -> bool {
+        HKEY k = nullptr;
+        if (RegCreateKeyExW(root, sub, 0, nullptr, 0, KEY_SET_VALUE | KEY_WOW64_64KEY, nullptr, &k, nullptr) != ERROR_SUCCESS) return false;
+        const LSTATUS s = RegSetValueExW(k, valName, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&val), sizeof val);
+        RegCloseKey(k);
+        return s == ERROR_SUCCESS;
+    };
+    auto runPs = [](const wchar_t* cmdlet) -> bool {
+        wchar_t sysDir[MAX_PATH] = {};
+        GetSystemDirectoryW(sysDir, MAX_PATH);
+        const std::wstring ps = std::wstring(sysDir) + L"\\WindowsPowerShell\\v1.0\\powershell.exe";
+        std::wstring cmd = L"\"" + ps + L"\" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"" + cmdlet + L"\"";
+        STARTUPINFOW si{};
+        si.cb = sizeof si;
+        PROCESS_INFORMATION pi{};
+        if (!CreateProcessW(ps.c_str(), cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) return false;
+        WaitForSingleObject(pi.hProcess, 25000);
+        DWORD code = 1;
+        GetExitCodeProcess(pi.hProcess, &code);
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+        return code == 0;
+    };
+
+    if (action == "disable-rdp") {
+        r.ok = setRegDword(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Terminal Server", L"fDenyTSConnections", 1);
+    } else if (action == "enable-rdp") {
+        r.ok = setRegDword(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Terminal Server", L"fDenyTSConnections", 0);
+    } else if (action == "disable-smbv1") {
+        r.ok = setRegDword(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters", L"SMB1", 0);
+    } else if (action == "enable-pua") {
+        r.ok = runPs(L"Set-MpPreference -PUAProtection Enabled");
+    } else if (action == "enable-cfa") {
+        r.ok = runPs(L"Set-MpPreference -EnableControlledFolderAccess Enabled");
+    } else if (action == "disable-cfa") {
+        r.ok = runPs(L"Set-MpPreference -EnableControlledFolderAccess Disabled");
+    } else {
+        r.why = "unknown hardening action";
+        return r;
+    }
+    if (!r.ok) r.why = "hardening failed (administrator rights required)";
+    return r;
+}
+
 }  // namespace horus::win

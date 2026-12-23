@@ -33,6 +33,10 @@ enum S {
     S_DnsCardTitle, S_DnsCardSub, S_DnsFamilyBtn, S_DnsSecBtn, S_DnsDhcpBtn, S_DnsApplied, S_DnsFailed,
     S_LiveTitle, S_LiveScanBtn, S_LivePortsTitle, S_LiveNoPorts, S_LiveAppsTitle, S_LiveEmpty,
     S_BlockBtn, S_UnblockBtn, S_BlockedBadge, S_RiskyPortBadge,
+    S_FileScanTitle, S_FileScanBtn, S_FileScanClean, S_FileScanSusp, S_FileScanDanger,
+    S_FileScanSigned, S_FileScanUnsigned, S_FileScanWeb, S_FileScanDoubleExt, S_FileScanAllFiles,
+    S_HardenTitle, S_HardenSub, S_HardenRdpBtn, S_HardenSmbBtn, S_HardenCfaBtn, S_HardenPuaBtn,
+    S_HardenOk, S_HardenFail,
     S_Count
 };
 
@@ -227,6 +231,24 @@ inline const wchar_t* const kStrings[S_Count][3] = {
     /* S_UnblockBtn */ {L"فك الحظر", L"إلغاء الحظر", L"Unblock"},
     /* S_BlockedBadge */ {L"محظور في الجدار الناري", L"محظور في جدار الحماية", L"Blocked in Firewall"},
     /* S_RiskyPortBadge */ {L"بورت حساس", L"منفذ حساس", L"Sensitive port"},
+    /* S_FileScanTitle */ {L"فحص ملف قبل ما تفتحه (أوفلاين)", L"فحص ملف قبل فتحه (دون إنترنت)", L"Offline file inspector (before opening)"},
+    /* S_FileScanBtn */ {L"اختار ملف وافحصه", L"اختر ملفًا وافحصه", L"Choose a file to inspect"},
+    /* S_FileScanClean */ {L"ملقيناش علامات خطر في الملف ده.", L"لم نجد علامات خطر في هذا الملف.", L"No threat signs found in this file."},
+    /* S_FileScanSusp */ {L"مشبوه: راجع مصدر الملف قبل ما تفتحه.", L"مشبوه: راجع مصدر الملف قبل فتحه.", L"Suspicious: verify the source before opening."},
+    /* S_FileScanDanger */ {L"خطر: بصمة الملف مطابقة لبرمجية خبيثة معروفة!", L"خطر: بصمة الملف مطابقة لبرمجية خبيثة معروفة!", L"Danger: file SHA-256 matches known malware!"},
+    /* S_FileScanSigned */ {L"موقّع رقميًا: ", L"موقّع رقميًا: ", L"Digitally signed: "},
+    /* S_FileScanUnsigned */ {L"بدون توقيع رقمي موثوق", L"دون توقيع رقمي موثوق", L"Not digitally signed"},
+    /* S_FileScanWeb */ {L"جاي من الإنترنت (Mark-of-the-Web)", L"مُحمّل من الإنترنت (Mark-of-the-Web)", L"Downloaded from the internet (Mark-of-the-Web)"},
+    /* S_FileScanDoubleExt */ {L"تحذير: امتداد مزدوج خادع (زي .pdf.exe)!", L"تحذير: امتداد مزدوج مخادع (مثل .pdf.exe)!", L"Warning: deceptive double extension (e.g. .pdf.exe)!"},
+    /* S_FileScanAllFiles */ {L"كل الملفات", L"جميع الملفات", L"All files"},
+    /* S_HardenTitle */ {L"تقوية أمان الويندوز بضغطة واحدة", L"تقوية أمان Windows بضغطة واحدة", L"One-click Windows security hardening"},
+    /* S_HardenSub */ {L"كل زرار بيقفل ثغرة معروفة على الجهاز (Windows هيسألك الإذن الأول).", L"كل زر يُغلق ثغرة معروفة على الجهاز (سيطلب Windows إذنك أولًا).", L"Each button closes a common Windows attack surface (Windows will ask for permission first)."},
+    /* S_HardenRdpBtn */ {L"اقفل الدخول عن بُعد (RDP)", L"أوقف سطح المكتب البعيد (RDP)", L"Disable Remote Desktop (RDP)"},
+    /* S_HardenSmbBtn */ {L"اقفل ثغرة SMBv1 القديمة", L"أوقف بروتوكول SMBv1 القديم", L"Disable legacy SMBv1"},
+    /* S_HardenCfaBtn */ {L"فعّل حماية الملفات من الفدية", L"فعّل حماية المجلدات من الفدية", L"Enable Ransomware Folder Shield"},
+    /* S_HardenPuaBtn */ {L"فعّل حظر البرامج غير المرغوبة (PUA)", L"فعّل حظر التطبيقات غير المرغوبة (PUA)", L"Enable Defender PUA Protection"},
+    /* S_HardenOk */ {L"تم تطبيق إعداد التقوية بنجاح.", L"تم تطبيق إعداد التقوية بنجاح.", L"Hardening setting applied successfully."},
+    /* S_HardenFail */ {L"ماقدرناش نطبّق الإعداد (اتأكد إنك وافقت على شباك Windows).", L"تعذّر تطبيق الإعداد (تأكد من الموافقة على نافذة الصلاحيات).", L"Could not apply setting (make sure you approved the Windows prompt)."},
 };
 
 inline const wchar_t* T(Lang l, S s) { return kStrings[s][l]; }
