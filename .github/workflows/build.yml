@@ -267,8 +267,9 @@ jobs:
         shell: pwsh
         run: |
           $u = (& build/Release/horus-scan.exe --check-update) | ConvertFrom-Json
-          Write-Host "update: current=$($u.current) available=$($u.available) installable=$($u.installable) $($u.why) $($u.reason)"
-          if ($u.current -ne '0.8.0' -or $u.installable) { Write-Error "An update would be installed without a pinned signer"; exit 1 }
+          $expected = ([regex]::Match((Get-Content -Raw core/include/horus/update.h), 'kVersion\s*=\s*"([^"]+)"')).Groups[1].Value
+          Write-Host "update: current=$($u.current) expected=$expected available=$($u.available) installable=$($u.installable) $($u.why) $($u.reason)"
+          if ($u.current -ne $expected -or $u.installable) { Write-Error "An update would be installed without a pinned signer or version mismatch"; exit 1 }
       - name: Plant test tasks
         shell: pwsh
         run: |
