@@ -46,6 +46,7 @@ enum S {
     S_AvFavCorrupt, S_AvSelfTestOk, S_AvSelfTestFail,
     S_RescueTitle, S_RescueSub, S_VaultSnapBtn, S_VaultRestoreBtn, S_RescueIdBtn,
     S_VaultSnapDone, S_VaultRestoreDone, S_VaultRestoreEmpty, S_RescueNotMatched,
+    S_BehTitle, S_BehScanBtn, S_BehClean, S_BehFlagged, S_BehFreezeBtn, S_BehResumeBtn, S_BehFrozen,
     S_Count
 };
 
@@ -304,6 +305,13 @@ inline const wchar_t* const kStrings[S_Count][3] = {
     /* S_VaultRestoreDone */ {L"تم استرجاع الملفات بنجاح على سطح المكتب في مجلد Horus_Restored_Files! العدد: ", L"تمت استعادة الملفات بنجاح على سطح المكتب داخل Horus_Restored_Files! العدد: ", L"Files restored cleanly to Desktop\\Horus_Restored_Files! Count: "},
     /* S_VaultRestoreEmpty */ {L"مفيش نسخة محفوظة في الخزينة لسه — دوس «احفظ نسخة في الخزينة الآن» الأول.", L"لا توجد نسخة محفوظة في الخزينة بعد — اضغط «احفظ نسخة في الخزينة الآن» أولًا.", L"No Vault snapshot saved yet — press \"Save Vault snapshot now\" first."},
     /* S_RescueNotMatched */ {L"ماطابقش عائلة فدية معروفة بأداة فك تشفير حالية — لا تدفع الفدية أبدًا، احتفظ بنسخة من الملفات المشفّرة وراجع nomoreransom.org دوريًا.", L"لم يطابق عائلة فدية معروفة بأداة فك تشفير حالية — لا تدفع الفدية أبدًا، واحتفظ بنسخة من الملفات المشفّرة وراجع nomoreransom.org دوريًا.", L"Did not match a currently decryptable family — never pay the ransom; keep a backup of encrypted files and check nomoreransom.org periodically."},
+    /* S_BehTitle */ {L"محرك السلوك الذكي وتجميد العمليات الشاذة", L"محرك السلوك الذكي وتجميد العمليات الشاذة", L"Adaptive behavioral guard & process freeze"},
+    /* S_BehScanBtn */ {L"افحص سلوك العمليات وتعلّم بصمة الجهاز", L"افحص سلوك العمليات وتعلّم بصمة الجهاز", L"Audit process behavior & learn baseline"},
+    /* S_BehClean */ {L"مفيش سلوك عمليات شاذ حاليًا. عدد البرامج الطبيعية اللي حورس اتعلّمها محليًا: ", L"لا يوجد سلوك عمليات شاذ حاليًا. عدد البرامج الطبيعية التي تعلّمها حورس محليًا: ", L"No anomalous process behavior found. Normal apps learned locally: "},
+    /* S_BehFlagged */ {L"لقينا عمليات بسلوك مشبوه (تقدر تجمّدها فورًا وترجّعها لو سليمة): ", L"تم رصد عمليات ذات سلوك مشبوه (يمكنك تجميدها فورًا أو استئنافها): ", L"Suspicious process behavior flagged (freeze safely or resume): "},
+    /* S_BehFreezeBtn */ {L"جمّد العملية", L"تجميد العملية", L"Freeze"},
+    /* S_BehResumeBtn */ {L"استئناف", L"استئناف", L"Resume"},
+    /* S_BehFrozen */ {L"تم تجميد العملية بنجاح في الذاكرة (بدون فقدان بيانات).", L"تم تجميد العملية بنجاح في الذاكرة.", L"Process safely suspended in memory."},
 };
 
 inline const wchar_t* T(Lang l, S s) { return kStrings[s][l]; }

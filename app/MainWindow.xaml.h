@@ -86,6 +86,7 @@ namespace winrt::HorusShield::implementation
         void OnVaultSnapshot(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnVaultRestore(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnRescueId(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnBehaviorScan(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
 
     private:
         void StartScan(bool elevated);
@@ -100,6 +101,7 @@ namespace winrt::HorusShield::implementation
         void RenderUpdateBanner();
         void RenderPosture();
         void RenderAvScan();
+        void RenderBehavior();
         void ApplyDnsPreset(std::wstring preset);
         void ApplyHardeningAction(std::wstring action);
         void LoadTrustedDevices();

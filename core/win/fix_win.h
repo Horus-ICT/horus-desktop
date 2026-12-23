@@ -28,5 +28,9 @@ FixResult setSafeDns(const std::string& preset);
 FixResult applyHardening(const std::string& action);
 /** Read-only audit of 10 Windows 10/11 zero-day attack-surface mitigations and OS build/EOL state (returns JSON). */
 std::string winPostureJson();
+/** Safely suspends (freeze=true) or resumes (freeze=false) a non-system process PID via NtSuspendProcess/NtResumeProcess. */
+FixResult suspendProcess(uint32_t pid, bool freeze);
+/** Live behavioral process lineage audit + local-only baseline learning (saves behavior.json, returns JSON). */
+std::string behaviorAuditJson();
 
 }  // namespace horus::win
