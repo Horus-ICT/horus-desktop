@@ -39,6 +39,12 @@ std::vector<horus::sys::WmiConsumer> wmiConsumers();
 horus::net::State netState();
 /** Devices in the IPv4 neighbour table (ARP), with the default gateways marked. */
 std::vector<horus::home::Device> homeDevices();
+/** Active home Wi-Fi / LAN sweep (bounded /24 SendARP) + private-gateway router port & Wi-Fi audit. */
+struct HomeSnapshot {
+    std::vector<horus::home::Device> devices;
+    horus::home::RouterInfo router;
+};
+HomeSnapshot scanHomeActive(const horus::intel::Pack& pack);
 /** Port forwards the router reports over UPnP (Windows' NATUPnP object), waited for at most 20 seconds. */
 std::vector<horus::home::PortMapping> portMappings(bool* routerAnswered, bool* timedOut);
 /** Extensions of Chrome, Edge, Brave and Opera (Preferences and manifests of every profile) and Firefox (extensions.json). */

@@ -8,6 +8,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <functional>
 
 namespace winrt::HorusShield::implementation
@@ -64,6 +65,9 @@ namespace winrt::HorusShield::implementation
         void OnFilterMed(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnFilterLow(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnThemeToggle(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnTabNet(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnNetScan(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnOpenRouter(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
 
     private:
         void StartScan(bool elevated);
@@ -72,10 +76,13 @@ namespace winrt::HorusShield::implementation
         void ApplyTheme();
         void Render();
         void RenderGuardLog();
+        void RenderHomeNet();
+        void LoadTrustedDevices();
+        void SaveTrustedDevices();
         void SaveLanguage();   // ui.json: the language and the online switch
         void CheckLink(std::string const& url);
         void CheckQr(std::vector<uint8_t> grey, int width, int height, bool read);
-        void ShowPage(int page);   // 0 this PC, 1 message, 2 link, 3 "I think I was hacked"
+        void ShowPage(int page);   // 0 this PC, 1 message, 2 link, 3 "I think I was hacked", 4 home Wi-Fi
         void RunScanner(std::wstring args, std::function<void(int)> done, bool elevated = false);   // horus-scan.exe as the person, hidden; done(exit code) on the UI thread
         void RenderTools();
         static bool Packaged();   // running from the Store (MSIX) package
@@ -88,9 +95,12 @@ namespace winrt::HorusShield::implementation
         horus::ui::Lang m_lang = horus::ui::EG;
         Report m_report;
         bool m_busy = false;
+        bool m_netBusy = false;
         bool m_ready = false;
         bool m_light = false;          // false = Lapis Obsidian (dark), true = Warm Papyrus (light)
         std::wstring m_status;
+        std::wstring m_routerIp;
+        std::set<std::string> m_trustedMacs;
         int m_page = 0;
         int m_filter = 0;              // findings severity filter: 0 all, 1 crit+high, 2 med, 3 low
         bool m_linkChecked = false, m_linkBusy = false;

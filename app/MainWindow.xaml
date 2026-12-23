@@ -45,9 +45,10 @@
             </StackPanel>
         </Grid>
 
-        <!-- four destinations: check this PC, message, link/QR, or incident response -->
+        <!-- five destinations: this PC, home Wi-Fi, message, link/QR, or incident response -->
         <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8">
             <Button x:Name="TabPc" Click="OnTabPc" Padding="18,8" CornerRadius="18" BorderThickness="1" AutomationProperties.AutomationId="TabPc" />
+            <Button x:Name="TabNet" Click="OnTabNet" Padding="18,8" CornerRadius="18" BorderThickness="1" AutomationProperties.AutomationId="TabNet" />
             <Button x:Name="TabMsg" Click="OnTabMsg" Padding="18,8" CornerRadius="18" BorderThickness="1" AutomationProperties.AutomationId="TabMsg" />
             <Button x:Name="TabLink" Click="OnTabLink" Padding="18,8" CornerRadius="18" BorderThickness="1" AutomationProperties.AutomationId="TabLink" />
             <Button x:Name="TabHelp" Click="OnTabHelp" Padding="18,8" CornerRadius="18" BorderThickness="1" AutomationProperties.AutomationId="TabHelp" />
@@ -230,6 +231,33 @@
                 <Border Background="{StaticResource HorusSurfaceBrush}" BorderBrush="{StaticResource HorusBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="16">
                     <TextBlock x:Name="Help5" FontSize="14" TextWrapping="Wrap" Foreground="{StaticResource HorusText2Brush}" />
                 </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Home Wi-Fi & Router Shield: active LAN device radar, trusted device marking, router port & Wi-Fi audit -->
+        <ScrollViewer x:Name="NetPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="14">
+                <TextBlock x:Name="NetIntro" FontSize="14" TextWrapping="Wrap" Foreground="{StaticResource HorusText2Brush}" />
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <Button x:Name="NetScanButton" Click="OnNetScan" Style="{StaticResource PrimaryGoldButtonStyle}" Padding="20,10" AutomationProperties.AutomationId="NetScanButton" />
+                    <Button x:Name="OpenRouterButton" Click="OnOpenRouter" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="16,10" IsEnabled="False" AutomationProperties.AutomationId="OpenRouterButton" />
+                    <ProgressRing x:Name="NetBusy" IsActive="False" Width="26" Height="26" Foreground="{StaticResource HorusFaienceBrush}" />
+                </StackPanel>
+                <TextBlock x:Name="NetStatus" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource HorusMutedBrush}" />
+
+                <!-- Router Security Card -->
+                <Border x:Name="RouterCard" Visibility="Collapsed" Background="{StaticResource HorusSurfaceBrush}" BorderBrush="{StaticResource HorusBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="18">
+                    <StackPanel x:Name="RouterBody" Spacing="8" />
+                </Border>
+
+                <!-- Step-by-step Router Hardening Guide -->
+                <Expander x:Name="RouterGuideBox" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                    <TextBlock x:Name="RouterGuideSteps" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource HorusText2Brush}" />
+                </Expander>
+
+                <!-- Connected Wi-Fi Devices Radar -->
+                <TextBlock x:Name="NetDevicesTitle" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource HorusTextBrush}" />
+                <StackPanel x:Name="NetDevicesList" Spacing="8" AutomationProperties.AutomationId="NetDevicesList" />
             </StackPanel>
         </ScrollViewer>
         </Grid>

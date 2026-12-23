@@ -26,6 +26,10 @@ enum S {
     S_GuardLogTitle, S_GuardLogEmpty, S_GuardLogRefresh,
     S_CompHelpBtn, S_MsgPaste, S_LinkClear,
     S_ThemeLight, S_ThemeDark,
+    S_TabNet, S_NetIntro, S_NetScan, S_NetScanning, S_NetOpenRouter, S_NetRouterTitle,
+    S_NetWifi, S_NetDns, S_NetPorts, S_NetNoPorts, S_NetDevicesTitle, S_NetEmpty,
+    S_NetRouterBadge, S_NetCameraBadge, S_NetTrustedBadge, S_NetUnknownBadge,
+    S_NetTrustBtn, S_NetUntrustBtn, S_NetGuideHeader, S_NetGuideSteps,
     S_Count
 };
 
@@ -177,6 +181,30 @@ inline const wchar_t* const kStrings[S_Count][3] = {
     /* S_LinkClear */ {L"امسح", L"مسح", L"Clear"},
     /* S_ThemeLight */ {L"ورق بردي (فاتح)", L"ورق بردي (فاتح)", L"Papyrus Light"},
     /* S_ThemeDark */ {L"ليلي (داكن)", L"ليلي (داكن)", L"Lapis Dark"},
+    /* S_TabNet */ {L"شبكة البيت والواي فاي", L"شبكة المنزل والواي فاي", L"Home Wi-Fi"},
+    /* S_NetIntro */ {L"اعرف كل الأجهزة المتصلة بواي فاي البيت دلوقتي، وعلّم أجهزتك عشان حورس ينبّهك لو جهاز غريب دخل، وافحص أمان الراوتر.",
+                      L"تعرّف إلى جميع الأجهزة المتصلة بشبكة المنزل الآن، وميّز أجهزتك الموثوقة ليُنبّهك حورس عند انضمام جهاز غريب، وافحص أمان الراوتر.",
+                      L"See every device connected to your home Wi-Fi right now, mark your trusted devices so Horus alerts you to strangers, and audit your router."},
+    /* S_NetScan */ {L"افحص شبكة البيت", L"افحص شبكة المنزل", L"Scan home Wi-Fi"},
+    /* S_NetScanning */ {L"بنبحث عن الأجهزة المتصلة ونفحص الراوتر... ثواني بسيطة.", L"جارٍ البحث عن الأجهزة المتصلة وفحص الراوتر... لحظات.", L"Scanning home devices and auditing the router..."},
+    /* S_NetOpenRouter */ {L"افتح صفحة الراوتر", L"افتح صفحة الراوتر", L"Open router page"},
+    /* S_NetRouterTitle */ {L"أمان الراوتر والواي فاي", L"أمان الراوتر والواي فاي", L"Router & Wi-Fi security"},
+    /* S_NetWifi */ {L"شبكة الواي فاي: ", L"شبكة الواي فاي: ", L"Wi-Fi network: "},
+    /* S_NetDns */ {L"خوادم DNS: ", L"خوادم DNS: ", L"DNS servers: "},
+    /* S_NetPorts */ {L"بورتات مفتوحة على الراوتر: ", L"منافذ مفتوحة على الراوتر: ", L"Open router ports: "},
+    /* S_NetNoPorts */ {L"ملقيناش بورتات إدارة خطرة مفتوحة على الراوتر.", L"لم نجد منافذ إدارة خطرة مفتوحة على الراوتر.", L"No risky management ports found open on the router."},
+    /* S_NetDevicesTitle */ {L"الأجهزة المتصلة بالواي فاي", L"الأجهزة المتصلة بالشبكة", L"Connected home devices"},
+    /* S_NetEmpty */ {L"دوس «افحص شبكة البيت» عشان تشوف كل الأجهزة المتصلة بالواي فاي.", L"اضغط «افحص شبكة المنزل» لعرض جميع الأجهزة المتصلة.", L"Press \"Scan home Wi-Fi\" to discover connected devices."},
+    /* S_NetRouterBadge */ {L"الراوتر", L"الراوتر", L"Router"},
+    /* S_NetCameraBadge */ {L"كاميرا / جهاز ذكي", L"كاميرا / جهاز ذكي", L"Camera / IoT"},
+    /* S_NetTrustedBadge */ {L"جهاز موثوق", L"جهاز موثوق", L"Trusted"},
+    /* S_NetUnknownBadge */ {L"جهاز غير معروف", L"جهاز غير معروف", L"Unknown device"},
+    /* S_NetTrustBtn */ {L"ده جهازي (موثوق)", L"هذا جهازي (موثوق)", L"Mark as mine"},
+    /* S_NetUntrustBtn */ {L"إزالة الثقة", L"إزالة الثقة", L"Untrust"},
+    /* S_NetGuideHeader */ {L"دليل تأمين راوتر البيت (5 خطوات)", L"دليل تأمين راوتر المنزل (5 خطوات)", L"Home router hardening guide (5 steps)"},
+    /* S_NetGuideSteps */ {L"1. غيّر باسورد الأدمن بتاع صفحة الراوتر (متسيبش الباسورد اللي على الضهر).\n2. اقفل WPS (دي أسهل ثغرة لسرقة الواي فاي).\n3. اختار تشفير WPA2-AES أو WPA3 وباسورد واي فاي طويل.\n4. اقفل UPnP والإدارة عن بُعد (Remote Management / TR-069).\n5. لو لقيت جهاز غريب في القايمة تحت، احظر الـ MAC بتاعه من صفحة الراوتر وغيّر باسورد الواي فاي.",
+                           L"1. غيّر كلمة مرور مسؤول صفحة الراوتر ولا تترك كلمة المرور الافتراضية.\n2. أوقف ميزة WPS فورًا (أسهل ثغرة لاختراق الواي فاي).\n3. اختر تشفير WPA2-AES أو WPA3 وكلمة مرور قوية.\n4. أوقف UPnP والإدارة عن بُعد (Remote Management).\n5. إن وجدت جهازًا غريبًا في القائمة، احظر عنوان MAC الخاص به من صفحة الراوتر وغيّر كلمة مرور الواي فاي.",
+                           L"1. Change the router admin password (do not keep the default on the sticker).\n2. Disable WPS immediately (easiest way to crack Wi-Fi).\n3. Use WPA2-AES or WPA3 encryption with a strong password.\n4. Disable UPnP and Remote Management.\n5. If you spot an unknown device below, block its MAC in your router and change the Wi-Fi password."},
 };
 
 inline const wchar_t* T(Lang l, S s) { return kStrings[s][l]; }

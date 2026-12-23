@@ -40,6 +40,17 @@ int main() {
     CHECK(threeLanguages(r));
     CHECK(r.size() == 1 && r[0].sev == Sev::High);
 
+    // normalizeMac + router audit (Telnet/TR-069 High, SSH Med, weak Wi-Fi High, clean router quiet)
+    CHECK(normalizeMac("00-bc-99-12-34-56") == "00:BC:99:12:34:56");
+    CHECK(normalizeMac("bad").empty());
+    CHECK(isCameraVendor("Hangzhou Hikvision Digital T") && !isCameraVendor("Apple, Inc."));
+    RouterInfo cleanRouter{"192.168.1.1", "00:1E:10:00:00:01", "HUAWEI", {80, 443}, {"1.1.1.1"}, "HomeWiFi", "WPA2-Personal"};
+    CHECK(auditRouter(cleanRouter).empty());
+    RouterInfo riskyRouter{"192.168.1.1", "00:1E:10:00:00:01", "HUAWEI", {23, 7547, 80}, {"192.168.1.1"}, "OldWiFi", "WEP"};
+    auto ra = auditRouter(riskyRouter);
+    CHECK(threeLanguages(ra));
+    CHECK(ra.size() == 2 && ra[0].key == "router-risky-ports" && ra[0].sev == Sev::High && ra[1].key == "router-weak-wifi" && ra[1].sev == Sev::High);
+
     std::printf("%d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }

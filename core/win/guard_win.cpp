@@ -111,6 +111,12 @@ horus::guard::Snapshot guardSnapshot(const horus::intel::Pack& pack, bool withC2
     startupFolder(CSIDL_STARTUP, s.autostarts);
     startupFolder(CSIDL_COMMON_STARTUP, s.autostarts);
     remoteSessions(s.remote);
+    for (const auto& d : homeDevices()) {
+        const std::string mac = horus::home::normalizeMac(d.mac);
+        if (mac.empty()) continue;
+        if (d.gateway && s.gatewayIp.empty()) { s.gatewayIp = d.ip; s.gatewayMac = mac; }
+        s.lanDevices[mac] = d.ip;
+    }
     if (withC2 && pack.loaded)
         for (const auto& f : horus::net::checkC2(netState(), pack))
             for (const auto& e : f.evidence) s.c2.insert(e);

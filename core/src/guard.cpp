@@ -75,6 +75,33 @@ std::vector<Alert> compare(const Snapshot& before, const Snapshot& now) {
         a.evidence = fresh;
         out.push_back(a);
     }
+    if (!before.gatewayIp.empty() && before.gatewayIp == now.gatewayIp &&
+        !before.gatewayMac.empty() && !now.gatewayMac.empty() && before.gatewayMac != now.gatewayMac) {
+        Alert a;
+        a.key = "arp-spoof";
+        a.sev = Sev::Crit;
+        a.title = {"عنوان الراوتر اتغيّر فجأة (احتمال تنصت على الشبكة)", "تغيّر عنوان الراوتر فجأة (احتمال تنصت على الشبكة)",
+                   "Router MAC changed suddenly (possible Wi-Fi MITM)"};
+        a.body = {"ده ممكن يكون هجوم ARP Spoofing على الواي فاي. افصل الواي فاي فورًا ومتدخلش على حسابات بنكية على الشبكة دي.",
+                  "قد يكون هذا هجوم ARP Spoofing على الشبكة. افصل الواي فاي فورًا ولا تدخل إلى حسابات بنكية عبر هذه الشبكة.",
+                  "This can be an ARP spoofing attack on Wi-Fi. Disconnect from Wi-Fi now and avoid banking on this network."};
+        a.evidence = {"Gateway: " + now.gatewayIp, "Before MAC: " + before.gatewayMac, "Now MAC: " + now.gatewayMac};
+        out.push_back(a);
+    }
+    if (!before.lanDevices.empty()) {
+        for (const auto& [mac, ip] : now.lanDevices) {
+            if (before.lanDevices.count(mac)) continue;
+            Alert a;
+            a.key = "lan-new:" + mac;
+            a.sev = Sev::Low;
+            a.title = Text{"جهاز جديد دخل على شبكة البيت", "انضم جهاز جديد إلى شبكة المنزل", "New device joined the home network"} + " (" + ip + ")";
+            a.body = {"افتح تبويب «شبكة البيت» في حورس عشان تشوف الجهاز ده بتاع مين.",
+                      "افتح تبويب «شبكة المنزل» في حورس للتحقق من هوية هذا الجهاز.",
+                      "Open the \"Home network\" tab in Horus to see who owns this device."};
+            a.evidence = {"IP: " + ip, "MAC: " + mac};
+            out.push_back(a);
+        }
+    }
     return out;
 }
 
