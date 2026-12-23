@@ -795,6 +795,104 @@ namespace winrt::HorusShield::implementation
         });
     }
 
+    void MainWindow::OnVaultSnapshot(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        VaultSnapBtn().IsEnabled(false);
+        RescueBusy().IsActive(true);
+        auto self = get_strong();
+        RunScanner(L"--vault-snapshot", [self](int) {
+            using namespace horus::ui;
+            self->VaultSnapBtn().IsEnabled(true);
+            self->RescueBusy().IsActive(false);
+            int saved = 0;
+            try
+            {
+                const auto raw = slurp(appDir() / L"vault_status.json");
+                if (!raw.empty()) saved = nlohmann::json::parse(raw).value("saved", 0);
+            }
+            catch (...) {}
+            self->RescueResult().Foreground(resBrush(L"HorusFaienceBrush"));
+            self->RescueResult().Text(std::wstring(T(self->m_lang, S_VaultSnapDone)) + std::to_wstring(saved));
+        });
+    }
+
+    void MainWindow::OnVaultRestore(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        VaultRestoreBtn().IsEnabled(false);
+        RescueBusy().IsActive(true);
+        auto self = get_strong();
+        RunScanner(L"--vault-restore", [self](int code) {
+            using namespace horus::ui;
+            self->VaultRestoreBtn().IsEnabled(true);
+            self->RescueBusy().IsActive(false);
+            int restored = 0;
+            try
+            {
+                const auto raw = slurp(appDir() / L"vault_status.json");
+                if (!raw.empty()) restored = nlohmann::json::parse(raw).value("restored", 0);
+            }
+            catch (...) {}
+            if (code == 0 && restored > 0)
+            {
+                self->RescueResult().Foreground(resBrush(L"HorusFaienceBrush"));
+                self->RescueResult().Text(std::wstring(T(self->m_lang, S_VaultRestoreDone)) + std::to_wstring(restored));
+            }
+            else
+            {
+                self->RescueResult().Foreground(resBrush(L"HorusCarnelianBrush"));
+                self->RescueResult().Text(T(self->m_lang, S_VaultRestoreEmpty));
+            }
+        });
+    }
+
+    void MainWindow::OnRescueId(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        wchar_t file[MAX_PATH] = {};
+        std::wstring filter = std::wstring(horus::ui::T(m_lang, horus::ui::S_FileScanAllFiles)) + L" (*.*)";
+        filter.push_back(L'\0');
+        filter += L"*.*";
+        filter.push_back(L'\0');
+        filter.push_back(L'\0');
+        OPENFILENAMEW ofn{};
+        ofn.lStructSize = sizeof ofn;
+        ofn.hwndOwner = GetActiveWindow();
+        ofn.lpstrFilter = filter.c_str();
+        ofn.lpstrFile = file;
+        ofn.nMaxFile = MAX_PATH;
+        ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+        if (!GetOpenFileNameW(&ofn)) return;
+
+        RescueIdBtn().IsEnabled(false);
+        RescueBusy().IsActive(true);
+        auto self = get_strong();
+        RunScanner(L"--rescue-id \"" + std::wstring(file) + L"\"", [self](int) {
+            using namespace horus::ui;
+            self->RescueIdBtn().IsEnabled(true);
+            self->RescueBusy().IsActive(false);
+            nlohmann::json j;
+            try
+            {
+                const auto raw = slurp(appDir() / L"rescue.json");
+                if (!raw.empty()) j = nlohmann::json::parse(raw);
+            }
+            catch (...) {}
+            if (j.is_object() && j.value("matched", false))
+            {
+                const char* lk = self->m_lang == EN ? "en" : self->m_lang == AR ? "ar" : "eg";
+                std::wstring msg = wide(j["hint"].value(lk, std::string()));
+                const std::string url = j.value("officialUrl", std::string());
+                if (!url.empty()) msg += L"\n" + wide(url);
+                self->RescueResult().Foreground(resBrush(L"HorusFaienceBrush"));
+                self->RescueResult().Text(msg);
+            }
+            else
+            {
+                self->RescueResult().Foreground(brush(0xE5, 0xA9, 0x3B));
+                self->RescueResult().Text(T(self->m_lang, S_RescueNotMatched));
+            }
+        });
+    }
+
     void MainWindow::OnHardenRdp(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ApplyHardeningAction(L"disable-rdp"); }
     void MainWindow::OnHardenSmb(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ApplyHardeningAction(L"disable-smbv1"); }
     void MainWindow::OnHardenCfa(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ApplyHardeningAction(L"enable-cfa"); }
@@ -2006,6 +2104,11 @@ namespace winrt::HorusShield::implementation
         HelpOffline().Content(box_value(T(m_lang, S_HelpOffline)));
         HelpEvidence().Content(box_value(T(m_lang, S_HelpEvidence)));
         HelpOpen().Content(box_value(T(m_lang, S_HelpOpen)));
+        RescueTitle().Text(T(m_lang, S_RescueTitle));
+        RescueSub().Text(T(m_lang, S_RescueSub));
+        VaultSnapBtn().Content(box_value(T(m_lang, S_VaultSnapBtn)));
+        VaultRestoreBtn().Content(box_value(T(m_lang, S_VaultRestoreBtn)));
+        RescueIdBtn().Content(box_value(T(m_lang, S_RescueIdBtn)));
         RenderTools();
         RenderGuardLog();
         RenderFileScan();

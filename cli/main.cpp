@@ -5,6 +5,7 @@
 #include "horus/fix.h"
 #include "horus/update.h"
 #include "horus/av.h"
+#include "horus/rescue.h"
 #include "../core/win/fix_win.h"
 #include "../core/win/image_win.h"
 #include "horus/core.h"
@@ -176,7 +177,45 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--home-scan") == 0) {
             const auto pack = horus::win::intel::loadCached();
             const auto snap = horus::win::scanHomeActive(pack);
-            const auto rFindings = horus::home::auditRouter(snap.router);
+            auto rFindings = horus::home::auditRouter(snap.router);
+            if (!snap.router.wifiName.empty() && !snap.router.mac.empty()) {
+                std::map<std::string, horus::rescue::WifiPin> pins;
+                const auto pinPath = appDir() / L"known_wifi.json";
+                try {
+                    std::ifstream pi(pinPath);
+                    if (pi) {
+                        const auto pj = nlohmann::json::parse(pi);
+                        if (pj.is_object()) {
+                            for (auto& [k, val] : pj.items())
+                                pins[k] = {val.value("bssid", std::string()), val.value("auth", std::string())};
+                        }
+                    }
+                } catch (...) {}
+                const auto et = horus::rescue::checkEvilTwin(snap.router.wifiName, snap.router.mac, snap.router.wifiAuth, pins);
+                if (et.alert) {
+                    horus::Finding f;
+                    f.key = "wifi-evil-twin";
+                    f.sev = horus::Sev::Crit;
+                    f.title = {"تحذير: احتمال وجود شبكة واي فاي مزيفة (Evil Twin)!",
+                               "تحذير: احتمال وجود شبكة واي فاي مزيفة (Evil Twin)!",
+                               "Warning: Possible Evil Twin / spoofed Wi-Fi network!"};
+                    f.why = {"نفس اسم شبكة بيتك ظهر بـ MAC مختلف أو بتشفير أضعف من المعتاد — دي علامة هجوم شبكة مزيفة.",
+                             "ظهر اسم شبكتك بعنوان MAC مختلف أو بتشفير أضعف من المعتاد — قد يكون هجوم شبكة مزيفة.",
+                             "Your Wi-Fi name appeared with a different router MAC or weaker encryption than previously pinned."};
+                    f.todo = {"افصل الواي فاي فورًا واتأكد من الراوتر الفعلي في البيت قبل ما تدخل على أي حسابات.",
+                              "افصل الواي فاي فورًا وتحقق من جهاز الراوتر الفعلي قبل تسجيل الدخول لأي حساب.",
+                              "Disconnect Wi-Fi immediately and verify your physical router before signing into any accounts."};
+                    f.evidence = {et.detail};
+                    rFindings.push_back(std::move(f));
+                } else if (pins.find(snap.router.wifiName) == pins.end()) {
+                    pins[snap.router.wifiName] = {horus::home::normalizeMac(snap.router.mac), snap.router.wifiAuth};
+                    nlohmann::json pj = nlohmann::json::object();
+                    for (const auto& [k, v] : pins) pj[k] = {{"bssid", v.bssid}, {"auth", v.auth}};
+                    std::error_code ec;
+                    stdfs::create_directories(appDir(), ec);
+                    { std::ofstream po(pinPath, std::ios::binary | std::ios::trunc); po << pj.dump(); }
+                }
+            }
             nlohmann::json devs = nlohmann::json::array();
             for (const auto& d : snap.devices) {
                 const std::string mac = horus::home::normalizeMac(d.mac);
@@ -387,6 +426,115 @@ int main(int argc, char** argv) {
             { std::ofstream o(appDir() / L"selftest.json", std::ios::binary | std::ios::trunc); o << text; }
             std::printf("%s\n", text.c_str());
             return pass == total ? 0 : 1;
+        }
+        else if (std::strcmp(argv[i], "--rescue-id") == 0 && i + 1 < argc) {
+            const std::wstring wpath = warg(i + 1);
+            const std::string fname = u8(stdfs::path(wpath).filename().wstring());
+            std::string sample;
+            {
+                std::ifstream in(wpath, std::ios::binary);
+                if (in) {
+                    sample.resize(64 * 1024);
+                    in.read(sample.data(), static_cast<std::streamsize>(sample.size()));
+                    sample.resize(static_cast<size_t>(in.gcount()));
+                }
+            }
+            const auto m = horus::rescue::identify(fname, sample);
+            std::error_code ec;
+            const bool hasVault = stdfs::exists(appDir() / L"RollbackVault" / L"manifest.json", ec);
+            nlohmann::json out = {
+                {"file", fname}, {"matched", m.matched}, {"family", m.family},
+                {"hasFreeDecryptor", m.hasFreeDecryptor}, {"officialUrl", m.officialUrl},
+                {"hint", {{"eg", m.hintEg}, {"ar", m.hintAr}, {"en", m.hintEn}}},
+                {"hasVaultBackup", hasVault}
+            };
+            const std::string text = out.dump();
+            stdfs::create_directories(appDir(), ec);
+            { std::ofstream o(appDir() / L"rescue.json", std::ios::binary | std::ios::trunc); o << text; }
+            std::printf("%s\n", text.c_str());
+            return 0;
+        }
+        else if (std::strcmp(argv[i], "--vault-snapshot") == 0) {
+            // Protected Rollback Vault: obfuscated .hrv copy of key user documents (Documents & Desktop, <= 2MB each, max 150 files)
+            std::vector<stdfs::path> roots;
+            wchar_t prof[MAX_PATH] = {};
+            if (GetEnvironmentVariableW(L"USERPROFILE", prof, MAX_PATH) > 0) {
+                roots.push_back(stdfs::path(prof) / L"Documents");
+                roots.push_back(stdfs::path(prof) / L"Desktop");
+            }
+            const auto vdir = appDir() / L"RollbackVault";
+            std::error_code ec;
+            stdfs::create_directories(vdir, ec);
+            const std::string key = "horus_rollback_vault_v1";
+            nlohmann::json manifest = nlohmann::json::array();
+            int saved = 0;
+            for (const auto& dir : roots) {
+                if (!stdfs::exists(dir, ec)) continue;
+                for (const auto& ent : stdfs::directory_iterator(dir, stdfs::directory_options::skip_permission_denied, ec)) {
+                    if (saved >= 150) break;
+                    if (!ent.is_regular_file(ec)) continue;
+                    const auto fsize = ent.file_size(ec);
+                    if (ec || fsize == 0 || fsize > 2 * 1024 * 1024) continue;
+                    std::string ext = u8(ent.path().extension().wstring());
+                    for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                    if (ext != ".pdf" && ext != ".docx" && ext != ".xlsx" && ext != ".pptx" && ext != ".txt" && ext != ".jpg" && ext != ".png") continue;
+                    std::ifstream in(ent.path(), std::ios::binary);
+                    if (!in) continue;
+                    std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                    if (!horus::av::formatIntact(u8(ent.path().filename().wstring()), bytes)) continue; // never overwrite clean vault with encrypted/corrupt file!
+                    const std::string id = "snap_" + std::to_string(++saved);
+                    const std::string locked = horus::av::vaultTransform(bytes, key + "_" + id);
+                    const auto dest = vdir / (std::wstring(id.begin(), id.end()) + L".hrv");
+                    { std::ofstream o(dest, std::ios::binary | std::ios::trunc); o.write(locked.data(), static_cast<std::streamsize>(locked.size())); }
+                    manifest.push_back({{"id", id}, {"name", u8(ent.path().filename().wstring())}, {"origPath", u8(ent.path().wstring())}});
+                }
+            }
+            { std::ofstream mo(vdir / L"manifest.json", std::ios::binary | std::ios::trunc); mo << manifest.dump(); }
+            nlohmann::json out = {{"ok", true}, {"saved", saved}};
+            { std::ofstream o(appDir() / L"vault_status.json", std::ios::binary | std::ios::trunc); o << out.dump(); }
+            std::printf("%s\n", out.dump().c_str());
+            return 0;
+        }
+        else if (std::strcmp(argv[i], "--vault-restore") == 0) {
+            const auto vdir = appDir() / L"RollbackVault";
+            std::error_code ec;
+            nlohmann::json manifest;
+            try {
+                std::ifstream mi(vdir / L"manifest.json");
+                if (mi) manifest = nlohmann::json::parse(mi);
+            } catch (...) {}
+            wchar_t prof[MAX_PATH] = {};
+            stdfs::path outDir = appDir() / L"Restored";
+            if (GetEnvironmentVariableW(L"USERPROFILE", prof, MAX_PATH) > 0)
+                outDir = stdfs::path(prof) / L"Desktop" / L"Horus_Restored_Files";
+            stdfs::create_directories(outDir, ec);
+            const std::string key = "horus_rollback_vault_v1";
+            int restored = 0;
+            if (manifest.is_array()) {
+                for (const auto& item : manifest) {
+                    const std::string id = item.value("id", std::string());
+                    const std::string name = item.value("name", std::string());
+                    if (id.empty() || name.empty()) continue;
+                    const auto src = vdir / (std::wstring(id.begin(), id.end()) + L".hrv");
+                    std::ifstream in(src, std::ios::binary);
+                    if (!in) continue;
+                    std::string locked((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                    const std::string plain = horus::av::vaultTransform(locked, key + "_" + id);
+                    // Safe basename only
+                    std::string safeName;
+                    for (char c : name) if (c != '/' && c != '\\' && c != ':') safeName += c;
+                    if (safeName.empty()) safeName = id + ".bin";
+                    const int wn = MultiByteToWideChar(CP_UTF8, 0, safeName.data(), static_cast<int>(safeName.size()), nullptr, 0);
+                    std::wstring wname(static_cast<size_t>(wn), L'\0');
+                    MultiByteToWideChar(CP_UTF8, 0, safeName.data(), static_cast<int>(safeName.size()), wname.data(), wn);
+                    { std::ofstream o(outDir / wname, std::ios::binary | std::ios::trunc); o.write(plain.data(), static_cast<std::streamsize>(plain.size())); }
+                    ++restored;
+                }
+            }
+            nlohmann::json out = {{"ok", restored > 0}, {"restored", restored}, {"dir", u8(outDir.wstring())}};
+            { std::ofstream o(appDir() / L"vault_status.json", std::ios::binary | std::ios::trunc); o << out.dump(); }
+            std::printf("%s\n", out.dump().c_str());
+            return restored > 0 ? 0 : 1;
         }
         else if (std::strcmp(argv[i], "--kids") == 0) kidsMode = true;   // this is a child's PC: add kids mode's checks
         else if (std::strcmp(argv[i], "--usb-root") == 0 && i + 1 < argc) usbRoot = argv[++i];   // CI: a folder judged as if it were a flash drive

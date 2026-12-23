@@ -44,6 +44,8 @@ enum S {
     S_PostureLlmnr, S_PostureWebCli, S_PostureWsh, S_PostureCfa,
     S_AvQuickBtn, S_AvSelfTestBtn, S_AvQuarantineBtn, S_AvQuarantined, S_AvQuickClean, S_AvQuickHits,
     S_AvFavCorrupt, S_AvSelfTestOk, S_AvSelfTestFail,
+    S_RescueTitle, S_RescueSub, S_VaultSnapBtn, S_VaultRestoreBtn, S_RescueIdBtn,
+    S_VaultSnapDone, S_VaultRestoreDone, S_VaultRestoreEmpty, S_RescueNotMatched,
     S_Count
 };
 
@@ -291,6 +293,17 @@ inline const wchar_t* const kStrings[S_Count][3] = {
     /* S_AvFavCorrupt */ {L"تحذير FAV: ترويسة الملف تالفة أو مشفّرة رغم امتداده!", L"تحذير FAV: ترويسة الملف تالفة أو مشفّرة رغم امتداده!", L"FAV warning: file header is corrupted or encrypted!"},
     /* S_AvSelfTestOk */ {L"اختبار جاهزية الحماية نجح بالكامل (4/4): كشف الامتداد الخادع + كشف التشفير الجزئي FAV + كشف السكربتات + خزينة الحجر الصحي شغالين 100%.", L"نجح اختبار جاهزية الحماية بالكامل (4/4): كشف الامتداد المخادع + كشف التشفير الجزئي FAV + كشف السكربتات + خزينة الحجر الصحي تعمل 100%.", L"Safe defense self-test passed (4/4): double-extension, FAV partial encryption, script heuristics & Quarantine Vault verified."},
     /* S_AvSelfTestFail */ {L"اختبار الجاهزية ماكملش بالكامل.", L"لم يكتمل اختبار الجاهزية بالكامل.", L"Defense self-test did not fully pass."},
+    /* S_RescueTitle */ {L"درع الفدية وفك التشفير وخزينة الاسترجاع", L"درع الفدية وفك التشفير وخزينة الاسترجاع", L"Ransomware Rescue, Decryptor & Rollback Vault"},
+    /* S_RescueSub */ {L"احفظ نسخة احتياطية مشفّرة من مستنداتك المهمة (Documents/Desktop) داخل خزينة حورس، أو افحص أي ملف مشفّر أوفلاين لمعرفة عائلة الفدية وأداة فك التشفير الرسمية المجانية.",
+                      L"احفظ نسخة احتياطية مشفّرة من مستنداتك المهمة داخل خزينة حورس، أو افحص أي ملف مشفّر دون إنترنت للتعرّف إلى عائلة الفدية وأداة فك التشفير المجانية.",
+                      L"Save an obfuscated rollback copy of your key documents inside Horus Vault, or inspect an encrypted file offline to match free official No More Ransom decryptors."},
+    /* S_VaultSnapBtn */ {L"احفظ نسخة في الخزينة الآن", L"احفظ نسخة في الخزينة الآن", L"Save Vault snapshot now"},
+    /* S_VaultRestoreBtn */ {L"استرجع ملفاتي من الخزينة", L"استعادة الملفات من الخزينة", L"Restore files from Vault"},
+    /* S_RescueIdBtn */ {L"تعرّف على الفدية وفك التشفير", L"تعرّف إلى الفدية وفك التشفير", L"Identify ransomware & decryptor"},
+    /* S_VaultSnapDone */ {L"تم حفظ نسخة محمية داخل خزينة حورس (بعد فحص سلامة الملفات FAV). عدد الملفات: ", L"تم حفظ نسخة محمية داخل خزينة حورس (بعد فحص سلامة الملفات FAV). عدد الملفات: ", L"Protected rollback snapshot saved (FAV-verified intact files): "},
+    /* S_VaultRestoreDone */ {L"تم استرجاع الملفات بنجاح على سطح المكتب في مجلد Horus_Restored_Files! العدد: ", L"تمت استعادة الملفات بنجاح على سطح المكتب داخل Horus_Restored_Files! العدد: ", L"Files restored cleanly to Desktop\\Horus_Restored_Files! Count: "},
+    /* S_VaultRestoreEmpty */ {L"مفيش نسخة محفوظة في الخزينة لسه — دوس «احفظ نسخة في الخزينة الآن» الأول.", L"لا توجد نسخة محفوظة في الخزينة بعد — اضغط «احفظ نسخة في الخزينة الآن» أولًا.", L"No Vault snapshot saved yet — press \"Save Vault snapshot now\" first."},
+    /* S_RescueNotMatched */ {L"ماطابقش عائلة فدية معروفة بأداة فك تشفير حالية — لا تدفع الفدية أبدًا، احتفظ بنسخة من الملفات المشفّرة وراجع nomoreransom.org دوريًا.", L"لم يطابق عائلة فدية معروفة بأداة فك تشفير حالية — لا تدفع الفدية أبدًا، واحتفظ بنسخة من الملفات المشفّرة وراجع nomoreransom.org دوريًا.", L"Did not match a currently decryptable family — never pay the ransom; keep a backup of encrypted files and check nomoreransom.org periodically."},
 };
 
 inline const wchar_t* T(Lang l, S s) { return kStrings[s][l]; }
