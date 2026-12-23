@@ -1643,7 +1643,7 @@ namespace winrt::HorusShield::implementation
         m_helpState = 0;
         RenderTools();
         auto self = get_strong();
-        RunScanner(L"--evidence \"" + arg + L"\"", [self, desk](int code) {
+        RunScanner(L"--no-save --evidence \"" + arg + L"\"", [self, desk](int code) {
             self->m_helpBusy = false;
             // the newest HorusShield-evidence-* folder on the Desktop is the one just made
             std::error_code ec;
