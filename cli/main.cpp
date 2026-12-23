@@ -220,10 +220,11 @@ int main(int argc, char** argv) {
             for (char& c : lowHash) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
             const bool knownMalware = !lowHash.empty() && pack.malwareSha256.count(lowHash) > 0;
             const bool fromWeb = GetFileAttributesW((wpath + L":Zone.Identifier").c_str()) != INVALID_FILE_ATTRIBUTES;
-            const std::string verdict = knownMalware ? "danger" : (doubleExt || (info.exists && !info.signedOk)) ? "suspicious" : "clean";
+            const bool signedOk = (info.signature == "Valid");
+            const std::string verdict = knownMalware ? "danger" : (doubleExt || (info.exists && !signedOk)) ? "suspicious" : "clean";
             nlohmann::json out = {
                 {"exists", info.exists}, {"path", path}, {"name", fname},
-                {"sha256", info.sha256}, {"signed", info.signedOk}, {"signer", info.signer},
+                {"sha256", info.sha256}, {"signed", signedOk}, {"signer", info.signer},
                 {"knownMalware", knownMalware}, {"doubleExt", doubleExt}, {"fromWeb", fromWeb}, {"verdict", verdict}
             };
             const std::string text = out.dump();
