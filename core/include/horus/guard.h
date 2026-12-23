@@ -16,6 +16,8 @@ struct Snapshot {
     std::map<std::string, std::string> autostarts;   // "where | name" -> command
     std::set<std::string> remote;                    // remote sessions, "user from client"
     std::set<std::string> c2;                        // evidence lines from the C2 check
+    std::string gatewayIp, gatewayMac;               // default gateway IP & MAC (ARP spoofing detection)
+    std::map<std::string, std::string> lanDevices;   // normalized MAC -> IP (new home Wi-Fi device alerts)
 };
 
 struct Alert {

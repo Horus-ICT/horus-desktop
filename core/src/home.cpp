@@ -6,6 +6,24 @@
 
 namespace horus::home {
 
+std::string normalizeMac(const std::string& mac) {
+    std::string h;
+    for (char c : mac) if (std::isxdigit(static_cast<unsigned char>(c))) h += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    if (h.size() < 12) return {};
+    std::string out;
+    out.reserve(17);
+    for (size_t i = 0; i < 12; i += 2) {
+        if (i) out += ':';
+        out += h.substr(i, 2);
+    }
+    return out;
+}
+
+bool isCameraVendor(const std::string& vendorName) {
+    static const std::regex cams(R"(Hikvision|Dahua|Uniview|EZVIZ|Imou|Tuya|Reolink|Wyze|Xiongmai|Shenzhen TVT|Jovision)", std::regex::icase);
+    return !vendorName.empty() && std::regex_search(vendorName, cams);
+}
+
 std::string vendor(const std::string& mac, const horus::intel::Pack& pack) {
     std::string h;
     for (char c : mac) if (std::isxdigit(static_cast<unsigned char>(c))) h += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
@@ -17,13 +35,11 @@ std::string vendor(const std::string& mac, const horus::intel::Pack& pack) {
 }
 
 std::vector<Finding> checkDevices(const std::vector<Device>& devices, const horus::intel::Pack& pack) {
-    // makers of the cameras, recorders (DVR/NVR) and smart plugs common in Egyptian homes
-    static const std::regex cams(R"(Hikvision|Dahua|Uniview|EZVIZ|Imou|Tuya|Reolink|Wyze|Xiongmai|Shenzhen TVT|Jovision)", std::regex::icase);
     std::vector<std::string> ev;
     for (const auto& d : devices) {
         if (d.gateway) continue;
         const std::string v = vendor(d.mac, pack);
-        if (!v.empty() && std::regex_search(v, cams)) ev.push_back(d.ip + "  " + d.mac + "  " + v);
+        if (isCameraVendor(v)) ev.push_back(d.ip + "  " + d.mac + "  " + v);
     }
     std::vector<Finding> out;
     if (ev.empty()) return out;
@@ -72,6 +88,51 @@ std::vector<Finding> checkPortMappings(const std::vector<PortMapping>& maps) {
               "Open the router's page (often 192.168.1.1), remove the port forwards you don't need, and turn UPnP off."};
     f.attack = {"T1133", "T1190"};
     out.push_back(f);
+    return out;
+}
+
+std::vector<Finding> auditRouter(const RouterInfo& r) {
+    std::vector<Finding> out;
+    bool hasTelnet = false, hasTr069 = false, hasSsh = false;
+    std::vector<std::string> portEv;
+    for (int p : r.openPorts) {
+        if (p == 23) { hasTelnet = true; portEv.push_back(r.ip + ":23 (Telnet)"); }
+        else if (p == 7547) { hasTr069 = true; portEv.push_back(r.ip + ":7547 (TR-069 / CWMP)"); }
+        else if (p == 22) { hasSsh = true; portEv.push_back(r.ip + ":22 (SSH)"); }
+    }
+    if (hasTelnet || hasTr069 || hasSsh) {
+        Finding f;
+        f.key = "router-risky-ports";
+        f.sev = (hasTelnet || hasTr069) ? Sev::High : Sev::Med;
+        f.title = {"الراوتر فاتح بورتات إدارة حساسة", "الراوتر يفتح منافذ إدارة حساسة", "The home router exposes sensitive management ports"};
+        f.why = {"بورتات زي Telnet (23) أو TR-069 (7547) أو SSH (22) بتتستغل كتير لاختراق راوترات البيت وتغيير الـ DNS.",
+                 "تُستغل منافذ مثل Telnet (23) أو TR-069 (7547) أو SSH (22) بكثرة لاختراق راوترات المنازل وتعديل إعدادات DNS.",
+                 "Ports like Telnet (23), TR-069 (7547) or SSH (22) are frequently abused to take over home routers and hijack DNS."};
+        f.todo = {"ادخل على صفحة الراوتر، واقفل Telnet وSSH والإدارة عن بُعد (Remote Management)، وغيّر باسورد الأدمن.",
+                  "ادخل إلى صفحة إعدادات الراوتر، وأوقف Telnet وSSH والإدارة عن بُعد، وغيّر كلمة مرور المسؤول.",
+                  "Open your router's admin page, disable Telnet, SSH and remote management, and change the admin password."};
+        f.evidence = portEv;
+        f.attack = {"T1133"};
+        out.push_back(f);
+    }
+    if (!r.wifiAuth.empty()) {
+        static const std::regex weakAuth(R"(\b(open|wep|wpa1|wpa-psk|tkip)\b)", std::regex::icase);
+        if (std::regex_search(r.wifiAuth, weakAuth) && r.wifiAuth.find("WPA2") == std::string::npos && r.wifiAuth.find("WPA3") == std::string::npos) {
+            Finding f;
+            f.key = "router-weak-wifi";
+            f.sev = Sev::High;
+            f.title = {"واي فاي البيت شغّال بتشفير ضعيف أو مفتوح", "شبكة الواي فاي تعمل بتشفير ضعيف أو دون حماية", "Current Wi-Fi uses weak or no encryption"};
+            f.why = {"التشفير القديم أو المفتوح بيسمح لأي حد قريب يكسر باسورد الواي فاي أو يشوف اتصالات البيت.",
+                     "يتيح التشفير القديم أو الشبكة المفتوحة لأي شخص قريب اختراق كلمة المرور أو الاطلاع على اتصالات المنزل.",
+                     "Old or open Wi-Fi encryption lets someone nearby crack the password or inspect home network traffic."};
+            f.todo = {"ادخل على إعدادات الواي فاي في الراوتر واختار تشفير WPA2-AES أو WPA3، واقفل WPS.",
+                      "ادخل إلى إعدادات الواي فاي في الراوتر واختر تشفير WPA2-AES أو WPA3، وأوقف ميزة WPS.",
+                      "Open the router's Wi-Fi settings, switch encryption to WPA2-AES or WPA3, and disable WPS."};
+            f.evidence = {"SSID: " + r.wifiName, "Auth: " + r.wifiAuth};
+            f.attack = {"T1040"};
+            out.push_back(f);
+        }
+    }
     return out;
 }
 

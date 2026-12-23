@@ -227,6 +227,7 @@ namespace winrt::HorusShield::implementation
             }
         }
         try { m_baitPath = wide(nlohmann::json::parse(slurp(appDir() / L"bait.json")).value("path", std::string())); } catch (...) {}
+        LoadTrustedDevices();
         m_ready = true;
         ApplyTheme();
         ApplyLanguage();
@@ -306,7 +307,7 @@ namespace winrt::HorusShield::implementation
             tb.ButtonPressedBackgroundColor(m_light ? Windows::UI::Color{ 255, 0xD8, 0xCD, 0xB4 } : Windows::UI::Color{ 255, 0x24, 0x34, 0x54 });
             tb.ButtonPressedForegroundColor(fg);
         }
-        for (auto const& b : { ScanButton(), LinkCheckButton(), MsgCheckButton(), HelpEvidence() }) setGoldHover(b, true, m_light);
+        for (auto const& b : { ScanButton(), NetScanButton(), LinkCheckButton(), MsgCheckButton(), HelpEvidence() }) setGoldHover(b, true, m_light);
     }
 
     void MainWindow::OnThemeToggle(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
@@ -338,9 +339,260 @@ namespace winrt::HorusShield::implementation
     }
 
     void MainWindow::OnTabPc(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(0); }
+    void MainWindow::OnTabNet(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(4); RenderHomeNet(); }
     void MainWindow::OnTabMsg(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(1); }
     void MainWindow::OnTabLink(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(2); }
     void MainWindow::OnTabHelp(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(3); }
+
+    void MainWindow::LoadTrustedDevices()
+    {
+        m_trustedMacs.clear();
+        try
+        {
+            const auto j = nlohmann::json::parse(slurp(appDir() / L"trusted_devices.json"));
+            if (j.is_array()) for (const auto& s : j) if (s.is_string()) m_trustedMacs.insert(s.get<std::string>());
+        }
+        catch (...) {}
+    }
+
+    void MainWindow::SaveTrustedDevices()
+    {
+        std::error_code ec;
+        fs::create_directories(appDir(), ec);
+        nlohmann::json j = nlohmann::json::array();
+        for (const auto& m : m_trustedMacs) j.push_back(m);
+        std::ofstream o(appDir() / L"trusted_devices.json", std::ios::binary | std::ios::trunc);
+        o << j.dump();
+    }
+
+    void MainWindow::OnOpenRouter(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        if (m_routerIp.empty()) return;
+        const std::wstring url = L"http://" + m_routerIp + L"/";
+        ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    }
+
+    void MainWindow::OnNetScan(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        if (m_netBusy) return;
+        m_netBusy = true;
+        NetBusy().IsActive(true);
+        NetScanButton().IsEnabled(false);
+        NetStatus().Text(T(m_lang, horus::ui::S_NetScanning));
+        auto self = get_strong();
+        RunScanner(L"--home-scan", [self](int) {
+            self->m_netBusy = false;
+            self->NetBusy().IsActive(false);
+            self->NetScanButton().IsEnabled(true);
+            self->NetStatus().Text(L"");
+            self->RenderHomeNet();
+        });
+    }
+
+    void MainWindow::RenderHomeNet()
+    {
+        using namespace horus::ui;
+        auto devList = NetDevicesList();
+        devList.Children().Clear();
+        auto rBody = RouterBody();
+        rBody.Children().Clear();
+        m_routerIp.clear();
+
+        nlohmann::json j;
+        bool loaded = false;
+        try
+        {
+            const auto raw = slurp(appDir() / L"home.json");
+            if (!raw.empty()) { j = nlohmann::json::parse(raw); loaded = j.is_object(); }
+        }
+        catch (...) {}
+
+        if (!loaded)
+        {
+            RouterCard().Visibility(Visibility::Collapsed);
+            OpenRouterButton().IsEnabled(false);
+            TextBlock empty;
+            empty.Text(T(m_lang, S_NetEmpty));
+            empty.Foreground(resBrush(L"HorusMutedBrush"));
+            devList.Children().Append(empty);
+            return;
+        }
+
+        // 1. Router Security Card
+        if (j.contains("router") && j["router"].is_object())
+        {
+            const auto& rt = j["router"];
+            const std::string ip = rt.value("ip", std::string());
+            const std::string mac = rt.value("mac", std::string());
+            const std::string vend = rt.value("vendor", std::string());
+            const std::string wifi = rt.value("wifiName", std::string());
+            const std::string auth = rt.value("wifiAuth", std::string());
+            m_routerIp = wide(ip);
+            OpenRouterButton().IsEnabled(!m_routerIp.empty());
+            RouterCard().Visibility(Visibility::Visible);
+            rBody.FlowDirection(m_lang == EN ? FlowDirection::LeftToRight : FlowDirection::RightToLeft);
+
+            TextBlock hdr;
+            hdr.Text(T(m_lang, S_NetRouterTitle));
+            hdr.FontSize(16);
+            hdr.FontWeight(Microsoft::UI::Text::FontWeights::SemiBold());
+            hdr.Foreground(resBrush(L"HorusGoldBrush"));
+            rBody.Children().Append(hdr);
+
+            if (!ip.empty())
+            {
+                TextBlock meta;
+                std::wstring line = bidiLtr(wide(ip));
+                if (!mac.empty()) line += L"  •  " + bidiLtr(wide(mac));
+                if (!vend.empty()) line += L"  •  " + wide(vend);
+                meta.Text(line);
+                meta.FontSize(13);
+                meta.Foreground(resBrush(L"HorusTextBrush"));
+                meta.IsTextSelectionEnabled(true);
+                rBody.Children().Append(meta);
+            }
+            if (!wifi.empty())
+            {
+                TextBlock wf;
+                wf.Text(std::wstring(T(m_lang, S_NetWifi)) + wide(wifi) + (auth.empty() ? L"" : L" (" + wide(auth) + L")"));
+                wf.FontSize(13);
+                wf.Foreground(resBrush(L"HorusText2Brush"));
+                rBody.Children().Append(wf);
+            }
+            if (rt.contains("dns") && rt["dns"].is_array() && !rt["dns"].empty())
+            {
+                std::wstring dnsStr;
+                for (const auto& d : rt["dns"]) if (d.is_string()) dnsStr += (dnsStr.empty() ? L"" : L", ") + wide(d.get<std::string>());
+                TextBlock dt;
+                dt.Text(std::wstring(T(m_lang, S_NetDns)) + bidiLtr(dnsStr));
+                dt.FontSize(12);
+                dt.Foreground(resBrush(L"HorusMutedBrush"));
+                dt.IsTextSelectionEnabled(true);
+                rBody.Children().Append(dt);
+            }
+            if (rt.contains("openPorts") && rt["openPorts"].is_array() && !rt["openPorts"].empty())
+            {
+                std::wstring ps;
+                bool risky = false;
+                for (const auto& p : rt["openPorts"])
+                {
+                    const int pn = p.get<int>();
+                    if (pn == 23 || pn == 7547 || pn == 22) risky = true;
+                    ps += (ps.empty() ? L"" : L", ") + std::to_wstring(pn);
+                }
+                TextBlock pt;
+                pt.Text(std::wstring(T(m_lang, S_NetPorts)) + ps);
+                pt.FontSize(13);
+                pt.Foreground(risky ? resBrush(L"HorusCarnelianBrush") : resBrush(L"HorusText2Brush"));
+                rBody.Children().Append(pt);
+            }
+            else
+            {
+                TextBlock ok;
+                ok.Text(T(m_lang, S_NetNoPorts));
+                ok.FontSize(12);
+                ok.Foreground(resBrush(L"HorusFaienceBrush"));
+                rBody.Children().Append(ok);
+            }
+            if (j.contains("findings") && j["findings"].is_array())
+            {
+                for (const auto& f : j["findings"])
+                {
+                    const auto title = text3(f["title"]);
+                    const auto todo = text3(f["todo"]);
+                    TextBlock ft;
+                    ft.Text(L"⚠ " + title[m_lang] + L" — " + todo[m_lang]);
+                    ft.FontSize(13);
+                    ft.TextWrapping(TextWrapping::Wrap);
+                    ft.Foreground(resBrush(L"HorusCarnelianBrush"));
+                    rBody.Children().Append(ft);
+                }
+            }
+        }
+
+        // 2. Connected Home Wi-Fi Devices Radar
+        if (j.contains("devices") && j["devices"].is_array())
+        {
+            const auto& devs = j["devices"];
+            NetDevicesTitle().Text(std::wstring(T(m_lang, S_NetDevicesTitle)) + L" (" + std::to_wstring(devs.size()) + L")");
+            for (const auto& d : devs)
+            {
+                const std::string ip = d.value("ip", std::string());
+                const std::string mac = d.value("mac", std::string());
+                const std::string vend = d.value("vendor", std::string());
+                const bool isGw = d.value("gateway", false);
+                const bool isCam = d.value("camera", false);
+                const bool trusted = isGw || m_trustedMacs.count(mac) > 0;
+
+                auto accent = isGw ? resBrush(L"HorusGoldBrush")
+                            : isCam ? brush(0xE5, 0xA9, 0x3B)
+                            : trusted ? resBrush(L"HorusFaienceBrush")
+                            : resBrush(L"HorusCarnelianBrush");
+
+                Border card;
+                card.Background(resBrush(L"HorusSurfaceBrush"));
+                card.BorderBrush(accent);
+                card.BorderThickness(ThicknessHelper::FromLengths(4, 0, 0, 0));
+                card.CornerRadius(CornerRadiusHelper::FromUniformRadius(12));
+                card.Padding(ThicknessHelper::FromLengths(14, 10, 14, 10));
+
+                Grid row;
+                row.FlowDirection(m_lang == EN ? FlowDirection::LeftToRight : FlowDirection::RightToLeft);
+                ColumnDefinition c0, c1;
+                c0.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
+                c1.Width(GridLengthHelper::Auto());
+                row.ColumnDefinitions().Append(c0);
+                row.ColumnDefinitions().Append(c1);
+
+                StackPanel info;
+                info.Spacing(3);
+                TextBlock badge;
+                badge.Text(T(m_lang, isGw ? S_NetRouterBadge : isCam ? S_NetCameraBadge : trusted ? S_NetTrustedBadge : S_NetUnknownBadge));
+                badge.FontSize(11);
+                badge.FontWeight(Microsoft::UI::Text::FontWeights::SemiBold());
+                badge.Foreground(accent);
+                TextBlock main;
+                main.Text(bidiLtr(wide(ip)) + L"   •   " + bidiLtr(wide(mac)));
+                main.FontSize(14);
+                main.FontWeight(Microsoft::UI::Text::FontWeights::SemiBold());
+                main.Foreground(resBrush(L"HorusTextBrush"));
+                main.IsTextSelectionEnabled(true);
+                info.Children().Append(badge);
+                info.Children().Append(main);
+                if (!vend.empty())
+                {
+                    TextBlock vt;
+                    vt.Text(wide(vend));
+                    vt.FontSize(12);
+                    vt.Foreground(resBrush(L"HorusMutedBrush"));
+                    info.Children().Append(vt);
+                }
+                Grid::SetColumn(info, 0);
+                row.Children().Append(info);
+
+                if (!isGw && !mac.empty())
+                {
+                    Button tb;
+                    tb.Content(box_value(T(m_lang, trusted ? S_NetUntrustBtn : S_NetTrustBtn)));
+                    tb.Style(Application::Current().Resources().Lookup(box_value(L"SecondaryLapisButtonStyle")).as<Style>());
+                    tb.Padding(ThicknessHelper::FromLengths(12, 6, 12, 6));
+                    tb.FontSize(12);
+                    tb.VerticalAlignment(VerticalAlignment::Center);
+                    auto self = get_strong();
+                    tb.Click([self, mac, trusted](IInspectable const&, RoutedEventArgs const&) {
+                        if (trusted) self->m_trustedMacs.erase(mac);
+                        else self->m_trustedMacs.insert(mac);
+                        self->SaveTrustedDevices();
+                        self->RenderHomeNet();
+                    });
+                    Grid::SetColumn(tb, 1);
+                    row.Children().Append(tb);
+                }
+                card.Child(row);
+                devList.Children().Append(card);
+            }
+        }
+    }
 
     void MainWindow::OnGuard(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
     {
@@ -650,6 +902,7 @@ namespace winrt::HorusShield::implementation
         MsgPage().Visibility(page == 1 ? Visibility::Visible : Visibility::Collapsed);
         LinkPage().Visibility(page == 2 ? Visibility::Visible : Visibility::Collapsed);
         HelpPage().Visibility(page == 3 ? Visibility::Visible : Visibility::Collapsed);
+        NetPage().Visibility(page == 4 ? Visibility::Visible : Visibility::Collapsed);
         // the open tab in Electrum Gold with full hover/pressed contrast, the others in Lapis
         auto res = Application::Current().Resources();
         auto activeStyle = res.Lookup(box_value(L"PrimaryGoldButtonStyle")).as<Style>();
@@ -660,6 +913,7 @@ namespace winrt::HorusShield::implementation
             b.CornerRadius(CornerRadiusHelper::FromUniformRadius(18));
         };
         paint(TabPc(), page == 0);
+        paint(TabNet(), page == 4);
         paint(TabMsg(), page == 1);
         paint(TabLink(), page == 2);
         paint(TabHelp(), page == 3);
@@ -1085,6 +1339,13 @@ namespace winrt::HorusShield::implementation
         ScoreOf().Text(T(m_lang, S_ScoreOf));
         FindingsTitle().Text(T(m_lang, S_Findings));
         TabPc().Content(box_value(T(m_lang, S_TabPc)));
+        TabNet().Content(box_value(T(m_lang, S_TabNet)));
+        NetIntro().Text(T(m_lang, S_NetIntro));
+        NetScanButton().Content(box_value(T(m_lang, S_NetScan)));
+        OpenRouterButton().Content(box_value(T(m_lang, S_NetOpenRouter)));
+        RouterGuideBox().Header(box_value(T(m_lang, S_NetGuideHeader)));
+        RouterGuideSteps().Text(T(m_lang, S_NetGuideSteps));
+        NetDevicesTitle().Text(T(m_lang, S_NetDevicesTitle));
         TabMsg().Content(box_value(T(m_lang, S_TabMsg)));
         MsgIntro().Text(T(m_lang, S_MsgIntro));
         MsgBox().PlaceholderText(T(m_lang, S_MsgPlaceholder));
@@ -1130,6 +1391,7 @@ namespace winrt::HorusShield::implementation
         RenderLink();
         Render();
         RenderMessage();
+        RenderHomeNet();
     }
 
     void MainWindow::Render()

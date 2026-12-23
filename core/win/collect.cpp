@@ -23,10 +23,12 @@
 #include <mscat.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <ctime>
 #include <regex>
 #include <sstream>
+#include <thread>
 #include <nlohmann/json.hpp>
 #include <cstdio>
 #include <cstdlib>
@@ -38,8 +40,10 @@
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "bcrypt.lib")
 #pragma comment(lib, "crypt32.lib")
+#pragma comment(lib, "iphlpapi.lib")
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "wintrust.lib")
+#pragma comment(lib, "ws2_32.lib")
 #pragma comment(lib, "taskschd.lib")
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "oleaut32.lib")
@@ -939,6 +943,130 @@ std::vector<horus::home::Device> homeDevices() {
         FreeMibTable(nt);
     }
     return out;
+}
+
+HomeSnapshot scanHomeActive(const horus::intel::Pack& pack) {
+    HomeSnapshot snap;
+    auto isPrivateV4 = [](uint32_t hostOrder) {
+        const uint8_t a = static_cast<uint8_t>((hostOrder >> 24) & 0xFF);
+        const uint8_t b = static_cast<uint8_t>((hostOrder >> 16) & 0xFF);
+        return a == 10 || (a == 192 && b == 168) || (a == 172 && b >= 16 && b <= 31);
+    };
+    // 1. Find default IPv4 gateway
+    std::string gwIp;
+    uint32_t gwHost = 0;
+    PMIB_IPFORWARD_TABLE2 rt = nullptr;
+    if (GetIpForwardTable2(AF_INET, &rt) == NO_ERROR) {
+        for (ULONG i = 0; i < rt->NumEntries; ++i) {
+            const auto& r = rt->Table[i];
+            if (r.DestinationPrefix.PrefixLength != 0) continue;
+            const uint32_t h = ntohl(r.NextHop.Ipv4.sin_addr.s_addr);
+            if (h == 0) continue;
+            char ip[32];
+            inet_ntop(AF_INET, &r.NextHop.Ipv4.sin_addr, ip, sizeof ip);
+            gwIp = ip;
+            gwHost = h;
+            if (isPrivateV4(h)) break;
+        }
+        FreeMibTable(rt);
+    }
+
+    // 2. Bounded parallel SendARP sweep across gateway's /24 private subnet (strictly local LAN only)
+    if (!gwIp.empty() && isPrivateV4(gwHost)) {
+        const uint32_t netBase = gwHost & 0xFFFFFF00u;
+        std::atomic<int> nextHost{1};
+        std::vector<std::thread> workers;
+        for (int t = 0; t < 16; ++t) {
+            workers.emplace_back([&]() {
+                for (;;) {
+                    const int h = nextHost.fetch_add(1);
+                    if (h > 254) break;
+                    IPAddr dest = htonl(netBase | static_cast<uint32_t>(h));
+                    ULONG mac[2] = {};
+                    ULONG len = 6;
+                    SendARP(dest, 0, mac, &len);
+                }
+            });
+        }
+        for (auto& w : workers) w.join();
+    }
+
+    // 3. Read refreshed neighbour table and identify router
+    snap.devices = homeDevices();
+    snap.router.ip = gwIp;
+    for (const auto& d : snap.devices) {
+        if (d.gateway || (!gwIp.empty() && d.ip == gwIp)) {
+            snap.router.ip = d.ip;
+            snap.router.mac = horus::home::normalizeMac(d.mac);
+            snap.router.vendor = horus::home::vendor(d.mac, pack);
+            break;
+        }
+    }
+
+    // 4. Read active DNS servers & connected Wi-Fi (if on Wi-Fi)
+    const auto ns = netState();
+    snap.router.dns = ns.dnsServers;
+    // Active Wi-Fi interface query via WLAN API (best effort; absent on Ethernet/servers)
+    {
+        DWORD ver = 0;
+        HANDLE wl = nullptr;
+        if (WlanOpenHandle(2, nullptr, &ver, &wl) == ERROR_SUCCESS) {
+            PWLAN_INTERFACE_INFO_LIST il = nullptr;
+            if (WlanEnumInterfaces(wl, nullptr, &il) == ERROR_SUCCESS && il) {
+                for (DWORD i = 0; i < il->dwNumberOfItems; ++i) {
+                    if (il->InterfaceInfo[i].isState != wlan_interface_state_connected) continue;
+                    DWORD sz = 0;
+                    PWLAN_CONNECTION_ATTRIBUTES attr = nullptr;
+                    if (WlanQueryInterface(wl, &il->InterfaceInfo[i].InterfaceGuid, wlan_intf_opcode_current_connection, nullptr, &sz, reinterpret_cast<PVOID*>(&attr), nullptr) == ERROR_SUCCESS && attr) {
+                        const auto& ssid = attr->wlanAssociationAttributes.dot11Ssid;
+                        snap.router.wifiName.assign(reinterpret_cast<const char*>(ssid.ucSSID), ssid.uSSIDLength);
+                        const auto auth = attr->wlanSecurityAttributes.dot11AuthAlgorithm;
+                        snap.router.wifiAuth = auth == DOT11_AUTH_ALGO_80211_OPEN ? "Open"
+                                             : auth == DOT11_AUTH_ALGO_80211_SHARED_KEY ? "WEP"
+                                             : auth == DOT11_AUTH_ALGO_WPA || auth == DOT11_AUTH_ALGO_WPA_PSK ? "WPA-PSK"
+                                             : auth == DOT11_AUTH_ALGO_RSNA || auth == DOT11_AUTH_ALGO_RSNA_PSK ? "WPA2-Personal"
+                                             : "WPA3/Modern";
+                        WlanFreeMemory(attr);
+                        break;
+                    }
+                }
+                WlanFreeMemory(il);
+            }
+            WlanCloseHandle(wl, nullptr);
+        }
+    }
+
+    // 5. Probe private gateway IP only for exposed router management ports (non-blocking 350ms timeout)
+    if (!snap.router.ip.empty() && isPrivateV4(gwHost)) {
+        WSADATA wsa{};
+        const bool wsaOk = WSAStartup(MAKEWORD(2, 2), &wsa) == 0;
+        if (wsaOk) {
+            for (int port : {22, 23, 80, 443, 7547}) {
+                SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+                if (s == INVALID_SOCKET) continue;
+                u_long nb = 1;
+                ioctlsocket(s, FIONBIO, &nb);
+                sockaddr_in sa{};
+                sa.sin_family = AF_INET;
+                sa.sin_port = htons(static_cast<u_short>(port));
+                inet_pton(AF_INET, snap.router.ip.c_str(), &sa.sin_addr);
+                connect(s, reinterpret_cast<sockaddr*>(&sa), sizeof sa);
+                fd_set wfds;
+                FD_ZERO(&wfds);
+                FD_SET(s, &wfds);
+                timeval tv{0, 350000};
+                if (select(0, nullptr, &wfds, nullptr, &tv) > 0) {
+                    int err = 0;
+                    int len = sizeof err;
+                    if (getsockopt(s, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&err), &len) == 0 && err == 0)
+                        snap.router.openPorts.push_back(port);
+                }
+                closesocket(s);
+            }
+            WSACleanup();
+        }
+    }
+    return snap;
 }
 
 namespace {

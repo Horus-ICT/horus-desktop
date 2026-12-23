@@ -131,6 +131,40 @@ int main(int argc, char** argv) {
             std::printf("{\"placed\":%s,\"path\":%s}\n", p.empty() ? "false" : "true", nlohmann::json(p).dump().c_str());
             return p.empty() ? 1 : 0;
         }
+        else if (std::strcmp(argv[i], "--home-scan") == 0) {
+            const auto pack = horus::win::intel::loadCached();
+            const auto snap = horus::win::scanHomeActive(pack);
+            const auto rFindings = horus::home::auditRouter(snap.router);
+            nlohmann::json devs = nlohmann::json::array();
+            for (const auto& d : snap.devices) {
+                const std::string mac = horus::home::normalizeMac(d.mac);
+                const std::string v = horus::home::vendor(d.mac, pack);
+                devs.push_back({{"ip", d.ip}, {"mac", mac.empty() ? d.mac : mac}, {"vendor", v},
+                                {"gateway", d.gateway}, {"camera", horus::home::isCameraVendor(v)}});
+            }
+            nlohmann::json findings = nlohmann::json::array();
+            for (const auto& f : rFindings) {
+                const char* sv = f.sev == horus::Sev::Crit ? "crit" : f.sev == horus::Sev::High ? "high" : f.sev == horus::Sev::Med ? "med" : "low";
+                findings.push_back({{"key", f.key}, {"sev", sv},
+                                    {"title", {{"eg", f.title.eg}, {"ar", f.title.ar}, {"en", f.title.en}}},
+                                    {"why", {{"eg", f.why.eg}, {"ar", f.why.ar}, {"en", f.why.en}}},
+                                    {"todo", {{"eg", f.todo.eg}, {"ar", f.todo.ar}, {"en", f.todo.en}}},
+                                    {"evidence", f.evidence}});
+            }
+            nlohmann::json out = {
+                {"router", {{"ip", snap.router.ip}, {"mac", snap.router.mac}, {"vendor", snap.router.vendor},
+                            {"openPorts", snap.router.openPorts}, {"dns", snap.router.dns},
+                            {"wifiName", snap.router.wifiName}, {"wifiAuth", snap.router.wifiAuth}}},
+                {"devices", devs},
+                {"findings", findings}
+            };
+            const std::string text = out.dump();
+            std::error_code ec;
+            stdfs::create_directories(appDir(), ec);
+            { std::ofstream o(appDir() / L"home.json", std::ios::binary | std::ios::trunc); o << text; }
+            std::printf("%s\n", text.c_str());
+            return 0;
+        }
         else if (std::strcmp(argv[i], "--kids") == 0) kidsMode = true;   // this is a child's PC: add kids mode's checks
         else if (std::strcmp(argv[i], "--usb-root") == 0 && i + 1 < argc) usbRoot = argv[++i];   // CI: a folder judged as if it were a flash drive
         else if (std::strcmp(argv[i], "--check-link") == 0 && i + 1 < argc) checkLink = argv[++i];   // judged offline, nothing opened or sent

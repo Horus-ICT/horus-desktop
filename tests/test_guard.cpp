@@ -65,6 +65,18 @@ int main() {
         CHECK(as.size() == 2 && as[0].key == "remote:admin from LAPTOP-X" && as[1].key == "c2" && as[1].sev == Sev::Crit && spoken(as));
         CHECK(guard::compare(now, now).empty());
     }
+    // ARP spoofing (gateway MAC changes suddenly) and a new device joining home Wi-Fi
+    {
+        auto b = base;
+        b.gatewayIp = "192.168.1.1";
+        b.gatewayMac = "00:1E:10:00:00:01";
+        b.lanDevices["00:1E:10:00:00:01"] = "192.168.1.1";
+        auto now = b;
+        now.gatewayMac = "DE:AD:BE:EF:00:02";
+        now.lanDevices["AA:BB:CC:DD:EE:FF"] = "192.168.1.44";
+        const auto as = guard::compare(b, now);
+        CHECK(as.size() == 2 && as[0].key == "arp-spoof" && as[0].sev == Sev::Crit && as[1].key == "lan-new:AA:BB:CC:DD:EE:FF" && as[1].sev == Sev::Low && spoken(as));
+    }
     std::printf("%d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }
