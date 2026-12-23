@@ -73,6 +73,29 @@ namespace
     SolidColorBrush brush(uint8_t r, uint8_t g, uint8_t b) { return SolidColorBrush(Windows::UI::Color{ 255, r, g, b }); }
     /** Wraps an LTR URL or Windows path in Unicode LRI/PDI so RTL Arabic text never scrambles slashes or colons. */
     std::wstring bidiLtr(std::wstring const& s) { return L"\u2066" + s + L"\u2069"; }
+    /** Sets explicit Electrum Gold or Lapis hover/pressed brushes on a Button's own ResourceDictionary (WinUI 3 safe). */
+    void setGoldHover(Button const& b, bool gold)
+    {
+        auto r = b.Resources();
+        if (gold)
+        {
+            r.Insert(box_value(L"ButtonBackgroundPointerOver"), brush(0xF0, 0xD2, 0x89));
+            r.Insert(box_value(L"ButtonBackgroundPressed"), brush(0xC9, 0x9D, 0x3B));
+            r.Insert(box_value(L"ButtonForegroundPointerOver"), brush(0x16, 0x11, 0x05));
+            r.Insert(box_value(L"ButtonForegroundPressed"), brush(0x16, 0x11, 0x05));
+            r.Insert(box_value(L"ButtonBorderBrushPointerOver"), brush(0xF0, 0xD2, 0x89));
+            r.Insert(box_value(L"ButtonBorderBrushPressed"), brush(0xC9, 0x9D, 0x3B));
+        }
+        else
+        {
+            r.Remove(box_value(L"ButtonBackgroundPointerOver"));
+            r.Remove(box_value(L"ButtonBackgroundPressed"));
+            r.Remove(box_value(L"ButtonForegroundPointerOver"));
+            r.Remove(box_value(L"ButtonForegroundPressed"));
+            r.Remove(box_value(L"ButtonBorderBrushPointerOver"));
+            r.Remove(box_value(L"ButtonBorderBrushPressed"));
+        }
+    }
 
     /** The newest report horus-scan.exe saved (it keeps the newest 12). */
     HorusShield::implementation::Report loadNewest()
@@ -144,6 +167,7 @@ namespace winrt::HorusShield::implementation
                 tb.ButtonPressedForegroundColor(fg);
             }
         }
+        for (auto const& b : { ScanButton(), LinkCheckButton(), MsgCheckButton(), HelpEvidence() }) setGoldHover(b, true);
 
         // the saved language, else Egyptian Arabic on an Arabic Windows and English otherwise (as the Android app)
         m_lang = (PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_ARABIC) ? horus::ui::EG : horus::ui::EN;
@@ -434,6 +458,7 @@ namespace winrt::HorusShield::implementation
         auto idleStyle = res.Lookup(box_value(L"SecondaryLapisButtonStyle")).as<Style>();
         auto paint = [&](Button const& b, bool on) {
             b.Style(on ? activeStyle : idleStyle);
+            setGoldHover(b, on);
             b.CornerRadius(CornerRadiusHelper::FromUniformRadius(18));
         };
         paint(TabPc(), page == 0);

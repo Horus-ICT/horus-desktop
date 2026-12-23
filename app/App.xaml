@@ -41,7 +41,15 @@
             <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="{StaticResource HorusGoldColor}" />
             <SolidColorBrush x:Key="ComboBoxBorderBrushFocused" Color="{StaticResource HorusGoldColor}" />
 
-            <!-- Primary Electrum Gold CTA button with readable hover & pressed contrast -->
+            <!-- Default button hover/pressed in Lapis + Electrum border -->
+            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#FF213358" />
+            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#FF162440" />
+            <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#FFF1F4F9" />
+            <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#FFF1F4F9" />
+            <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#FFE6C16C" />
+            <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#FFC99D3B" />
+
+            <!-- Primary Electrum Gold CTA button (hover/pressed brushes attached on button Resources in code-behind) -->
             <Style x:Key="PrimaryGoldButtonStyle" TargetType="Button">
                 <Setter Property="Background" Value="{StaticResource HorusGoldBrush}" />
                 <Setter Property="Foreground" Value="{StaticResource HorusOnGoldBrush}" />
@@ -49,16 +57,6 @@
                 <Setter Property="BorderThickness" Value="1" />
                 <Setter Property="CornerRadius" Value="10" />
                 <Setter Property="FontWeight" Value="SemiBold" />
-                <Setter Property="Resources">
-                    <ResourceDictionary>
-                        <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#FFF0D289" />
-                        <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#FFC99D3B" />
-                        <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#FF161105" />
-                        <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#FF161105" />
-                        <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#FFF0D289" />
-                        <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#FFC99D3B" />
-                    </ResourceDictionary>
-                </Setter>
             </Style>
 
             <!-- Secondary subtle Lapis button -->
@@ -68,16 +66,6 @@
                 <Setter Property="BorderBrush" Value="{StaticResource HorusBorderBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
                 <Setter Property="CornerRadius" Value="10" />
-                <Setter Property="Resources">
-                    <ResourceDictionary>
-                        <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#FF213358" />
-                        <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#FF162440" />
-                        <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#FFF1F4F9" />
-                        <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#FFF1F4F9" />
-                        <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#FFE6C16C" />
-                        <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#FFC99D3B" />
-                    </ResourceDictionary>
-                </Setter>
             </Style>
         </ResourceDictionary>
     </Application.Resources>
