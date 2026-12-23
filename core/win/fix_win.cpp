@@ -330,12 +330,98 @@ FixResult applyHardening(const std::string& action) {
         r.ok = runPs(L"Set-MpPreference -EnableControlledFolderAccess Enabled");
     } else if (action == "disable-cfa") {
         r.ok = runPs(L"Set-MpPreference -EnableControlledFolderAccess Disabled");
+    } else if (action == "enable-lsa-ppl") {
+        r.ok = setRegDword(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Lsa", L"RunAsPPL", 1);
+    } else if (action == "enable-driver-blocklist") {
+        r.ok = setRegDword(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\CI\\Config", L"VulnerableDriverBlocklistEnable", 1);
+    } else if (action == "disable-llmnr") {
+        r.ok = setRegDword(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Policies\\Microsoft\\Windows NT\\DNSClient", L"EnableMulticast", 0);
+    } else if (action == "disable-webclient") {
+        r.ok = setRegDword(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Services\\WebClient", L"Start", 4);
+    } else if (action == "block-wsh") {
+        r.ok = setRegDword(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows Script Host\\Settings", L"Enabled", 0);
+    } else if (action == "enable-smb-signing") {
+        r.ok = setRegDword(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters", L"RequireSecuritySignature", 1);
     } else {
         r.why = "unknown hardening action";
         return r;
     }
     if (!r.ok) r.why = "hardening failed (administrator rights required)";
     return r;
+}
+
+std::string winPostureJson() {
+    auto readDword = [](HKEY root, const wchar_t* sub, const wchar_t* valName, DWORD& out) -> bool {
+        DWORD sz = sizeof(DWORD);
+        return RegGetValueW(root, sub, valName, RRF_RT_REG_DWORD | RRF_SUBKEY_WOW6464KEY, nullptr, &out, &sz) == ERROR_SUCCESS;
+    };
+    auto readStr = [](HKEY root, const wchar_t* sub, const wchar_t* valName) -> std::string {
+        wchar_t buf[256] = {};
+        DWORD sz = sizeof(buf);
+        if (RegGetValueW(root, sub, valName, RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY, nullptr, buf, &sz) != ERROR_SUCCESS) return {};
+        int n = WideCharToMultiByte(CP_UTF8, 0, buf, -1, nullptr, 0, nullptr, nullptr);
+        if (n <= 1) return {};
+        std::string s(static_cast<size_t>(n - 1), '\0');
+        WideCharToMultiByte(CP_UTF8, 0, buf, -1, s.data(), n, nullptr, nullptr);
+        return s;
+    };
+
+    DWORD v = 0;
+    const std::string buildStr = readStr(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"CurrentBuildNumber");
+    const std::string dispVer = readStr(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"DisplayVersion");
+    DWORD ubr = 0;
+    readDword(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"UBR", ubr);
+    const int buildNum = buildStr.empty() ? 0 : std::atoi(buildStr.c_str());
+    const bool win10Eol = (buildNum > 0 && buildNum < 22000);
+
+    struct Check { const char* id; bool ok; const char* action; };
+    std::vector<Check> checks;
+
+    bool rdpOff = readDword(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Terminal Server", L"fDenyTSConnections", v) ? (v != 0) : true;
+    checks.push_back({"rdp", rdpOff, "disable-rdp"});
+
+    bool smb1Off = readDword(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters", L"SMB1", v) ? (v == 0) : true;
+    checks.push_back({"smbv1", smb1Off, "disable-smbv1"});
+
+    bool smbSign = readDword(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters", L"RequireSecuritySignature", v) && v == 1;
+    checks.push_back({"smb_signing", smbSign, "enable-smb-signing"});
+
+    bool lsaPpl = readDword(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Lsa", L"RunAsPPL", v) && (v == 1 || v == 2);
+    checks.push_back({"lsa_ppl", lsaPpl, "enable-lsa-ppl"});
+
+    bool drvBlk = readDword(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\CI\\Config", L"VulnerableDriverBlocklistEnable", v) && v == 1;
+    checks.push_back({"driver_blocklist", drvBlk, "enable-driver-blocklist"});
+
+    bool hvciOn = readDword(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\HypervisorEnforcedCodeIntegrity", L"Enabled", v) && v == 1;
+    checks.push_back({"hvci", hvciOn, ""});
+
+    bool llmnrOff = readDword(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Policies\\Microsoft\\Windows NT\\DNSClient", L"EnableMulticast", v) && v == 0;
+    checks.push_back({"llmnr", llmnrOff, "disable-llmnr"});
+
+    bool webCliOff = readDword(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Services\\WebClient", L"Start", v) ? (v == 4) : true;
+    checks.push_back({"webclient", webCliOff, "disable-webclient"});
+
+    bool wshOff = readDword(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows Script Host\\Settings", L"Enabled", v) && v == 0;
+    checks.push_back({"wsh", wshOff, "block-wsh"});
+
+    bool cfaOn = readDword(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows Defender\\Windows Defender Exploit Guard\\Controlled Folder Access", L"EnableControlledFolderAccess", v) && v == 1;
+    checks.push_back({"cfa", cfaOn, "enable-cfa"});
+
+    int score = 0;
+    nlohmann::json arr = nlohmann::json::array();
+    for (const auto& c : checks) {
+        if (c.ok) ++score;
+        arr.push_back({{"id", c.id}, {"ok", c.ok}, {"action", c.action}});
+    }
+    nlohmann::json out = {
+        {"score", score},
+        {"total", static_cast<int>(checks.size())},
+        {"build", buildStr + (ubr ? "." + std::to_string(ubr) : "")},
+        {"displayVersion", dispVer},
+        {"win10Eol", win10Eol},
+        {"checks", arr}
+    };
+    return out.dump();
 }
 
 }  // namespace horus::win

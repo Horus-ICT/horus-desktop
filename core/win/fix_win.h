@@ -24,7 +24,9 @@ std::string journalJson();
 FixResult blockAppFirewall(const std::wstring& exePath, bool block);
 /** Applies a safe DNS preset ("family" 1.1.1.3, "security" 9.9.9.9, or "dhcp" automatic) to active IPv4 adapters. Requires administrator rights. */
 FixResult setSafeDns(const std::string& preset);
-/** Applies an allowlisted Windows hardening action ("disable-rdp", "enable-rdp", "disable-smbv1", "enable-pua", "enable-cfa", "disable-cfa"). Requires admin. */
+/** Applies an allowlisted Windows hardening action (rdp, smbv1, pua, cfa, lsa-ppl, driver-blocklist, llmnr, webclient, wsh, smb-signing). Requires admin. */
 FixResult applyHardening(const std::string& action);
+/** Read-only audit of 10 Windows 10/11 zero-day attack-surface mitigations and OS build/EOL state (returns JSON). */
+std::string winPostureJson();
 
 }  // namespace horus::win

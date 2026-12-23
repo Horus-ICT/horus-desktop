@@ -710,7 +710,110 @@ namespace winrt::HorusShield::implementation
             self->HardenPuaBtn().IsEnabled(true);
             self->HardenStatus().Foreground(code == 0 ? resBrush(L"HorusFaienceBrush") : resBrush(L"HorusCarnelianBrush"));
             self->HardenStatus().Text(T(self->m_lang, code == 0 ? S_HardenOk : S_HardenFail));
+            if (code == 0)
+            {
+                self->RunScanner(L"--posture", [self](int) { self->RenderPosture(); });
+            }
         }, true);
+    }
+
+    void MainWindow::OnPostureScan(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        PostureScanBtn().IsEnabled(false);
+        PostureBusy().IsActive(true);
+        auto self = get_strong();
+        RunScanner(L"--posture", [self](int) {
+            self->PostureScanBtn().IsEnabled(true);
+            self->PostureBusy().IsActive(false);
+            self->RenderPosture();
+        });
+    }
+
+    void MainWindow::RenderPosture()
+    {
+        using namespace horus::ui;
+        auto list = PostureList();
+        list.Children().Clear();
+        nlohmann::json j;
+        try
+        {
+            const auto raw = slurp(appDir() / L"posture.json");
+            if (!raw.empty()) j = nlohmann::json::parse(raw);
+        }
+        catch (...) {}
+        if (!j.is_object() || !j.contains("checks") || !j["checks"].is_array())
+        {
+            PostureScoreText().Text(L"");
+            return;
+        }
+        const int score = j.value("score", 0);
+        const int total = j.value("total", 10);
+        const std::string build = j.value("build", std::string());
+        const bool win10Eol = j.value("win10Eol", false);
+        std::wstring hdr = std::wstring(T(m_lang, S_PostureScore)) + std::to_wstring(score) + L" / " + std::to_wstring(total);
+        if (!build.empty()) hdr += L"  (Build " + wide(build) + L")";
+        if (win10Eol) hdr += L"\n" + std::wstring(T(m_lang, S_PostureWin10Eol));
+        PostureScoreText().Text(hdr);
+        PostureScoreText().Foreground(win10Eol || score < 6 ? resBrush(L"HorusCarnelianBrush") : resBrush(L"HorusFaienceBrush"));
+
+        auto labelFor = [&](const std::string& id) -> const wchar_t* {
+            if (id == "rdp") return T(m_lang, S_PostureRdp);
+            if (id == "smbv1") return T(m_lang, S_PostureSmb1);
+            if (id == "smb_signing") return T(m_lang, S_PostureSmbSign);
+            if (id == "lsa_ppl") return T(m_lang, S_PostureLsa);
+            if (id == "driver_blocklist") return T(m_lang, S_PostureDrvBlk);
+            if (id == "hvci") return T(m_lang, S_PostureHvci);
+            if (id == "llmnr") return T(m_lang, S_PostureLlmnr);
+            if (id == "webclient") return T(m_lang, S_PostureWebCli);
+            if (id == "wsh") return T(m_lang, S_PostureWsh);
+            if (id == "cfa") return T(m_lang, S_PostureCfa);
+            return L"";
+        };
+
+        for (const auto& c : j["checks"])
+        {
+            const std::string id = c.value("id", std::string());
+            const bool ok = c.value("ok", false);
+            const std::string action = c.value("action", std::string());
+
+            Border card;
+            card.Background(resBrush(L"HorusSurfaceBrush"));
+            card.BorderBrush(ok ? resBrush(L"HorusFaienceBrush") : resBrush(L"HorusCarnelianBrush"));
+            card.BorderThickness(ThicknessHelper::FromLengths(3, 0, 0, 0));
+            card.CornerRadius(CornerRadiusHelper::FromUniformRadius(8));
+            card.Padding(ThicknessHelper::FromLengths(10, 6, 10, 6));
+
+            Grid row;
+            ColumnDefinition c0; c0.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
+            ColumnDefinition c1; c1.Width(GridLengthHelper::Auto());
+            row.ColumnDefinitions().Append(c0);
+            row.ColumnDefinitions().Append(c1);
+
+            TextBlock lbl;
+            lbl.Text(std::wstring(labelFor(id)) + L"  •  " + T(m_lang, ok ? S_PostureOk : S_PostureWeak));
+            lbl.FontSize(12);
+            lbl.TextWrapping(TextWrapping::Wrap);
+            lbl.Foreground(ok ? resBrush(L"HorusTextBrush") : resBrush(L"HorusCarnelianBrush"));
+            lbl.VerticalAlignment(VerticalAlignment::Center);
+            row.Children().Append(lbl);
+
+            if (!ok && !action.empty())
+            {
+                Button fixBtn;
+                fixBtn.Content(box_value(T(m_lang, S_PostureFixBtn)));
+                fixBtn.FontSize(11);
+                fixBtn.Padding(ThicknessHelper::FromLengths(10, 4, 10, 4));
+                Grid::SetColumn(fixBtn, 1);
+                auto self = get_strong();
+                std::wstring wact = wide(action);
+                fixBtn.Click([self, wact](IInspectable const&, RoutedEventArgs const&) {
+                    self->ApplyHardeningAction(wact);
+                });
+                row.Children().Append(fixBtn);
+            }
+            card.Child(row);
+            list.Children().Append(card);
+        }
     }
 
     void MainWindow::OnCheckUpdate(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
@@ -1783,6 +1886,7 @@ namespace winrt::HorusShield::implementation
         HardenSmbBtn().Content(box_value(T(m_lang, S_HardenSmbBtn)));
         HardenCfaBtn().Content(box_value(T(m_lang, S_HardenCfaBtn)));
         HardenPuaBtn().Content(box_value(T(m_lang, S_HardenPuaBtn)));
+        PostureScanBtn().Content(box_value(T(m_lang, S_PostureBtn)));
         UpdateButton().Content(box_value(T(m_lang, S_UpdateBtn)));
         UpdateCloseBtn().Content(box_value(T(m_lang, S_UpdateClose)));
         TabHelp().Content(box_value(T(m_lang, S_TabHelp)));
@@ -1799,6 +1903,7 @@ namespace winrt::HorusShield::implementation
         RenderGuardLog();
         RenderFileScan();
         RenderUpdateBanner();
+        RenderPosture();
         LinkOnline().Header(box_value(T(m_lang, S_LinkOnline)));
         // the switches' own On/Off words follow the chosen language (Windows would show its own, often English)
         for (auto sw : { LinkOnline(), KidsSwitch(), GuardSwitch() })

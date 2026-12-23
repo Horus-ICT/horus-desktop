@@ -241,6 +241,14 @@ int main(int argc, char** argv) {
             std::printf("%s\n", fixJson(r).c_str());
             return r.ok ? 0 : 1;
         }
+        else if (std::strcmp(argv[i], "--posture") == 0) {
+            const std::string text = horus::win::winPostureJson();
+            std::error_code ec;
+            stdfs::create_directories(appDir(), ec);
+            { std::ofstream o(appDir() / L"posture.json", std::ios::binary | std::ios::trunc); o << text; }
+            std::printf("%s\n", text.c_str());
+            return 0;
+        }
         else if (std::strcmp(argv[i], "--scan-file") == 0 && i + 1 < argc) {
             const std::wstring wpath = warg(i + 1);
             const std::string path = u8(wpath);
