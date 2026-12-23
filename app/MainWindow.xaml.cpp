@@ -434,13 +434,13 @@ namespace winrt::HorusShield::implementation
         using namespace horus::ui;
         BaitButton().IsEnabled(true);
         BaitText().Text(m_baitFailed ? std::wstring(T(m_lang, S_BaitFailed))
-                        : !m_baitPath.empty() ? std::wstring(T(m_lang, S_BaitPlaced)) + bidiLtr(m_baitPath)
+                        : !m_baitPath.empty() ? std::wstring(T(m_lang, S_BaitPlaced)) + m_baitPath
                         : std::wstring(T(m_lang, S_BaitText)));
         HelpBusy().IsActive(m_helpBusy);
         HelpEvidence().IsEnabled(!m_helpBusy);
         HelpOpen().IsEnabled(m_helpState == 1);
         HelpStatus().Text(m_helpBusy ? std::wstring(T(m_lang, S_HelpWorking))
-                          : m_helpState == 1 ? std::wstring(T(m_lang, S_HelpDone)) + bidiLtr(m_evidence)
+                          : m_helpState == 1 ? std::wstring(T(m_lang, S_HelpDone)) + m_evidence
                           : m_helpState == 2 ? std::wstring(T(m_lang, S_HelpFailed)) : std::wstring());
     }
 
