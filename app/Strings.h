@@ -22,6 +22,9 @@ enum S {
     S_FixConfirm, S_FixCancel, S_FixDone, S_FixDoneRp, S_FixFailed, S_FixUndo, S_FixUndone,
     S_QrButton, S_QrNone, S_QrBadImage, S_QrFrom, S_QrWifi, S_QrWifiOpen, S_QrPhone, S_QrSms, S_QrEmail, S_QrApp, S_QrText, S_QrPictures,
     S_MsgCheckLink, S_QrCheckMsg,
+    S_FilterAll, S_FilterHigh, S_FilterMed, S_FilterLow, S_FilterEmpty,
+    S_GuardLogTitle, S_GuardLogEmpty, S_GuardLogRefresh,
+    S_CompHelpBtn, S_MsgPaste, S_LinkClear,
     S_Count
 };
 
@@ -160,6 +163,17 @@ inline const wchar_t* const kStrings[S_Count][3] = {
     /* S_QrPictures */ {L"صور", L"صور", L"Pictures"},
     /* S_MsgCheckLink */ {L"افحص الرابط ده", L"افحص هذا الرابط", L"Check this link"},
     /* S_QrCheckMsg */ {L"افحصها كرسالة", L"افحصها كرسالة", L"Check as message"},
+    /* S_FilterAll */ {L"الكل", L"الكل", L"All"},
+    /* S_FilterHigh */ {L"خطير", L"خطير", L"Critical & High"},
+    /* S_FilterMed */ {L"متوسط", L"متوسط", L"Medium"},
+    /* S_FilterLow */ {L"بسيط", L"منخفض", L"Low"},
+    /* S_FilterEmpty */ {L"مفيش نتائج في التصنيف ده.", L"لا توجد نتائج في هذا التصنيف.", L"No findings in this category."},
+    /* S_GuardLogTitle */ {L"سجل الحارس الأخير", L"سجل الحارس الأخير", L"Recent guard alerts"},
+    /* S_GuardLogEmpty */ {L"مفيش تنبيهات من الحارس لسه.", L"لا توجد تنبيهات من الحارس بعد.", L"No guard alerts yet."},
+    /* S_GuardLogRefresh */ {L"تحديث", L"تحديث", L"Refresh"},
+    /* S_CompHelpBtn */ {L"افتح خطوات الطوارئ", L"افتح خطوات الطوارئ", L"Open emergency steps"},
+    /* S_MsgPaste */ {L"الزق من الحافظة", L"لصق من الحافظة", L"Paste from clipboard"},
+    /* S_LinkClear */ {L"امسح", L"مسح", L"Clear"},
 };
 
 inline const wchar_t* T(Lang l, S s) { return kStrings[s][l]; }

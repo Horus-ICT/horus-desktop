@@ -82,14 +82,29 @@
                     <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,8,0,0">
                         <Button x:Name="ScanButton" Click="OnScan" Style="{StaticResource PrimaryGoldButtonStyle}" Padding="20,10" AutomationProperties.AutomationId="ScanButton" />
                         <Button x:Name="FullScanButton" Click="OnFullScan" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="16,10" AutomationProperties.AutomationId="FullScanButton" />
+                        <Button x:Name="CompHelpButton" Click="OnTabHelp" Visibility="Collapsed" Background="#2A1A22" BorderBrush="#E56B5E" BorderThickness="1.5" Foreground="#E56B5E" CornerRadius="10" Padding="16,10" FontWeight="SemiBold" AutomationProperties.AutomationId="CompHelpButton" />
                         <ProgressRing x:Name="Busy" IsActive="False" Width="28" Height="28" Foreground="{StaticResource HorusFaienceBrush}" />
                     </StackPanel>
                     <TextBlock x:Name="StatusText" FontSize="12" TextWrapping="Wrap" Foreground="#8F9CB5" AutomationProperties.AutomationId="StatusText" />
                     <!-- kids mode adds its checks to the scan; the bait file is the one thing Horus writes outside its folder, on request -->
                     <Expander x:Name="ToolsBox" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.AutomationId="ToolsBox">
-                        <StackPanel Spacing="8">
+                        <StackPanel Spacing="10">
                             <ToggleSwitch x:Name="GuardSwitch" Toggled="OnGuard" AutomationProperties.AutomationId="GuardSwitch" />
                             <TextBlock x:Name="GuardText" FontSize="12" TextWrapping="Wrap" Foreground="#8F9CB5" />
+                            <!-- In-app Guard Activity Log reader (guard.log) -->
+                            <Border Background="{StaticResource HorusBgBrush}" BorderBrush="{StaticResource HorusBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="12">
+                                <StackPanel Spacing="8">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="GuardLogTitle" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource HorusGoldBrush}" VerticalAlignment="Center" />
+                                        <Button x:Name="GuardLogRefresh" Grid.Column="1" Click="OnGuardLogRefresh" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="12,4" FontSize="12" AutomationProperties.AutomationId="GuardLogRefresh" />
+                                    </Grid>
+                                    <StackPanel x:Name="GuardLogList" Spacing="6" AutomationProperties.AutomationId="GuardLogList" />
+                                </StackPanel>
+                            </Border>
                             <ToggleSwitch x:Name="KidsSwitch" Toggled="OnKids" AutomationProperties.AutomationId="KidsSwitch" />
                             <TextBlock x:Name="KidsText" FontSize="12" TextWrapping="Wrap" Foreground="#8F9CB5" />
                             <Button x:Name="BaitButton" Click="OnBait" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="16,8" AutomationProperties.AutomationId="BaitButton" />
@@ -100,8 +115,20 @@
             </Grid>
         </Border>
 
-        <StackPanel Grid.Row="1" Spacing="4">
-            <TextBlock x:Name="FindingsTitle" FontSize="18" FontWeight="SemiBold" Foreground="#F1F4F9" />
+        <StackPanel Grid.Row="1" Spacing="8">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="FindingsTitle" FontSize="18" FontWeight="SemiBold" Foreground="#F1F4F9" VerticalAlignment="Center" />
+                <StackPanel x:Name="FilterBar" Grid.Column="1" Orientation="Horizontal" Spacing="6" Visibility="Collapsed" VerticalAlignment="Center">
+                    <Button x:Name="FilterAll" Click="OnFilterAll" Padding="12,5" CornerRadius="14" FontSize="12" BorderThickness="1" AutomationProperties.AutomationId="FilterAll" />
+                    <Button x:Name="FilterHigh" Click="OnFilterHigh" Padding="12,5" CornerRadius="14" FontSize="12" BorderThickness="1" AutomationProperties.AutomationId="FilterHigh" />
+                    <Button x:Name="FilterMed" Click="OnFilterMed" Padding="12,5" CornerRadius="14" FontSize="12" BorderThickness="1" AutomationProperties.AutomationId="FilterMed" />
+                    <Button x:Name="FilterLow" Click="OnFilterLow" Padding="12,5" CornerRadius="14" FontSize="12" BorderThickness="1" AutomationProperties.AutomationId="FilterLow" />
+                </StackPanel>
+            </Grid>
             <TextBlock x:Name="AllowedText" FontSize="12" TextWrapping="Wrap" Foreground="#8F9CB5" />
         </StackPanel>
 
@@ -120,11 +147,12 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
             <TextBlock x:Name="LinkIntro" FontSize="14" TextWrapping="Wrap" Foreground="#C7D0DF" />
-            <TextBox x:Name="LinkBox" Grid.Row="1" FlowDirection="LeftToRight" TextWrapping="NoWrap" AutomationProperties.AutomationId="LinkBox" />
+            <TextBox x:Name="LinkBox" Grid.Row="1" FlowDirection="LeftToRight" TextWrapping="NoWrap" KeyDown="OnLinkKeyDown" AutomationProperties.AutomationId="LinkBox" />
             <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="12">
                 <Button x:Name="LinkCheckButton" Click="OnCheckLink" Style="{StaticResource PrimaryGoldButtonStyle}" Padding="20,10" AutomationProperties.AutomationId="LinkCheckButton" />
                 <Button x:Name="LinkPasteButton" Click="OnPasteLink" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="16,10" AutomationProperties.AutomationId="LinkPasteButton" />
                 <Button x:Name="LinkQrButton" Click="OnQrPicture" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="16,10" AutomationProperties.AutomationId="LinkQrButton" />
+                <Button x:Name="LinkClearButton" Click="OnClearLink" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="16,10" AutomationProperties.AutomationId="LinkClearButton" />
                 <ProgressRing x:Name="LinkBusy" IsActive="False" Width="24" Height="24" Foreground="{StaticResource HorusFaienceBrush}" />
             </StackPanel>
             <!-- online is off until the person turns it on, and says exactly what leaves the PC -->
@@ -152,6 +180,7 @@
                      ScrollViewer.VerticalScrollBarVisibility="Auto" AutomationProperties.AutomationId="MsgBox" />
             <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="12">
                 <Button x:Name="MsgCheckButton" Click="OnCheckMessage" Style="{StaticResource PrimaryGoldButtonStyle}" Padding="20,10" AutomationProperties.AutomationId="MsgCheckButton" />
+                <Button x:Name="MsgPasteButton" Click="OnPasteMessage" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="16,10" AutomationProperties.AutomationId="MsgPasteButton" />
                 <Button x:Name="MsgClearButton" Click="OnClearMessage" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="16,10" AutomationProperties.AutomationId="MsgClearButton" />
             </StackPanel>
             <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto">
@@ -161,22 +190,43 @@
             </ScrollViewer>
         </Grid>
 
-        <!-- "I think I was hacked": calm steps, the network settings, and an evidence pack on the Desktop (nothing is sent) -->
+        <!-- "I think I was hacked": calm guided step cards, network settings, and an evidence pack on the Desktop (nothing is sent) -->
         <ScrollViewer x:Name="HelpPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
             <StackPanel Spacing="12">
-                <TextBlock x:Name="HelpIntro" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="#F1F4F9" />
-                <TextBlock x:Name="Help1" FontSize="14" TextWrapping="Wrap" Foreground="#C7D0DF" />
-                <Button x:Name="HelpOffline" Click="OnHelpOffline" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="16,8" AutomationProperties.AutomationId="HelpOffline" />
-                <TextBlock x:Name="Help2" FontSize="14" TextWrapping="Wrap" Foreground="#C7D0DF" />
-                <StackPanel Orientation="Horizontal" Spacing="12">
-                    <Button x:Name="HelpEvidence" Click="OnHelpEvidence" Style="{StaticResource PrimaryGoldButtonStyle}" Padding="16,8" AutomationProperties.AutomationId="HelpEvidence" />
-                    <Button x:Name="HelpOpen" Click="OnHelpOpen" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="16,8" IsEnabled="False" AutomationProperties.AutomationId="HelpOpen" />
-                    <ProgressRing x:Name="HelpBusy" IsActive="False" Width="24" Height="24" Foreground="{StaticResource HorusFaienceBrush}" />
-                </StackPanel>
-                <TextBlock x:Name="HelpStatus" FontSize="12" TextWrapping="Wrap" Foreground="#8F9CB5" IsTextSelectionEnabled="True" AutomationProperties.AutomationId="HelpStatus" />
-                <TextBlock x:Name="Help3" FontSize="14" TextWrapping="Wrap" Foreground="#C7D0DF" />
-                <TextBlock x:Name="Help4" FontSize="14" TextWrapping="Wrap" Foreground="#C7D0DF" />
-                <TextBlock x:Name="Help5" FontSize="14" TextWrapping="Wrap" Foreground="#C7D0DF" />
+                <Border Background="#2A1A22" BorderBrush="#66E56B5E" BorderThickness="1" CornerRadius="14" Padding="16,12">
+                    <TextBlock x:Name="HelpIntro" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="#F1F4F9" />
+                </Border>
+
+                <Border Background="{StaticResource HorusSurfaceBrush}" BorderBrush="{StaticResource HorusBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="16">
+                    <StackPanel Spacing="10">
+                        <TextBlock x:Name="Help1" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="#F1F4F9" />
+                        <Button x:Name="HelpOffline" Click="OnHelpOffline" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="16,8" AutomationProperties.AutomationId="HelpOffline" />
+                    </StackPanel>
+                </Border>
+
+                <Border Background="{StaticResource HorusSurfaceBrush}" BorderBrush="{StaticResource HorusBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="16">
+                    <StackPanel Spacing="10">
+                        <TextBlock x:Name="Help2" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="#F1F4F9" />
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                            <Button x:Name="HelpEvidence" Click="OnHelpEvidence" Style="{StaticResource PrimaryGoldButtonStyle}" Padding="16,8" AutomationProperties.AutomationId="HelpEvidence" />
+                            <Button x:Name="HelpOpen" Click="OnHelpOpen" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="16,8" IsEnabled="False" AutomationProperties.AutomationId="HelpOpen" />
+                            <ProgressRing x:Name="HelpBusy" IsActive="False" Width="24" Height="24" Foreground="{StaticResource HorusFaienceBrush}" />
+                        </StackPanel>
+                        <TextBlock x:Name="HelpStatus" FontSize="12" TextWrapping="Wrap" Foreground="#8F9CB5" IsTextSelectionEnabled="True" AutomationProperties.AutomationId="HelpStatus" />
+                    </StackPanel>
+                </Border>
+
+                <Border Background="{StaticResource HorusSurfaceBrush}" BorderBrush="{StaticResource HorusBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="16">
+                    <TextBlock x:Name="Help3" FontSize="14" TextWrapping="Wrap" Foreground="#C7D0DF" />
+                </Border>
+
+                <Border Background="{StaticResource HorusSurfaceBrush}" BorderBrush="{StaticResource HorusBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="16">
+                    <TextBlock x:Name="Help4" FontSize="14" TextWrapping="Wrap" Foreground="#C7D0DF" />
+                </Border>
+
+                <Border Background="{StaticResource HorusSurfaceBrush}" BorderBrush="{StaticResource HorusBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="16">
+                    <TextBlock x:Name="Help5" FontSize="14" TextWrapping="Wrap" Foreground="#C7D0DF" />
+                </Border>
             </StackPanel>
         </ScrollViewer>
         </Grid>
