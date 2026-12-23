@@ -71,6 +71,8 @@ namespace
     }
 
     SolidColorBrush brush(uint8_t r, uint8_t g, uint8_t b) { return SolidColorBrush(Windows::UI::Color{ 255, r, g, b }); }
+    /** Wraps an LTR URL or Windows path in Unicode LRI/PDI so RTL Arabic text never scrambles slashes or colons. */
+    std::wstring bidiLtr(std::wstring const& s) { return L"\u2066" + s + L"\u2069"; }
 
     /** The newest report horus-scan.exe saved (it keeps the newest 12). */
     HorusShield::implementation::Report loadNewest()
@@ -121,6 +123,26 @@ namespace winrt::HorusShield::implementation
             const auto wa = area.WorkArea();
             const int w = (std::min)(1120, static_cast<int>(wa.Width * 0.92)), h = (std::min)(820, static_cast<int>(wa.Height * 0.92));
             AppWindow().MoveAndResize({ wa.X + (wa.Width - w) / 2, wa.Y + (wa.Height - h) / 2, w, h });
+            if (Microsoft::UI::Windowing::AppWindowTitleBar::IsCustomizationSupported())
+            {
+                auto tb = AppWindow().TitleBar();
+                const Windows::UI::Color bg{ 255, 0x09, 0x11, 0x22 };
+                const Windows::UI::Color fg{ 255, 0xE6, 0xC1, 0x6C };
+                const Windows::UI::Color fgDim{ 255, 0x8F, 0x9C, 0xB5 };
+                const Windows::UI::Color hov{ 255, 0x18, 0x27, 0x44 };
+                tb.BackgroundColor(bg);
+                tb.InactiveBackgroundColor(bg);
+                tb.ForegroundColor(fg);
+                tb.InactiveForegroundColor(fgDim);
+                tb.ButtonBackgroundColor(bg);
+                tb.ButtonInactiveBackgroundColor(bg);
+                tb.ButtonForegroundColor(fg);
+                tb.ButtonInactiveForegroundColor(fgDim);
+                tb.ButtonHoverBackgroundColor(hov);
+                tb.ButtonHoverForegroundColor(Windows::UI::Color{ 255, 0xF1, 0xF4, 0xF9 });
+                tb.ButtonPressedBackgroundColor(Windows::UI::Color{ 255, 0x24, 0x34, 0x54 });
+                tb.ButtonPressedForegroundColor(fg);
+            }
         }
 
         // the saved language, else Egyptian Arabic on an Arabic Windows and English otherwise (as the Android app)
@@ -388,13 +410,13 @@ namespace winrt::HorusShield::implementation
         using namespace horus::ui;
         BaitButton().IsEnabled(true);
         BaitText().Text(m_baitFailed ? std::wstring(T(m_lang, S_BaitFailed))
-                        : !m_baitPath.empty() ? std::wstring(T(m_lang, S_BaitPlaced)) + m_baitPath
+                        : !m_baitPath.empty() ? std::wstring(T(m_lang, S_BaitPlaced)) + bidiLtr(m_baitPath)
                         : std::wstring(T(m_lang, S_BaitText)));
         HelpBusy().IsActive(m_helpBusy);
         HelpEvidence().IsEnabled(!m_helpBusy);
         HelpOpen().IsEnabled(m_helpState == 1);
         HelpStatus().Text(m_helpBusy ? std::wstring(T(m_lang, S_HelpWorking))
-                          : m_helpState == 1 ? std::wstring(T(m_lang, S_HelpDone)) + m_evidence
+                          : m_helpState == 1 ? std::wstring(T(m_lang, S_HelpDone)) + bidiLtr(m_evidence)
                           : m_helpState == 2 ? std::wstring(T(m_lang, S_HelpFailed)) : std::wstring());
     }
 
@@ -406,10 +428,13 @@ namespace winrt::HorusShield::implementation
         MsgPage().Visibility(page == 1 ? Visibility::Visible : Visibility::Collapsed);
         LinkPage().Visibility(page == 2 ? Visibility::Visible : Visibility::Collapsed);
         HelpPage().Visibility(page == 3 ? Visibility::Visible : Visibility::Collapsed);
-        // the open tab in gold, the others plain
-        auto paint = [](Button const& b, bool on) {
-            b.Background(on ? brush(0xD9, 0xB4, 0x5A) : brush(0x16, 0x22, 0x3A));
-            b.Foreground(on ? brush(0x1A, 0x14, 0x05) : brush(0xC9, 0xD1, 0xDF));
+        // the open tab in Electrum Gold with full hover/pressed contrast, the others in Lapis
+        auto res = Application::Current().Resources();
+        auto activeStyle = res.Lookup(box_value(L"PrimaryGoldButtonStyle")).as<Style>();
+        auto idleStyle = res.Lookup(box_value(L"SecondaryLapisButtonStyle")).as<Style>();
+        auto paint = [&](Button const& b, bool on) {
+            b.Style(on ? activeStyle : idleStyle);
+            b.CornerRadius(CornerRadiusHelper::FromUniformRadius(18));
         };
         paint(TabPc(), page == 0);
         paint(TabMsg(), page == 1);
@@ -587,58 +612,75 @@ namespace winrt::HorusShield::implementation
             // what a code holds when it is not a web link: shown, never opened
             using K = horus::qr::Kind;
             const auto& q = m_qr;
-            LinkCard().BorderBrush(brush(0xE3, 0xA4, 0x3A));
-            LinkCard().Background(brush(0x16, 0x22, 0x3A));
+            LinkCard().BorderBrush(brush(0xE5, 0xA9, 0x3B));
+            LinkCard().Background(brush(0x11, 0x1D, 0x35));
             std::wstring head = q.kind == K::Wifi ? std::wstring(T(m_lang, S_QrWifi)) + wide(q.wifiName)
                               : q.kind == K::Phone ? std::wstring(T(m_lang, S_QrPhone))
                               : q.kind == K::Sms ? std::wstring(T(m_lang, S_QrSms))
                               : q.kind == K::Email ? std::wstring(T(m_lang, S_QrEmail))
                               : q.kind == K::App ? std::wstring(T(m_lang, S_QrApp)) + wide(q.scheme)
                               : std::wstring(T(m_lang, S_QrText));
-            line(head, brush(0xE3, 0xA4, 0x3A), 16, true, L"LinkVerdict");
-            if (q.kind == K::Wifi && q.wifiOpen) line(T(m_lang, S_QrWifiOpen), brush(0xEE, 0xF1, 0xF6), 14, false, L"LinkSignal");
+            line(head, brush(0xE5, 0xA9, 0x3B), 16, true, L"LinkVerdict");
+            if (q.kind == K::Wifi && q.wifiOpen) line(T(m_lang, S_QrWifiOpen), brush(0xF1, 0xF4, 0xF9), 14, false, L"LinkSignal");
             TextBlock raw;
             raw.Text(std::wstring(T(m_lang, S_QrFrom)) + wide(q.text));
             raw.TextWrapping(TextWrapping::Wrap);
             raw.FontSize(12);
-            raw.Foreground(brush(0x8C, 0x98, 0xAE));
+            raw.Foreground(brush(0x8F, 0x9C, 0xB5));
             raw.IsTextSelectionEnabled(true);
             AutomationProperties::SetAutomationId(raw, L"QrText");
             box.Children().Append(raw);
+            if ((q.kind == K::Text || q.kind == K::Sms) && !q.text.empty())
+            {
+                Button go;
+                go.Content(box_value(T(m_lang, S_QrCheckMsg)));
+                go.Style(Application::Current().Resources().Lookup(box_value(L"PrimaryGoldButtonStyle")).as<Style>());
+                go.Padding(ThicknessHelper::FromLengths(16, 8, 16, 8));
+                const auto msgText = wide(q.text);
+                go.Click([weak = get_weak(), msgText](IInspectable const&, RoutedEventArgs const&) {
+                    if (auto self = weak.get())
+                    {
+                        self->ShowPage(1);
+                        self->MsgBox().Text(msgText);
+                        self->OnCheckMessage(nullptr, nullptr);
+                    }
+                });
+                box.Children().Append(go);
+            }
             return;
         }
         const auto& r = m_link;
         if (!r.ok)
         {
-            LinkCard().BorderBrush(brush(0x26, 0x34, 0x52));
-            line(T(m_lang, S_LinkBad), brush(0xC9, 0xD1, 0xDF), 14, false, L"LinkVerdict");
+            LinkCard().BorderBrush(brush(0x24, 0x34, 0x54));
+            line(T(m_lang, S_LinkBad), brush(0xC7, 0xD0, 0xDF), 14, false, L"LinkVerdict");
             return;
         }
         const bool danger = r.verdict == "danger", susp = r.verdict == "suspicious", trusted = r.verdict == "trusted";
-        auto accent = danger ? brush(0xF0, 0x8A, 0x7C) : susp ? brush(0xE3, 0xA4, 0x3A) : trusted ? brush(0x3F, 0xB6, 0x8B) : brush(0x9A, 0xA6, 0xBC);
+        auto accent = danger ? brush(0xE5, 0x6B, 0x5E) : susp ? brush(0xE5, 0xA9, 0x3B) : trusted ? brush(0x2E, 0xA8, 0x9C) : brush(0x8F, 0x9C, 0xB5);
         LinkCard().BorderBrush(accent);
-        LinkCard().Background(danger ? brush(0x2A, 0x17, 0x1C) : brush(0x16, 0x22, 0x3A));
+        LinkCard().Background(danger ? brush(0x2A, 0x1A, 0x22) : brush(0x11, 0x1D, 0x35));
         line(T(m_lang, danger ? S_LinkDanger : susp ? S_LinkSusp : trusted ? S_LinkTrusted : S_LinkUnknown), accent, 20, true, L"LinkVerdict");
         TextBlock addr;
         addr.Text(wide(r.url));
         addr.FlowDirection(FlowDirection::LeftToRight);
         addr.TextWrapping(TextWrapping::Wrap);
         addr.FontSize(12);
-        addr.Foreground(brush(0x8C, 0x98, 0xAE));
+        addr.Foreground(brush(0x8F, 0x9C, 0xB5));
         addr.IsTextSelectionEnabled(true);
         box.Children().Append(addr);
-        if (trusted) line(T(m_lang, S_LinkTrustedText), brush(0xC9, 0xD1, 0xDF), 14, false, nullptr);
-        if (r.verdict == "unknown") line(T(m_lang, S_LinkUnknownText), brush(0xC9, 0xD1, 0xDF), 14, false, nullptr);
+        if (trusted) line(T(m_lang, S_LinkTrustedText), brush(0xC7, 0xD0, 0xDF), 14, false, nullptr);
+        if (r.verdict == "unknown") line(T(m_lang, S_LinkUnknownText), brush(0xC7, 0xD0, 0xDF), 14, false, nullptr);
         for (const auto& s : r.signals)
         {
             const std::string& t = m_lang == AR ? s.text.ar : m_lang == EN ? s.text.en : s.text.eg;
-            line(wide(t), s.level == "bad" ? brush(0xEE, 0xF1, 0xF6) : s.level == "warn" ? brush(0xE3, 0xC4, 0x7A) : brush(0xC9, 0xD1, 0xDF), 14, false, L"LinkSignal");
+            line(wide(t), s.level == "bad" ? brush(0xF1, 0xF4, 0xF9) : s.level == "warn" ? brush(0xE6, 0xC1, 0x6C) : brush(0xC7, 0xD0, 0xDF), 14, false, L"LinkSignal");
         }
-        if (r.chain.size() > 1 && r.finalUrl != r.url) line(std::wstring(T(m_lang, S_LinkWent)) + wide(r.finalUrl), brush(0xC9, 0xD1, 0xDF), 13, false, L"LinkFinal");
-        if (r.ageDays >= 0) line(std::wstring(T(m_lang, S_LinkAge)) + std::to_wstring(r.ageDays), brush(0xC9, 0xD1, 0xDF), 13, false, L"LinkAge");
-        if (r.reach == "local") line(T(m_lang, S_LinkLocal), brush(0xE3, 0xC4, 0x7A), 13, false, L"LinkReach");
-        else if (r.reach == "unreachable") line(T(m_lang, S_LinkUnreachable), brush(0x8C, 0x98, 0xAE), 12, false, L"LinkReach");
-        line(T(m_lang, r.reach == "ok" ? S_LinkOnlineDone : S_LinkOffline), brush(0x8C, 0x98, 0xAE), 12, false, L"LinkHow");
+        if (r.chain.size() > 1 && r.finalUrl != r.url) line(std::wstring(T(m_lang, S_LinkWent)) + bidiLtr(wide(r.finalUrl)), brush(0xC7, 0xD0, 0xDF), 13, false, L"LinkFinal");
+        if (r.ageDays >= 0) line(std::wstring(T(m_lang, S_LinkAge)) + std::to_wstring(r.ageDays), brush(0xC7, 0xD0, 0xDF), 13, false, L"LinkAge");
+        if (r.reach == "local") line(T(m_lang, S_LinkLocal), brush(0xE6, 0xC1, 0x6C), 13, false, L"LinkReach");
+        else if (r.reach == "unreachable") line(T(m_lang, S_LinkUnreachable), brush(0x8F, 0x9C, 0xB5), 12, false, L"LinkReach");
+        line(T(m_lang, r.reach == "ok" ? S_LinkOnlineDone : S_LinkOffline), brush(0x8F, 0x9C, 0xB5), 12, false, L"LinkHow");
     }
 
     void MainWindow::OnCheckMessage(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
@@ -687,24 +729,41 @@ namespace winrt::HorusShield::implementation
         };
         if (m_msgEmpty)
         {
-            MsgCard().BorderBrush(brush(0x26, 0x34, 0x52));
-            line(T(m_lang, S_MsgEmpty), brush(0xC9, 0xD1, 0xDF), 14, false, L"MsgVerdict");
+            MsgCard().BorderBrush(brush(0x24, 0x34, 0x54));
+            line(T(m_lang, S_MsgEmpty), brush(0xC7, 0xD0, 0xDF), 14, false, L"MsgVerdict");
             return;
         }
         const auto& m = m_msg;
         const bool danger = m.verdict == "danger", susp = m.verdict == "suspicious";
-        auto accent = danger ? brush(0xF0, 0x8A, 0x7C) : susp ? brush(0xE3, 0xA4, 0x3A) : brush(0x9A, 0xA6, 0xBC);
+        auto accent = danger ? brush(0xE5, 0x6B, 0x5E) : susp ? brush(0xE5, 0xA9, 0x3B) : brush(0x2E, 0xA8, 0x9C);
         MsgCard().BorderBrush(accent);
-        MsgCard().Background(danger ? brush(0x2A, 0x17, 0x1C) : brush(0x16, 0x22, 0x3A));
+        MsgCard().Background(danger ? brush(0x2A, 0x1A, 0x22) : brush(0x11, 0x1D, 0x35));
         line(T(m_lang, danger ? S_MsgDanger : susp ? S_MsgSusp : S_MsgNone), accent, 20, true, L"MsgVerdict");
-        if (!danger && !susp) line(T(m_lang, S_MsgNoneText), brush(0xC9, 0xD1, 0xDF), 14, false, nullptr);
+        if (!danger && !susp) line(T(m_lang, S_MsgNoneText), brush(0xC7, 0xD0, 0xDF), 14, false, nullptr);
         for (const auto& s : m.signals)
         {
             const std::string& t = m_lang == AR ? s.text.ar : m_lang == EN ? s.text.en : s.text.eg;
-            line(wide(t), s.level == "bad" ? brush(0xEE, 0xF1, 0xF6) : brush(0xC9, 0xD1, 0xDF), 14, false, L"MsgSignal");
+            line(wide(t), s.level == "bad" ? brush(0xF1, 0xF4, 0xF9) : brush(0xC7, 0xD0, 0xDF), 14, false, L"MsgSignal");
         }
         if (danger) line(T(m_lang, S_MsgDangerTodo), accent, 14, true, nullptr);
-        if (!m.link.empty()) line(std::wstring(T(m_lang, S_MsgLink)) + wide(m.link), brush(0x8C, 0x98, 0xAE), 12, false, L"MsgLink");
+        if (!m.link.empty())
+        {
+            line(std::wstring(T(m_lang, S_MsgLink)) + bidiLtr(wide(m.link)), brush(0x8F, 0x9C, 0xB5), 12, false, L"MsgLink");
+            Button go;
+            go.Content(box_value(T(m_lang, S_MsgCheckLink)));
+            go.Style(Application::Current().Resources().Lookup(box_value(L"PrimaryGoldButtonStyle")).as<Style>());
+            go.Padding(ThicknessHelper::FromLengths(16, 8, 16, 8));
+            const std::string url = m.link;
+            go.Click([weak = get_weak(), url](IInspectable const&, RoutedEventArgs const&) {
+                if (auto self = weak.get())
+                {
+                    self->ShowPage(2);
+                    self->LinkBox().Text(wide(url));
+                    self->CheckLink(url);
+                }
+            });
+            box.Children().Append(go);
+        }
     }
 
     void MainWindow::OnScan(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { StartScan(false); }
@@ -835,7 +894,7 @@ namespace winrt::HorusShield::implementation
             const bool comp = r.status == L"compromised", susp = r.status == L"suspicious";
             Headline().Text(T(m_lang, comp ? S_CompHead : susp ? S_SuspHead : S_CleanHead));
             Summary().Text(T(m_lang, comp ? S_CompText : susp ? S_SuspText : S_CleanText));
-            ScoreText().Foreground(comp ? brush(0xF0, 0x8A, 0x7C) : susp ? brush(0xE3, 0xA4, 0x3A) : brush(0xD9, 0xB4, 0x5A));
+            ScoreText().Foreground((comp || r.score < 50) ? brush(0xE5, 0x6B, 0x5E) : (susp || r.score < 70) ? brush(0xE5, 0xA9, 0x3B) : brush(0x2E, 0xA8, 0x9C));
         }
         std::wstring status = m_status;
         if (status.empty() && r.loaded) status = std::wstring(T(m_lang, S_LastScan)) + localTime(r.scannedAt);
@@ -851,18 +910,18 @@ namespace winrt::HorusShield::implementation
         {
             TextBlock t;
             t.Text(T(m_lang, S_NoFindings));
-            t.Foreground(brush(0x3F, 0xB6, 0x8B));
+            t.Foreground(brush(0x2E, 0xA8, 0x9C));
             list.Children().Append(t);
         }
         for (const auto& f : r.findings)
         {
             const bool crit = f.sev == L"crit", high = f.sev == L"high", med = f.sev == L"med";
-            auto accent = crit ? brush(0xF0, 0x8A, 0x7C) : high ? brush(0xE3, 0xA4, 0x3A) : med ? brush(0xD9, 0xB4, 0x5A) : brush(0x8C, 0x98, 0xAE);
+            auto accent = crit ? brush(0xE5, 0x6B, 0x5E) : high ? brush(0xE5, 0xA9, 0x3B) : med ? brush(0xE6, 0xC1, 0x6C) : brush(0x8F, 0x9C, 0xB5);
             Border card;
-            card.Background(brush(0x16, 0x22, 0x3A));
+            card.Background(brush(0x11, 0x1D, 0x35));
             card.BorderBrush(accent);
             card.BorderThickness(ThicknessHelper::FromLengths(4, 0, 0, 0));
-            card.CornerRadius(CornerRadiusHelper::FromUniformRadius(10));
+            card.CornerRadius(CornerRadiusHelper::FromUniformRadius(12));
             card.Padding(ThicknessHelper::FromLengths(16, 12, 16, 12));
             StackPanel body;
             body.Spacing(6);

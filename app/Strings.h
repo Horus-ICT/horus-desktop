@@ -21,6 +21,7 @@ enum S {
     S_HelpDone, S_HelpFailed,
     S_FixConfirm, S_FixCancel, S_FixDone, S_FixDoneRp, S_FixFailed, S_FixUndo, S_FixUndone,
     S_QrButton, S_QrNone, S_QrBadImage, S_QrFrom, S_QrWifi, S_QrWifiOpen, S_QrPhone, S_QrSms, S_QrEmail, S_QrApp, S_QrText, S_QrPictures,
+    S_MsgCheckLink, S_QrCheckMsg,
     S_Count
 };
 
@@ -157,6 +158,8 @@ inline const wchar_t* const kStrings[S_Count][3] = {
     /* S_QrApp */ {L"الكود ده بيفتح تطبيق أو أمر مش موقع، وحورس مش هيفتحه. متفتحوش غير لو واثق في مصدره. نوعه: ", L"هذا الرمز يفتح تطبيقًا أو أمرًا لا موقعًا، ولن يفتحه حورس. لا تفتحه إلا إن كنت تثق بمصدره. نوعه: ", L"This code opens an app or a command, not a site, and Horus will not open it. Only open it if you trust where it came from. Kind: "},
     /* S_QrText */ {L"الكود ده فيه كلام مش لينك. لو شكله رسالة، افحصه من «فحص رسالة».", L"هذا الرمز يحوي نصًا لا رابطًا. إن بدا رسالة، فافحصه من «فحص رسالة».", L"This code holds words, not a link. If it reads like a message, check it in \x201C" L"Check a message\x201D."},
     /* S_QrPictures */ {L"صور", L"صور", L"Pictures"},
+    /* S_MsgCheckLink */ {L"افحص الرابط ده", L"افحص هذا الرابط", L"Check this link"},
+    /* S_QrCheckMsg */ {L"افحصها كرسالة", L"افحصها كرسالة", L"Check as message"},
 };
 
 inline const wchar_t* T(Lang l, S s) { return kStrings[s][l]; }

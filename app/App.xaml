@@ -9,6 +9,76 @@
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
+
+            <!-- Horus Shield Neo-Pharaonic Royal Pigments (Dark — Lapis Obsidian) -->
+            <Color x:Key="HorusBgColor">#FF091122</Color>
+            <Color x:Key="HorusSurfaceColor">#FF111D35</Color>
+            <Color x:Key="HorusElevatedColor">#FF182744</Color>
+            <Color x:Key="HorusBorderColor">#FF243454</Color>
+            <Color x:Key="HorusGoldColor">#FFE6C16C</Color>
+            <Color x:Key="HorusGoldHoverColor">#FFF0D289</Color>
+            <Color x:Key="HorusGoldPressedColor">#FFC99D3B</Color>
+            <Color x:Key="HorusOnGoldColor">#FF161105</Color>
+            <Color x:Key="HorusFaienceColor">#FF2EA89C</Color>
+            <Color x:Key="HorusFaienceHoverColor">#FF3BB9AC</Color>
+            <Color x:Key="HorusFaiencePressedColor">#FF248B81</Color>
+            <Color x:Key="HorusCarnelianColor">#FFE56B5E</Color>
+
+            <SolidColorBrush x:Key="HorusBgBrush" Color="{StaticResource HorusBgColor}" />
+            <SolidColorBrush x:Key="HorusSurfaceBrush" Color="{StaticResource HorusSurfaceColor}" />
+            <SolidColorBrush x:Key="HorusElevatedBrush" Color="{StaticResource HorusElevatedColor}" />
+            <SolidColorBrush x:Key="HorusBorderBrush" Color="{StaticResource HorusBorderColor}" />
+            <SolidColorBrush x:Key="HorusGoldBrush" Color="{StaticResource HorusGoldColor}" />
+            <SolidColorBrush x:Key="HorusGoldHoverBrush" Color="{StaticResource HorusGoldHoverColor}" />
+            <SolidColorBrush x:Key="HorusGoldPressedBrush" Color="{StaticResource HorusGoldPressedColor}" />
+            <SolidColorBrush x:Key="HorusOnGoldBrush" Color="{StaticResource HorusOnGoldColor}" />
+            <SolidColorBrush x:Key="HorusFaienceBrush" Color="{StaticResource HorusFaienceColor}" />
+
+            <!-- Override Windows system-blue accents so ToggleSwitch & focus rings match Horus -->
+            <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="{StaticResource HorusFaienceColor}" />
+            <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="{StaticResource HorusFaienceHoverColor}" />
+            <SolidColorBrush x:Key="ToggleSwitchFillOnPressed" Color="{StaticResource HorusFaiencePressedColor}" />
+            <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="{StaticResource HorusGoldColor}" />
+            <SolidColorBrush x:Key="ComboBoxBorderBrushFocused" Color="{StaticResource HorusGoldColor}" />
+
+            <!-- Primary Electrum Gold CTA button with readable hover & pressed contrast -->
+            <Style x:Key="PrimaryGoldButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="{StaticResource HorusGoldBrush}" />
+                <Setter Property="Foreground" Value="{StaticResource HorusOnGoldBrush}" />
+                <Setter Property="BorderBrush" Value="{StaticResource HorusGoldBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="10" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Resources">
+                    <ResourceDictionary>
+                        <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#FFF0D289" />
+                        <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#FFC99D3B" />
+                        <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#FF161105" />
+                        <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#FF161105" />
+                        <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#FFF0D289" />
+                        <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#FFC99D3B" />
+                    </ResourceDictionary>
+                </Setter>
+            </Style>
+
+            <!-- Secondary subtle Lapis button -->
+            <Style x:Key="SecondaryLapisButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="{StaticResource HorusElevatedBrush}" />
+                <Setter Property="Foreground" Value="#FFF1F4F9" />
+                <Setter Property="BorderBrush" Value="{StaticResource HorusBorderBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="10" />
+                <Setter Property="Resources">
+                    <ResourceDictionary>
+                        <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#FF213358" />
+                        <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#FF162440" />
+                        <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#FFF1F4F9" />
+                        <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#FFF1F4F9" />
+                        <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#FFE6C16C" />
+                        <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#FFC99D3B" />
+                    </ResourceDictionary>
+                </Setter>
+            </Style>
         </ResourceDictionary>
     </Application.Resources>
 </Application>
