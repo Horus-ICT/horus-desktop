@@ -12,6 +12,7 @@
 
             <!-- Horus Shield Neo-Pharaonic Royal Pigments (Dark — Lapis Obsidian) -->
             <Color x:Key="HorusBgColor">#FF091122</Color>
+            <Color x:Key="HorusSidebarColor">#FF060C1A</Color>
             <Color x:Key="HorusSurfaceColor">#FF111D35</Color>
             <Color x:Key="HorusElevatedColor">#FF182744</Color>
             <Color x:Key="HorusBorderColor">#FF243454</Color>
@@ -25,6 +26,7 @@
             <Color x:Key="HorusCarnelianColor">#FFE56B5E</Color>
 
             <SolidColorBrush x:Key="HorusBgBrush" Color="{StaticResource HorusBgColor}" />
+            <SolidColorBrush x:Key="HorusSidebarBrush" Color="{StaticResource HorusSidebarColor}" />
             <SolidColorBrush x:Key="HorusSurfaceBrush" Color="{StaticResource HorusSurfaceColor}" />
             <SolidColorBrush x:Key="HorusElevatedBrush" Color="{StaticResource HorusElevatedColor}" />
             <SolidColorBrush x:Key="HorusBorderBrush" Color="{StaticResource HorusBorderColor}" />
@@ -71,6 +73,19 @@
                 <Setter Property="BorderBrush" Value="{StaticResource HorusBorderBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
                 <Setter Property="CornerRadius" Value="10" />
+            </Style>
+
+            <!-- Antivirus Dashboard quick-module tile button -->
+            <Style x:Key="AvTileButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="{StaticResource HorusSurfaceBrush}" />
+                <Setter Property="Foreground" Value="{StaticResource HorusTextBrush}" />
+                <Setter Property="BorderBrush" Value="{StaticResource HorusBorderBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="14" />
+                <Setter Property="Padding" Value="14,12" />
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="VerticalAlignment" Value="Stretch" />
             </Style>
         </ResourceDictionary>
     </Application.Resources>
