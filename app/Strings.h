@@ -53,7 +53,7 @@ enum S {
 };
 
 inline const wchar_t* const kStrings[S_Count][3] = {
-    /* S_Title */ {L"حورس شيلد", L"حورس شيلد", L"Horus Shield"},
+    /* S_Title */ {L"Horus Shield", L"Horus Shield", L"Horus Shield"},
     /* S_Scan */ {L"افحص الجهاز", L"افحص الجهاز", L"Scan this PC"},
     /* S_FullScan */ {L"فحص كامل (بصلاحيات Administrator)", L"فحص كامل (بصلاحيات المسؤول)", L"Full scan (as administrator)"},
     /* S_FullScanTip */ {L"بيقرا كمان سجل الأمان واستثناءات Defender. Windows هيسألك الأول.", L"يقرأ أيضًا سجل الأمان واستثناءات Defender. سيطلب Windows إذنك أولًا.", L"Also reads the Security log and Defender exclusions. Windows asks you first."},

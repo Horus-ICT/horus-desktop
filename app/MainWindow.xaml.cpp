@@ -166,6 +166,12 @@ namespace winrt::HorusShield::implementation
     {
         InitializeComponent();
         Title(L"Horus Shield");
+        {
+            wchar_t exe[MAX_PATH] = {};
+            GetModuleFileNameW(nullptr, exe, MAX_PATH);
+            const auto ico = fs::path(exe).parent_path() / L"HorusShield.ico";
+            if (fs::exists(ico)) AppWindow().SetIcon(ico.wstring());
+        }
         // as large as 1120 x 820 but never larger than the screen's work area (1366 x 768 laptops are common)
         {
             auto area = Microsoft::UI::Windowing::DisplayArea::GetFromWindowId(AppWindow().Id(), Microsoft::UI::Windowing::DisplayAreaFallback::Primary);

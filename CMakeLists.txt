@@ -92,8 +92,8 @@ if(WIN32)
   target_compile_definitions(test_win_intel PRIVATE FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
   add_test(NAME win_intel COMMAND test_win_intel)
   add_executable(horus-test-sleeper tests/sleeper.cpp)   # CI helper, never shipped
-  add_executable(horus-guard WIN32 guard/main.cpp)   # the tray guard
+  add_executable(horus-guard WIN32 guard/main.cpp app/HorusShield.rc)   # the tray guard
   target_link_libraries(horus-guard PRIVATE horus_win)
-  add_executable(horus-scan cli/main.cpp)
+  add_executable(horus-scan cli/main.cpp app/HorusShield.rc)
   target_link_libraries(horus-scan PRIVATE horus_win)
 endif()
