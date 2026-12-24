@@ -489,8 +489,11 @@ int main(int argc, char** argv) {
                     manifest.push_back({{"id", id}, {"name", u8(ent.path().filename().wstring())}, {"origPath", u8(ent.path().wstring())}});
                 }
             }
-            { std::ofstream mo(vdir / L"manifest.json", std::ios::binary | std::ios::trunc); mo << manifest.dump(); }
-            nlohmann::json out = {{"ok", true}, {"saved", saved}};
+            if (saved > 0 || !stdfs::exists(vdir / L"manifest.json", ec)) {
+                std::ofstream mo(vdir / L"manifest.json", std::ios::binary | std::ios::trunc);
+                mo << manifest.dump();
+            }
+            nlohmann::json out = {{"ok", saved > 0}, {"saved", saved}};
             { std::ofstream o(appDir() / L"vault_status.json", std::ios::binary | std::ios::trunc); o << out.dump(); }
             std::printf("%s\n", out.dump().c_str());
             return 0;

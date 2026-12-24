@@ -348,7 +348,7 @@ namespace winrt::HorusShield::implementation
     }
 
     void MainWindow::OnTabPc(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(0); }
-    void MainWindow::OnTabShield(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(5); RenderGuardLog(); RenderFileScan(); RenderPosture(); RenderBehavior(); }
+    void MainWindow::OnTabShield(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(5); RenderGuardLog(); RenderFileScan(); RenderAvScan(); RenderPosture(); RenderBehavior(); }
     void MainWindow::OnTabNet(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(4); RenderHomeNet(); RenderLiveNet(); }
     void MainWindow::OnTabMsg(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(1); }
     void MainWindow::OnTabLink(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(2); }
@@ -699,6 +699,54 @@ namespace winrt::HorusShield::implementation
         if (fromWeb) msg += L"\n• " + std::wstring(T(m_lang, S_FileScanWeb));
         if (!sha.empty()) msg += L"\n• SHA-256: " + wide(sha.substr(0, 16)) + L"...";
         FileScanResult().Text(msg);
+
+        auto list = AvHitsList();
+        list.Children().Clear();
+        const std::string path = j.value("path", std::string());
+        if (verdict != "clean" && !path.empty())
+        {
+            Border card;
+            card.Background(resBrush(L"HorusSurfaceBrush"));
+            card.BorderBrush(verdict == "danger" ? resBrush(L"HorusCarnelianBrush") : brush(0xE5, 0xA9, 0x3B));
+            card.BorderThickness(ThicknessHelper::FromLengths(3, 0, 0, 0));
+            card.CornerRadius(CornerRadiusHelper::FromUniformRadius(8));
+            card.Padding(ThicknessHelper::FromLengths(10, 6, 10, 6));
+
+            Grid row;
+            ColumnDefinition c0; c0.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
+            ColumnDefinition c1; c1.Width(GridLengthHelper::Auto());
+            row.ColumnDefinitions().Append(c0);
+            row.ColumnDefinitions().Append(c1);
+
+            TextBlock lbl;
+            lbl.Text(wide(name));
+            lbl.FontSize(12);
+            lbl.TextWrapping(TextWrapping::Wrap);
+            lbl.Foreground(resBrush(L"HorusTextBrush"));
+            lbl.VerticalAlignment(VerticalAlignment::Center);
+            row.Children().Append(lbl);
+
+            Button qBtn;
+            qBtn.Content(box_value(T(m_lang, S_AvQuarantineBtn)));
+            qBtn.FontSize(11);
+            qBtn.Padding(ThicknessHelper::FromLengths(10, 4, 10, 4));
+            Grid::SetColumn(qBtn, 1);
+            auto self = get_strong();
+            std::wstring wpath = wide(path);
+            qBtn.Click([self, wpath](IInspectable const&, RoutedEventArgs const&) {
+                self->RunScanner(L"--quarantine \"" + wpath + L"\"", [self](int code) {
+                    if (code == 0)
+                    {
+                        self->AvHitsList().Children().Clear();
+                        self->FileScanResult().Foreground(resBrush(L"HorusFaienceBrush"));
+                        self->FileScanResult().Text(T(self->m_lang, S_AvQuarantined));
+                    }
+                });
+            });
+            row.Children().Append(qBtn);
+            card.Child(row);
+            list.Children().Append(card);
+        }
     }
 
     void MainWindow::OnQuickAv(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
@@ -1209,6 +1257,7 @@ namespace winrt::HorusShield::implementation
         }
         else if (m_updateState == 5 && !m_updatePath.empty())
         {
+            if (HWND g = FindWindowExW(HWND_MESSAGE, nullptr, L"HorusShieldGuard", nullptr)) PostMessageW(g, WM_CLOSE, 0, 0);
             ShellExecuteW(nullptr, L"open", m_updatePath.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
             this->Close();
         }
@@ -2252,6 +2301,7 @@ namespace winrt::HorusShield::implementation
         RenderTools();
         RenderGuardLog();
         RenderFileScan();
+        RenderAvScan();
         RenderUpdateBanner();
         RenderPosture();
         RenderBehavior();
