@@ -207,7 +207,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     g_icon.uID = 1;
     g_icon.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
     g_icon.uCallbackMessage = WM_TRAY;
-    g_icon.hIcon = LoadIconW(nullptr, IDI_SHIELD);
+    g_icon.hIcon = static_cast<HICON>(LoadImageW(inst, MAKEINTRESOURCEW(101), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR));
+    if (!g_icon.hIcon) g_icon.hIcon = LoadIconW(nullptr, IDI_SHIELD);
     wcsncpy_s(g_icon.szTip, say(L"حارس حورس شغال", L"حارس حورس يعمل", L"Horus guard is watching"), _TRUNCATE);
     Shell_NotifyIconW(NIM_ADD, &g_icon);
     g_icon.uVersion = NOTIFYICON_VERSION_4;

@@ -644,7 +644,8 @@ jobs:
           Write-Host "C++ runtime from: $($crt.FullName)"
           Get-ChildItem $crt.FullName -Filter *.dll | Where-Object { -not (Test-Path (Join-Path $dst $_.Name)) } | Copy-Item -Destination $dst
           Copy-Item tools/preview-readme.txt "$dst/README.txt"
-          foreach ($f in 'HorusShield.exe', 'horus-scan.exe', 'horus-guard.exe', 'vcruntime140.dll', 'msvcp140.dll') {
+          Copy-Item app/HorusShield.ico "$dst/HorusShield.ico"
+          foreach ($f in 'HorusShield.exe', 'HorusShield.ico', 'horus-scan.exe', 'horus-guard.exe', 'vcruntime140.dll', 'msvcp140.dll') {
             if (-not (Test-Path (Join-Path $dst $f))) { Write-Error "Preview is missing $f"; exit 1 }
           }
           # the packed scanner must start on its own from the packed folder

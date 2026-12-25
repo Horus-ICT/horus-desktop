@@ -6,7 +6,7 @@
 
 namespace horus::update {
 
-constexpr const char* kVersion = "1.0.0";
+constexpr const char* kVersion = "1.1.0";
 /** Where the newest release is described: {"version", "setup", "sha256"}. Redirects only to GitHub's own hosts. */
 constexpr const char* kLatestUrl = "https://github.com/Horus-ICT/horus-desktop/releases/download/windows/latest.json";
 /** SHA-256 of the release signer's certificate (Authenticode), uppercase hex. Empty: updates are not silently installed. */

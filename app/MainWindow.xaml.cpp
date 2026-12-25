@@ -166,6 +166,12 @@ namespace winrt::HorusShield::implementation
     {
         InitializeComponent();
         Title(L"Horus Shield");
+        {
+            wchar_t exe[MAX_PATH] = {};
+            GetModuleFileNameW(nullptr, exe, MAX_PATH);
+            const auto ico = fs::path(exe).parent_path() / L"HorusShield.ico";
+            if (fs::exists(ico)) AppWindow().SetIcon(ico.wstring());
+        }
         // as large as 1120 x 820 but never larger than the screen's work area (1366 x 768 laptops are common)
         {
             auto area = Microsoft::UI::Windowing::DisplayArea::GetFromWindowId(AppWindow().Id(), Microsoft::UI::Windowing::DisplayAreaFallback::Primary);
@@ -241,6 +247,7 @@ namespace winrt::HorusShield::implementation
         {
             // Warm Papyrus Light Royal Pigments (matches Horus Mobile Light Mode)
             setBrushColor(L"HorusBgBrush", 0xF5, 0xF1, 0xE6);
+            setBrushColor(L"HorusSidebarBrush", 0xEA, 0xE3, 0xD2);
             setBrushColor(L"HorusSurfaceBrush", 0xFF, 0xFD, 0xF7);
             setBrushColor(L"HorusElevatedBrush", 0xED, 0xE6, 0xD4);
             setBrushColor(L"HorusBorderBrush", 0xE3, 0xDA, 0xC5);
@@ -266,6 +273,7 @@ namespace winrt::HorusShield::implementation
         {
             // Lapis Obsidian Dark Royal Pigments
             setBrushColor(L"HorusBgBrush", 0x09, 0x11, 0x22);
+            setBrushColor(L"HorusSidebarBrush", 0x06, 0x0C, 0x1A);
             setBrushColor(L"HorusSurfaceBrush", 0x11, 0x1D, 0x35);
             setBrushColor(L"HorusElevatedBrush", 0x18, 0x27, 0x44);
             setBrushColor(L"HorusBorderBrush", 0x24, 0x34, 0x54);
@@ -308,7 +316,7 @@ namespace winrt::HorusShield::implementation
             tb.ButtonPressedBackgroundColor(m_light ? Windows::UI::Color{ 255, 0xD8, 0xCD, 0xB4 } : Windows::UI::Color{ 255, 0x24, 0x34, 0x54 });
             tb.ButtonPressedForegroundColor(fg);
         }
-        for (auto const& b : { ScanButton(), NetScanButton(), LinkCheckButton(), MsgCheckButton(), HelpEvidence() }) setGoldHover(b, true, m_light);
+        for (auto const& b : { ScanButton(), NetScanButton(), LinkCheckButton(), MsgCheckButton(), HelpEvidence(), QuickAvBtn(), PostureScanBtn(), VaultSnapBtn() }) setGoldHover(b, true, m_light);
     }
 
     void MainWindow::OnThemeToggle(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
@@ -340,6 +348,7 @@ namespace winrt::HorusShield::implementation
     }
 
     void MainWindow::OnTabPc(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(0); }
+    void MainWindow::OnTabShield(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(5); RenderGuardLog(); RenderFileScan(); RenderAvScan(); RenderPosture(); RenderBehavior(); }
     void MainWindow::OnTabNet(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(4); RenderHomeNet(); RenderLiveNet(); }
     void MainWindow::OnTabMsg(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(1); }
     void MainWindow::OnTabLink(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(2); }
@@ -690,6 +699,54 @@ namespace winrt::HorusShield::implementation
         if (fromWeb) msg += L"\n• " + std::wstring(T(m_lang, S_FileScanWeb));
         if (!sha.empty()) msg += L"\n• SHA-256: " + wide(sha.substr(0, 16)) + L"...";
         FileScanResult().Text(msg);
+
+        auto list = AvHitsList();
+        list.Children().Clear();
+        const std::string path = j.value("path", std::string());
+        if (verdict != "clean" && !path.empty())
+        {
+            Border card;
+            card.Background(resBrush(L"HorusSurfaceBrush"));
+            card.BorderBrush(verdict == "danger" ? resBrush(L"HorusCarnelianBrush") : brush(0xE5, 0xA9, 0x3B));
+            card.BorderThickness(ThicknessHelper::FromLengths(3, 0, 0, 0));
+            card.CornerRadius(CornerRadiusHelper::FromUniformRadius(8));
+            card.Padding(ThicknessHelper::FromLengths(10, 6, 10, 6));
+
+            Grid row;
+            ColumnDefinition c0; c0.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
+            ColumnDefinition c1; c1.Width(GridLengthHelper::Auto());
+            row.ColumnDefinitions().Append(c0);
+            row.ColumnDefinitions().Append(c1);
+
+            TextBlock lbl;
+            lbl.Text(wide(name));
+            lbl.FontSize(12);
+            lbl.TextWrapping(TextWrapping::Wrap);
+            lbl.Foreground(resBrush(L"HorusTextBrush"));
+            lbl.VerticalAlignment(VerticalAlignment::Center);
+            row.Children().Append(lbl);
+
+            Button qBtn;
+            qBtn.Content(box_value(T(m_lang, S_AvQuarantineBtn)));
+            qBtn.FontSize(11);
+            qBtn.Padding(ThicknessHelper::FromLengths(10, 4, 10, 4));
+            Grid::SetColumn(qBtn, 1);
+            auto self = get_strong();
+            std::wstring wpath = wide(path);
+            qBtn.Click([self, wpath](IInspectable const&, RoutedEventArgs const&) {
+                self->RunScanner(L"--quarantine \"" + wpath + L"\"", [self](int code) {
+                    if (code == 0)
+                    {
+                        self->AvHitsList().Children().Clear();
+                        self->FileScanResult().Foreground(resBrush(L"HorusFaienceBrush"));
+                        self->FileScanResult().Text(T(self->m_lang, S_AvQuarantined));
+                    }
+                });
+            });
+            row.Children().Append(qBtn);
+            card.Child(row);
+            list.Children().Append(card);
+        }
     }
 
     void MainWindow::OnQuickAv(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
@@ -1200,6 +1257,7 @@ namespace winrt::HorusShield::implementation
         }
         else if (m_updateState == 5 && !m_updatePath.empty())
         {
+            if (HWND g = FindWindowExW(HWND_MESSAGE, nullptr, L"HorusShieldGuard", nullptr)) PostMessageW(g, WM_CLOSE, 0, 0);
             ShellExecuteW(nullptr, L"open", m_updatePath.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
             this->Close();
         }
@@ -1420,6 +1478,7 @@ namespace winrt::HorusShield::implementation
         if (Packaged())
         {
             GuardStartup(GuardSwitch().IsOn(), guard);
+            RenderTools();
             return;
         }
         HKEY k = nullptr;
@@ -1438,6 +1497,7 @@ namespace winrt::HorusShield::implementation
             RegCloseKey(k);
             if (HWND g = FindWindowExW(HWND_MESSAGE, nullptr, L"HorusShieldGuard", nullptr)) PostMessageW(g, WM_CLOSE, 0, 0);
         }
+        RenderTools();
         RenderGuardLog();
     }
 
@@ -1699,6 +1759,10 @@ namespace winrt::HorusShield::implementation
     void MainWindow::RenderTools()
     {
         using namespace horus::ui;
+        const bool guardOn = GuardSwitch().IsOn();
+        auto res = Application::Current().Resources();
+        SidebarGuardDot().Fill(res.Lookup(box_value(guardOn ? L"HorusFaienceBrush" : L"HorusMutedBrush")).as<Media::Brush>());
+        SidebarGuardText().Text(T(m_lang, guardOn ? S_SidebarGuardOn : S_SidebarGuardOff));
         BaitButton().IsEnabled(true);
         BaitText().Text(m_baitFailed ? std::wstring(T(m_lang, S_BaitFailed))
                         : !m_baitPath.empty() ? std::wstring(T(m_lang, S_BaitPlaced)) + m_baitPath
@@ -1720,16 +1784,18 @@ namespace winrt::HorusShield::implementation
         LinkPage().Visibility(page == 2 ? Visibility::Visible : Visibility::Collapsed);
         HelpPage().Visibility(page == 3 ? Visibility::Visible : Visibility::Collapsed);
         NetPage().Visibility(page == 4 ? Visibility::Visible : Visibility::Collapsed);
-        // the open tab in Electrum Gold with full hover/pressed contrast, the others in Lapis
+        ShieldPage().Visibility(page == 5 ? Visibility::Visible : Visibility::Collapsed);
+        // the open sidebar item in Electrum Gold with full hover/pressed contrast, the others in Lapis
         auto res = Application::Current().Resources();
         auto activeStyle = res.Lookup(box_value(L"PrimaryGoldButtonStyle")).as<Style>();
         auto idleStyle = res.Lookup(box_value(L"SecondaryLapisButtonStyle")).as<Style>();
         auto paint = [&](Button const& b, bool on) {
             b.Style(on ? activeStyle : idleStyle);
             setGoldHover(b, on, m_light);
-            b.CornerRadius(CornerRadiusHelper::FromUniformRadius(18));
+            b.CornerRadius(CornerRadiusHelper::FromUniformRadius(12));
         };
         paint(TabPc(), page == 0);
+        paint(TabShield(), page == 5);
         paint(TabNet(), page == 4);
         paint(TabMsg(), page == 1);
         paint(TabLink(), page == 2);
@@ -2155,8 +2221,19 @@ namespace winrt::HorusShield::implementation
         ToolTipService::SetToolTip(FullScanButton(), box_value(T(m_lang, S_FullScanTip)));
         ScoreOf().Text(T(m_lang, S_ScoreOf));
         FindingsTitle().Text(T(m_lang, S_Findings));
-        TabPc().Content(box_value(T(m_lang, S_TabPc)));
-        TabNet().Content(box_value(T(m_lang, S_TabNet)));
+        TabPcLabel().Text(T(m_lang, S_TabPc));
+        TabShieldLabel().Text(T(m_lang, S_TabShield));
+        ShieldPageTitle().Text(T(m_lang, S_ShieldPageTitle));
+        ShieldPageSub().Text(T(m_lang, S_ShieldPageSub));
+        TileAvTitle().Text(T(m_lang, S_TileAvTitle));
+        TileAvSub().Text(T(m_lang, S_TileAvSub));
+        TilePostureTitle().Text(T(m_lang, S_TilePostureTitle));
+        TilePostureSub().Text(T(m_lang, S_TilePostureSub));
+        TileBehTitle().Text(T(m_lang, S_TileBehTitle));
+        TileBehSub().Text(T(m_lang, S_TileBehSub));
+        TileRescueTitle().Text(T(m_lang, S_TileRescueTitle));
+        TileRescueSub().Text(T(m_lang, S_TileRescueSub));
+        TabNetLabel().Text(T(m_lang, S_TabNet));
         NetIntro().Text(T(m_lang, S_NetIntro));
         NetScanButton().Content(box_value(T(m_lang, S_NetScan)));
         OpenRouterButton().Content(box_value(T(m_lang, S_NetOpenRouter)));
@@ -2170,13 +2247,13 @@ namespace winrt::HorusShield::implementation
         DnsDhcpButton().Content(box_value(T(m_lang, S_DnsDhcpBtn)));
         LiveTitle().Text(T(m_lang, S_LiveTitle));
         LiveScanButton().Content(box_value(T(m_lang, S_LiveScanBtn)));
-        TabMsg().Content(box_value(T(m_lang, S_TabMsg)));
+        TabMsgLabel().Text(T(m_lang, S_TabMsg));
         MsgIntro().Text(T(m_lang, S_MsgIntro));
         MsgBox().PlaceholderText(T(m_lang, S_MsgPlaceholder));
         MsgCheckButton().Content(box_value(T(m_lang, S_MsgCheck)));
         MsgPasteButton().Content(box_value(T(m_lang, S_MsgPaste)));
         MsgClearButton().Content(box_value(T(m_lang, S_MsgClear)));
-        TabLink().Content(box_value(T(m_lang, S_TabLink)));
+        TabLinkLabel().Text(T(m_lang, S_TabLink));
         LinkIntro().Text(T(m_lang, S_LinkIntro));
         LinkBox().PlaceholderText(T(m_lang, S_LinkPlaceholder));
         LinkCheckButton().Content(box_value(T(m_lang, S_LinkCheck)));
@@ -2206,7 +2283,7 @@ namespace winrt::HorusShield::implementation
         PostureScanBtn().Content(box_value(T(m_lang, S_PostureBtn)));
         UpdateButton().Content(box_value(T(m_lang, S_UpdateBtn)));
         UpdateCloseBtn().Content(box_value(T(m_lang, S_UpdateClose)));
-        TabHelp().Content(box_value(T(m_lang, S_TabHelp)));
+        TabHelpLabel().Text(T(m_lang, S_TabHelp));
         HelpIntro().Text(T(m_lang, S_HelpIntro));
         Help1().Text(T(m_lang, S_Help1));
         Help2().Text(T(m_lang, S_Help2));
@@ -2224,6 +2301,7 @@ namespace winrt::HorusShield::implementation
         RenderTools();
         RenderGuardLog();
         RenderFileScan();
+        RenderAvScan();
         RenderUpdateBanner();
         RenderPosture();
         RenderBehavior();

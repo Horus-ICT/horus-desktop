@@ -47,11 +47,13 @@ enum S {
     S_RescueTitle, S_RescueSub, S_VaultSnapBtn, S_VaultRestoreBtn, S_RescueIdBtn,
     S_VaultSnapDone, S_VaultRestoreDone, S_VaultRestoreEmpty, S_RescueNotMatched,
     S_BehTitle, S_BehScanBtn, S_BehClean, S_BehFlagged, S_BehFreezeBtn, S_BehResumeBtn, S_BehFrozen,
+    S_TabShield, S_ShieldPageTitle, S_ShieldPageSub, S_SidebarGuardOn, S_SidebarGuardOff,
+    S_TileAvTitle, S_TileAvSub, S_TilePostureTitle, S_TilePostureSub, S_TileBehTitle, S_TileBehSub, S_TileRescueTitle, S_TileRescueSub,
     S_Count
 };
 
 inline const wchar_t* const kStrings[S_Count][3] = {
-    /* S_Title */ {L"حورس شيلد", L"حورس شيلد", L"Horus Shield"},
+    /* S_Title */ {L"Horus Shield", L"Horus Shield", L"Horus Shield"},
     /* S_Scan */ {L"افحص الجهاز", L"افحص الجهاز", L"Scan this PC"},
     /* S_FullScan */ {L"فحص كامل (بصلاحيات Administrator)", L"فحص كامل (بصلاحيات المسؤول)", L"Full scan (as administrator)"},
     /* S_FullScanTip */ {L"بيقرا كمان سجل الأمان واستثناءات Defender. Windows هيسألك الأول.", L"يقرأ أيضًا سجل الأمان واستثناءات Defender. سيطلب Windows إذنك أولًا.", L"Also reads the Security log and Defender exclusions. Windows asks you first."},
@@ -312,6 +314,21 @@ inline const wchar_t* const kStrings[S_Count][3] = {
     /* S_BehFreezeBtn */ {L"جمّد العملية", L"تجميد العملية", L"Freeze"},
     /* S_BehResumeBtn */ {L"استئناف", L"استئناف", L"Resume"},
     /* S_BehFrozen */ {L"تم تجميد العملية بنجاح في الذاكرة (بدون فقدان بيانات).", L"تم تجميد العملية بنجاح في الذاكرة.", L"Process safely suspended in memory."},
+    /* S_TabShield */ {L"مضاد الفيروسات والدرع", L"مضاد الفيروسات والدرع", L"Anti-Virus & Shield"},
+    /* S_ShieldPageTitle */ {L"مركز مضاد الفيروسات والدفاع الذكي", L"مركز مضاد الفيروسات والدفاع الذكي", L"Anti-Virus & Zero-Day Defense Center"},
+    /* S_ShieldPageSub */ {L"فحص الملفات ضد الفيروسات والتشفير الجزئي، تجميد العمليات المشبوهة، وتقوية ثغرات Windows 10 و11 بضغطة واحدة.",
+                          L"فحص الملفات ضد البرمجيات الخبيثة والتشفير الجزئي، تجميد العمليات المشبوهة، وتقوية ثغرات Windows 10 و11 بنقرة واحدة.",
+                          L"Inspect files for zero-day heuristics & partial encryption, freeze suspicious processes safely, and harden Windows 10 & 11 gaps in one click."},
+    /* S_SidebarGuardOn */ {L"الحارس الفوري شغّال", L"الحارس الفوري نشط", L"Real-time Guard active"},
+    /* S_SidebarGuardOff */ {L"الحارس الفوري متوقف", L"الحارس الفوري متوقف", L"Real-time Guard off"},
+    /* S_TileAvTitle */ {L"مضاد الفيروسات", L"مضاد الفيروسات", L"Anti-Virus Scan"},
+    /* S_TileAvSub */ {L"فحص الملفات + الحجر الصحي", L"فحص الملفات والحجر الصحي", L"File heuristics & Quarantine"},
+    /* S_TilePostureTitle */ {L"ثغرات ويندوز 10/11", L"ثغرات ويندوز 10/11", L"Win 10/11 Posture"},
+    /* S_TilePostureSub */ {L"10 فحوصات + تقوية بضغطة", L"10 فحوصات وتقوية فورية", L"10 checks & 1-click hardening"},
+    /* S_TileBehTitle */ {L"الحارس السلوكي", L"الحارس السلوكي", L"Behavioral Guard"},
+    /* S_TileBehSub */ {L"تعلّم محلي + تجميد فوري", L"تعلّم محلي وتجميد آمن", L"Local baseline & safe freeze"},
+    /* S_TileRescueTitle */ {L"خزينة الفدية", L"خزينة الفدية", L"Ransomware Vault"},
+    /* S_TileRescueSub */ {L"استرجاع الملفات وفك التشفير", L"استعادة الملفات وفك التشفير", L"Rollback snapshot & decryptor"},
 };
 
 inline const wchar_t* T(Lang l, S s) { return kStrings[s][l]; }

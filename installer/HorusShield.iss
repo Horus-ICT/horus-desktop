@@ -1,7 +1,7 @@
 ; Horus Shield for Windows: per-person installer (no administrator needed). Built in CI with Inno Setup from the tested
 ; preview folder. Unsigned until Horus ICT has a code-signing certificate (Windows SmartScreen will warn).
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "1.1.0"
 #endif
 #ifndef Source
   #define Source "..\preview\HorusShield"
@@ -25,6 +25,7 @@ OutputBaseFilename=HorusShield-setup
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=..\app\HorusShield.ico
 UninstallDisplayIcon={app}\HorusShield.exe
 CloseApplications=yes
 
@@ -36,11 +37,11 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Source: "{#Source}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Horus Shield"; Filename: "{app}\HorusShield.exe"
-Name: "{autodesktop}\Horus Shield"; Filename: "{app}\HorusShield.exe"; Tasks: desktopicon
+Name: "{autoprograms}\Horus Shield"; Filename: "{app}\HorusShield.exe"; IconFilename: "{app}\HorusShield.ico"
+Name: "{autodesktop}\Horus Shield"; Filename: "{app}\HorusShield.exe"; IconFilename: "{app}\HorusShield.ico"; Tasks: desktopicon
 
 [Tasks]
-Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"
 
 [Run]
 Filename: "{app}\HorusShield.exe"; Description: "{cm:LaunchProgram,Horus Shield}"; Flags: nowait postinstall skipifsilent
