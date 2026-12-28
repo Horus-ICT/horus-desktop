@@ -306,7 +306,7 @@ int main(int argc, char** argv) {
             }
             std::string lowHash = info.sha256;
             for (char& c : lowHash) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            const bool knownMalware = !lowHash.empty() && pack.malwareSha256.count(lowHash) > 0;
+            const bool knownMalware = pack.knownMalware(lowHash);
             const bool fromWeb = GetFileAttributesW((wpath + L":Zone.Identifier").c_str()) != INVALID_FILE_ATTRIBUTES;
             const bool signedOk = (info.signature == "Valid");
             const auto av = horus::av::analyze(fname, bytes, signedOk, knownMalware, fromWeb);
@@ -360,7 +360,7 @@ int main(int argc, char** argv) {
                         const auto info = horus::win::fileInfo(p);
                         std::string lh = info.sha256;
                         for (char& c : lh) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-                        const bool km = !lh.empty() && pack.malwareSha256.count(lh) > 0;
+                        const bool km = pack.knownMalware(lh);
                         const auto av = horus::av::analyze(fn, bytes, info.signature == "Valid", km, fromWeb);
                         if (av.level != "clean") {
                             hits.push_back({{"name", fn}, {"path", p}, {"verdict", av.level}, {"score", av.score}, {"reasons", av.reasons}});
@@ -691,6 +691,8 @@ int main(int argc, char** argv) {
     fs.insert(fs.end(), known.begin(), known.end());
     auto kev = horus::intel::checkKev(apps, pack);
     fs.insert(fs.end(), kev.begin(), kev.end());
+    auto vul = horus::intel::checkVulns(apps, pack, kev);
+    fs.insert(fs.end(), vul.begin(), vul.end());
     auto eol = horus::intel::checkEol(apps, pack, day);
     fs.insert(fs.end(), eol.begin(), eol.end());
     for (auto& v : {horus::sys::checkAccounts(accts, mySid), horus::sys::checkHijacks(hj), horus::sys::checkWmi(wmi)}) fs.insert(fs.end(), v.begin(), v.end());

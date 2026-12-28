@@ -114,7 +114,7 @@ std::vector<Finding> checkRecent(const std::vector<RecentFile>& files, const hor
     std::vector<std::string> unsignedList;
     for (const auto& r : files) {
         const std::string h = lower(r.file.sha256);
-        if (pack.loaded && !h.empty() && pack.malwareSha256.count(h)) {
+        if (pack.loaded && pack.knownMalware(h)) {
             Finding f;
             f.key = "known-malware:" + h;
             f.sev = Sev::Crit;
