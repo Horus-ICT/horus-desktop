@@ -8,6 +8,7 @@
 #include "horus/quickscan.h"
 #include "horus/rescue.h"
 #include "horus/quarantine.h"
+#include "horus/smallcopy.h"
 #include "../core/win/fix_win.h"
 #include "../core/win/image_win.h"
 #include "horus/core.h"
@@ -439,90 +440,42 @@ int main(int argc, char** argv) {
             std::printf("%s\n", text.c_str());
             return 0;
         }
-        else if (std::strcmp(argv[i], "--vault-snapshot") == 0) {
-            // Protected Rollback Vault: obfuscated .hrv copy of key user documents (Documents & Desktop, <= 2MB each, max 150 files)
-            std::vector<stdfs::path> roots;
-            wchar_t prof[MAX_PATH] = {};
-            if (GetEnvironmentVariableW(L"USERPROFILE", prof, MAX_PATH) > 0) {
-                roots.push_back(stdfs::path(prof) / L"Documents");
-                roots.push_back(stdfs::path(prof) / L"Desktop");
+        // the small copy (horus/smallcopy.h): only on the person's press, read from their documents, kept in Horus's own folder
+        else if (std::strcmp(argv[i], "--vault-snapshot") == 0 || std::strcmp(argv[i], "--vault-restore") == 0) {
+            const bool save = std::strcmp(argv[i], "--vault-snapshot") == 0;
+            auto folder = [](REFKNOWNFOLDERID id) {
+                PWSTR p = nullptr;
+                stdfs::path out;
+                if (SHGetKnownFolderPath(id, KF_FLAG_DONT_VERIFY, nullptr, &p) == S_OK) out = p;
+                CoTaskMemFree(p);
+                return out;
+            };
+            const auto vault = appDir() / L"RollbackVault", desktop = folder(FOLDERID_Desktop);   // the real places: they can be in OneDrive
+            const stdfs::path restored = (desktop.empty() ? appDir() : desktop) / L"Horus_Restored_Files";
+            const std::time_t t = std::time(nullptr);
+            std::tm tm{};
+            localtime_s(&tm, &t);
+            char now[32];
+            std::strftime(now, sizeof now, "%Y-%m-%d %H.%M.%S", &tm);
+            nlohmann::json out;
+            bool ok = false;
+            if (save) {
+                const auto r = horus::smallcopy::save(vault, {folder(FOLDERID_Documents), desktop}, now, [&](const stdfs::path& p) {
+                    const DWORD a = GetFileAttributesW(p.c_str());
+                    return p == restored || (a != INVALID_FILE_ATTRIBUTES && (a & (FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_OFFLINE)));   // cloud only
+                });
+                ok = r.ok;
+                out = {{"ok", r.ok}, {"saved", r.kept}, {"added", r.added}, {"damaged", r.damaged}, {"partial", r.partial}, {"why", r.why}};
+            } else {
+                const auto r = horus::smallcopy::restore(vault, restored, now);
+                ok = r.files > 0;
+                out = {{"ok", ok}, {"restored", r.files}, {"older", r.older}, {"failed", r.failed}, {"dir", u8(r.dir.wstring())}};
             }
-            const auto vdir = appDir() / L"RollbackVault";
             std::error_code ec;
-            stdfs::create_directories(vdir, ec);
-            const std::string key = "horus_rollback_vault_v1";
-            nlohmann::json manifest = nlohmann::json::array();
-            int saved = 0;
-            for (const auto& dir : roots) {
-                if (!stdfs::exists(dir, ec)) continue;
-                for (const auto& ent : stdfs::directory_iterator(dir, stdfs::directory_options::skip_permission_denied, ec)) {
-                    if (saved >= 150) break;
-                    if (!ent.is_regular_file(ec)) continue;
-                    const auto fsize = ent.file_size(ec);
-                    if (ec || fsize == 0 || fsize > 2 * 1024 * 1024) continue;
-                    std::string ext = u8(ent.path().extension().wstring());
-                    for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-                    if (ext != ".pdf" && ext != ".docx" && ext != ".xlsx" && ext != ".pptx" && ext != ".txt" && ext != ".jpg" && ext != ".png") continue;
-                    std::ifstream in(ent.path(), std::ios::binary);
-                    if (!in) continue;
-                    std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-                    if (!horus::av::formatIntact(u8(ent.path().filename().wstring()), bytes)) continue; // never overwrite clean vault with encrypted/corrupt file!
-                    const std::string id = "snap_" + std::to_string(++saved);
-                    const std::string locked = horus::av::vaultTransform(bytes, key + "_" + id);
-                    const auto dest = vdir / (std::wstring(id.begin(), id.end()) + L".hrv");
-                    { std::ofstream o(dest, std::ios::binary | std::ios::trunc); o.write(locked.data(), static_cast<std::streamsize>(locked.size())); }
-                    manifest.push_back({{"id", id}, {"name", u8(ent.path().filename().wstring())}, {"origPath", u8(ent.path().wstring())}});
-                }
-            }
-            if (saved > 0 || !stdfs::exists(vdir / L"manifest.json", ec)) {
-                std::ofstream mo(vdir / L"manifest.json", std::ios::binary | std::ios::trunc);
-                mo << manifest.dump();
-            }
-            nlohmann::json out = {{"ok", saved > 0}, {"saved", saved}};
+            stdfs::create_directories(appDir(), ec);
             { std::ofstream o(appDir() / L"vault_status.json", std::ios::binary | std::ios::trunc); o << out.dump(); }
             std::printf("%s\n", out.dump().c_str());
-            return 0;
-        }
-        else if (std::strcmp(argv[i], "--vault-restore") == 0) {
-            const auto vdir = appDir() / L"RollbackVault";
-            std::error_code ec;
-            nlohmann::json manifest;
-            try {
-                std::ifstream mi(vdir / L"manifest.json");
-                if (mi) manifest = nlohmann::json::parse(mi);
-            } catch (...) {}
-            wchar_t prof[MAX_PATH] = {};
-            stdfs::path outDir = appDir() / L"Restored";
-            if (GetEnvironmentVariableW(L"USERPROFILE", prof, MAX_PATH) > 0)
-                outDir = stdfs::path(prof) / L"Desktop" / L"Horus_Restored_Files";
-            stdfs::create_directories(outDir, ec);
-            const std::string key = "horus_rollback_vault_v1";
-            int restored = 0;
-            if (manifest.is_array()) {
-                for (const auto& item : manifest) {
-                    const std::string id = item.value("id", std::string());
-                    const std::string name = item.value("name", std::string());
-                    if (id.empty() || name.empty()) continue;
-                    const auto src = vdir / (std::wstring(id.begin(), id.end()) + L".hrv");
-                    std::ifstream in(src, std::ios::binary);
-                    if (!in) continue;
-                    std::string locked((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-                    const std::string plain = horus::av::vaultTransform(locked, key + "_" + id);
-                    // Safe basename only
-                    std::string safeName;
-                    for (char c : name) if (c != '/' && c != '\\' && c != ':') safeName += c;
-                    if (safeName.empty()) safeName = id + ".bin";
-                    const int wn = MultiByteToWideChar(CP_UTF8, 0, safeName.data(), static_cast<int>(safeName.size()), nullptr, 0);
-                    std::wstring wname(static_cast<size_t>(wn), L'\0');
-                    MultiByteToWideChar(CP_UTF8, 0, safeName.data(), static_cast<int>(safeName.size()), wname.data(), wn);
-                    { std::ofstream o(outDir / wname, std::ios::binary | std::ios::trunc); o.write(plain.data(), static_cast<std::streamsize>(plain.size())); }
-                    ++restored;
-                }
-            }
-            nlohmann::json out = {{"ok", restored > 0}, {"restored", restored}, {"dir", u8(outDir.wstring())}};
-            { std::ofstream o(appDir() / L"vault_status.json", std::ios::binary | std::ios::trunc); o << out.dump(); }
-            std::printf("%s\n", out.dump().c_str());
-            return restored > 0 ? 0 : 1;
+            return ok ? 0 : 1;
         }
         else if (std::strcmp(argv[i], "--behavior-audit") == 0) {
             const std::string text = horus::win::behaviorAuditJson();
