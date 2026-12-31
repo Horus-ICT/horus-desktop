@@ -71,6 +71,17 @@ bool hasRansomExtension(const std::string& pathOrName) {
     return false;
 }
 
+bool isCompressedFormat(const std::string& pathOrName) {
+    const std::string n = lowerStr(baseName(pathOrName));
+    const size_t dot = n.find_last_of('.');
+    if (dot == std::string::npos) return false;
+    static const std::set<std::string> k = {
+        "jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif", "mp4", "mov", "mkv", "avi", "webm", "3gp", "mp3", "m4a", "aac", "ogg", "opus", "flac",
+        "wma", "wmv", "zip", "rar", "7z", "gz", "xz", "bz2", "zst", "cab", "iso", "apk", "jar", "docx", "xlsx", "pptx", "odt", "ods", "odp", "epub", "pdf",
+        "psd", "ai", "msi", "exe", "dll", "kdbx", "pst", "ost", "vhdx", "vmdk"};
+    return k.count(n.substr(dot + 1)) > 0;
+}
+
 BurstVerdict BurstTracker::observe(const FileEvent& ev) {
     m_events.push_back(ev);
     // Keep strictly a 5-second (5000ms) sliding window
@@ -83,6 +94,7 @@ BurstVerdict BurstTracker::observe(const FileEvent& ev) {
     std::set<std::string> uniqueFiles;
     std::set<std::string> highEntFiles;
     std::set<std::string> renamedFiles;
+    std::set<std::string> lockedFiles;   // renamed to an ending ransomware adds; renaming photos in bulk is ordinary
     bool ransomNote = false;
     bool baitTouched = false;
     std::vector<std::string> sampleEv;
@@ -90,8 +102,10 @@ BurstVerdict BurstTracker::observe(const FileEvent& ev) {
     for (const auto& e : m_events) {
         const std::string lp = lowerStr(e.path);
         uniqueFiles.insert(lp);
-        if (e.entropy >= 7.5) highEntFiles.insert(lp);
+        // copying photos or Office files also writes random-looking bytes, so those count only when their header is gone
+        if (e.entropy >= 7.5 && (e.damaged || !isCompressedFormat(lp))) highEntFiles.insert(lp);
         if (e.renamed || hasRansomExtension(lp)) renamedFiles.insert(lp);
+        if (hasRansomExtension(lp)) lockedFiles.insert(lp);
         if (isRansomNoteName(lp)) ransomNote = true;
         if (e.isBait) baitTouched = true;
         if (sampleEv.size() < 6) sampleEv.push_back(baseName(e.path));
@@ -103,23 +117,23 @@ BurstVerdict BurstTracker::observe(const FileEvent& ev) {
     v.renamedFiles = renamedFiles.size();
     v.ransomNoteSeen = ransomNote;
     v.baitTouched = baitTouched;
+    const size_t hasExt = lockedFiles.size();
 
-    const bool massEncrypt = (v.filesInWindow >= 10) && (v.highEntropyFiles >= 3 || v.renamedFiles >= 5);
-    const bool noteWithRenames = ransomNote && (v.renamedFiles >= 3 || v.filesInWindow >= 5);
+    const bool massEncrypt = (v.filesInWindow >= 10) && (v.highEntropyFiles >= 5 || hasExt >= 5);
+    const bool noteWithRenames = ransomNote && (hasExt >= 3 || v.highEntropyFiles >= 3);
 
     if (baitTouched || massEncrypt || noteWithRenames) {
         v.triggered = true;
-        v.autoFreeze = true;
-        v.title = {"رصد نشاط فدية فوري (تعديل/تشفير سريع لملفاتك)!",
-                   "رصد نشاط فدية فوري (تعديل/تشفير سريع لملفاتك)!",
-                   "Real-time ransomware burst detected in your personal folders!"};
+        // Windows does not say which program wrote a file, so no program is named or stopped here
+        v.title = {"احتمال فدية: ملفات بتتغيّر بسرعة", "احتمال فدية: ملفات تتغيّر بسرعة", "Possible ransomware: files are changing fast"};
+        const std::string n = std::to_string(v.filesInWindow);
         v.reason = baitTouched
-            ? Text{"تم العبث بملف الطُعم (Bait File) المخصص لكشف الفدية — حورس جمّد العملية المشتبه فيها فوراً لحماية ملفاتك.",
-                   "تم العبث بملف الطُعم (Bait File) المخصص لكشف الفدية — جمّد حورس العملية المشتبه بها فورًا لحماية ملفاتك.",
-                   "Your Horus ransomware bait file was modified — Horus froze the suspect process immediately to protect your files."}
-            : Text{"تم رصد تعديل أو تشفير " + std::to_string(v.filesInWindow) + " ملفات في أقل من 5 ثوانٍ بسمات فدية عالية العشوائية.",
-                   "تم رصد تعديل أو تشفير " + std::to_string(v.filesInWindow) + " ملفات خلال أقل من 5 ثوانٍ بسمات فدية عالية العشوائية.",
-                   "Detected rapid modification/encryption of " + std::to_string(v.filesInWindow) + " files in under 5 seconds."};
+            ? Text{"ملف الطُعم اتغيّر، والمفروض محدش يلمسه. لو مش إنت اللي عدّلته، افصل النت واقفل الجهاز وخد نسخة من ملفاتك.",
+                   "تغيّر ملف الطُعم، ولا ينبغي أن يلمسه أحد. إن لم تعدّله أنت، فافصل الإنترنت وأغلق الجهاز واحتفظ بنسخة من ملفاتك.",
+                   "The bait file changed, and nobody should touch it. If it was not you, disconnect the internet, shut the PC down and secure a copy of your files."}
+            : Text{n + " ملفات اتغيّرت في 5 ثواني وشكلها اتشفّر. لو مش إنت اللي بتضغط أو بتشفّر ملفات دلوقتي، افصل النت واقفل الجهاز.",
+                   "تغيّر " + n + " ملفات خلال 5 ثوانٍ ويبدو أنها شُفّرت. إن لم تكن تضغط أو تشفّر ملفات الآن، فافصل الإنترنت وأغلق الجهاز.",
+                   n + " files changed within 5 seconds and look encrypted. Unless you are compressing or encrypting files now, disconnect the internet and shut the PC down."};
         v.evidence = std::move(sampleEv);
     }
     return v;
@@ -169,12 +183,16 @@ EdrVerdict evaluateProcess(const ProcessSnapshot& proc, const EwmaBaseline& base
     }
 
     // Weight 4: Anti-backup / shadow-copy destruction commands (+90 -> immediate AutoFreeze!)
+    // judged only for the tool that does it, or a shell told to: a file name or a script text that mentions it is not it
+    const auto has = [&](const char* w) { return cmd.find(w) != std::string::npos; };
+    const bool shell = child == "cmd.exe" || child == "powershell.exe" || child == "pwsh.exe";
+    const auto tool = [&](const char* exe) { return child == exe || shell; };
     const bool antiBackupCmd =
-        (cmd.find("vssadmin") != std::string::npos && cmd.find("delete") != std::string::npos && cmd.find("shadow") != std::string::npos) ||
-        (cmd.find("wmic") != std::string::npos && cmd.find("shadowcopy") != std::string::npos && cmd.find("delete") != std::string::npos) ||
-        (cmd.find("wbadmin") != std::string::npos && cmd.find("delete") != std::string::npos) ||
-        (cmd.find("bcdedit") != std::string::npos && cmd.find("recoveryenabled") != std::string::npos && cmd.find("no") != std::string::npos) ||
-        (cmd.find("win32_shadowcopy") != std::string::npos && cmd.find("delete") != std::string::npos);
+        (tool("vssadmin.exe") && has("vssadmin") && has("delete shadows")) ||
+        (tool("wmic.exe") && has("wmic") && has("shadowcopy delete")) ||
+        (tool("wbadmin.exe") && has("wbadmin") && has("delete") && !has("-keepversions") && (has("catalog") || has("systemstatebackup") || has("delete backup"))) ||
+        (tool("bcdedit.exe") && has("bcdedit") && (has("recoveryenabled no") || has("recoveryenabled off"))) ||
+        (shell && has("win32_shadowcopy") && (has(".delete(") || has("remove-wmiobject") || has("remove-ciminstance")));
 
     if (antiBackupCmd) {
         out.isAntiBackup = true;
@@ -219,12 +237,10 @@ EdrVerdict evaluateProcess(const ProcessSnapshot& proc, const EwmaBaseline& base
 
     if (out.isAntiBackup) {
         out.action = Action::AutoFreeze;
-        out.title = {"إيقاف فوري لمحاولة مسح نسخ الظل (سلوك فدية مؤكد)!",
-                     "إيقاف فوري لمحاولة حذف نسخ الظل (سلوك فدية مؤكد)!",
-                     "Blocked shadow-copy deletion (confirmed ransomware behavior)!"};
-        out.reason = {"العملية «" + proc.name + "» حاولت مسح نسخ الاسترجاع الاحتياطية لويندوز — ده مؤشر فدية حرج، وتم تجميدها فوراً.",
-                      "حاولت العملية «" + proc.name + "» حذف نسخ الظل الاحتياطية في Windows — وهو مؤشر فدية حرج، وتم تجميدها فورًا.",
-                      "Process '" + proc.name + "' attempted to delete Windows shadow copies — a critical ransomware tactic."};
+        out.title = {"برنامج بيمسح نسخ الاسترجاع بتاعة Windows", "برنامج يحذف نسخ الاسترجاع في Windows", "A program is deleting Windows restore copies"};
+        out.reason = {"«" + proc.name + "» طلب يمسح نسخ الاسترجاع. الفدية بتعمل كده قبل ما تشفّر، وبرامج النسخ الاحتياطي ساعات بتعملها. لو مش إنت، افصل النت.",
+                      "طلب «" + proc.name + "» حذف نسخ الاسترجاع. تفعل الفدية ذلك قبل التشفير، وتفعله برامج النسخ الاحتياطي أحيانًا. إن لم تكن أنت، فافصل الإنترنت.",
+                      "'" + proc.name + "' asked to delete restore copies. Ransomware does this before it encrypts, and backup programs sometimes do it too. If it was not you, disconnect the internet."};
     } else if (out.score >= 70) {
         out.action = Action::FreezeRecommend;
         out.title = {"سلوك خبيث عالي الخطورة: " + proc.name,

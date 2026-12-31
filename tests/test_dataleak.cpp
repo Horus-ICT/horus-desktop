@@ -1,5 +1,6 @@
 // Unit tests for horus::dataleak (hosts hijack, proxy/PAC, remote-access tools, risky browser extensions).
 #include "horus/dataleak.h"
+#undef NDEBUG   // the checks must run in Release builds too (CI builds Release)
 #include <cassert>
 #include <cstdio>
 

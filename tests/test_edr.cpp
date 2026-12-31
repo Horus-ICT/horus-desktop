@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Horus ICT (horusict.com). All rights reserved. Proprietary and confidential.
 #include "horus/edr.h"
 
+#undef NDEBUG   // the checks must run in Release builds too (CI builds Release)
 #include <cassert>
 #include <iostream>
 #include <vector>
@@ -30,21 +31,21 @@ int main() {
         }
     }
 
-    // 4. BurstTracker: ransomware burst (10 encrypted/renamed files in 2s) = AutoFreeze!
+    // 4. BurstTracker: ransomware burst (10 encrypted/renamed files in 2s) = alert
     {
         BurstTracker bt;
         BurstVerdict last;
         for (int i = 0; i < 10; ++i) {
             last = bt.observe({static_cast<uint64_t>(1000 + i * 150), "C:\\Users\\Me\\Docs\\doc" + std::to_string(i) + ".pdf.locked", true, false, 7.85});
         }
-        assert(last.triggered && last.autoFreeze && last.filesInWindow == 10 && last.highEntropyFiles == 10);
+        assert(last.triggered && last.filesInWindow == 10 && last.highEntropyFiles == 10);
     }
 
-    // 5. BurstTracker: Bait file touched = immediate AutoFreeze!
+    // 5. BurstTracker: Bait file touched = alert
     {
         BurstTracker bt;
         auto r = bt.observe({5000, "C:\\Users\\Me\\Documents\\passwords_backup.txt", false, true, 4.0});
-        assert(r.triggered && r.autoFreeze && r.baitTouched);
+        assert(r.triggered && r.baitTouched);
     }
 
     // 6. Shadow copy destroyer (vssadmin delete shadows) = immediate AutoFreeze!
@@ -85,6 +86,38 @@ int main() {
         assert(base.apps["c:\\program files\\vscode\\code.exe"].seenDays == 8);
         const auto vAfter = evaluateProcess(benign, base, 1700000000ULL + 9 * 86400ULL);
         assert(vAfter.score == 0 && vAfter.action == Action::Learn);
+    }
+
+    // 10. Ordinary work is not called ransomware
+    {
+        auto burst = [](const char* ext, bool renamed, double entropy, bool damaged) {
+            BurstTracker bt;
+            BurstVerdict v;
+            for (int i = 0; i < 40; ++i) v = bt.observe({static_cast<uint64_t>(1000 + i * 100), "C:\\Users\\Me\\Pictures\\f" + std::to_string(i) + ext, renamed, false, entropy, damaged});
+            return v.triggered;
+        };
+        assert(!burst(".jpg", false, 7.95, false));    // copying photos
+        assert(!burst(".docx", false, 7.9, false));    // copying Office files
+        assert(!burst(".jpg", true, 7.95, false));     // renaming photos in bulk
+        assert(!burst(".txt", false, 4.5, false));     // unpacking a project
+        assert(burst(".jpg", false, 7.95, true));      // photos encrypted in place, names kept
+        assert(burst(".jpg.lockbit", true, 7.95, false));
+        assert(burst(".txt", false, 7.9, false));
+    }
+
+    // 11. Only the tool that deletes restore copies is judged, not a mention of it
+    {
+        const EwmaBaseline base;
+        auto anti = [&](const char* exe, const char* cmd) { return evaluateProcess({1, 2, exe, "explorer.exe", std::string("C:\\Windows\\System32\\") + exe, cmd, true}, base, 1700000000).isAntiBackup; };
+        assert(!anti("notepad.exe", "notepad.exe C:\\notes\\vssadmin delete shadows.txt"));
+        assert(!anti("bcdedit.exe", "bcdedit /set {current} recoveryenabled yes & echo now"));
+        assert(!anti("wbadmin.exe", "wbadmin delete backup -keepversions:3"));
+        assert(!anti("vssadmin.exe", "vssadmin list shadows"));
+        assert(anti("cmd.exe", "cmd /c vssadmin delete shadows /all /quiet"));
+        assert(anti("wmic.exe", "wmic shadowcopy delete"));
+        assert(anti("bcdedit.exe", "bcdedit /set {default} recoveryenabled No"));
+        assert(anti("wbadmin.exe", "wbadmin delete catalog -quiet"));
+        assert(anti("powershell.exe", "powershell Get-WmiObject Win32_Shadowcopy | ForEach-Object {$_.Delete();}"));
     }
 
     std::cout << "test_edr OK\n";

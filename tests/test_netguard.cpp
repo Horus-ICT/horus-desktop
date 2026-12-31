@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Horus ICT (horusict.com). All rights reserved. Proprietary and confidential.
 #include "horus/netguard.h"
 
+#undef NDEBUG   // the checks must run in Release builds too (CI builds Release)
 #include <cassert>
 #include <iostream>
 

@@ -22,7 +22,8 @@ std::vector<horus::edr::ProcessSnapshot> collectProcesses();
 horus::edr::EwmaBaseline loadBaseline(const std::filesystem::path& path);
 void saveBaseline(const std::filesystem::path& path, const horus::edr::EwmaBaseline& base);
 
-/** Reads/writes auto-freeze preference (default true for confirmed ransomware burst & shadow-copy deletion). */
+/** Whether the person asked Horus to freeze a program that deletes Windows' restore copies. Off until they turn it on; the
+ *  value version 1.4.0 saved by itself ("autoFreeze") is not taken as their choice. */
 bool isAutoFreezeEnabled(const std::filesystem::path& configPath);
 void setAutoFreezeEnabled(const std::filesystem::path& configPath, bool enabled);
 
@@ -41,13 +42,10 @@ void appendEdrEvent(const std::filesystem::path& logPath,
 /** Samples up to 8KB from a file and returns its Shannon entropy (0.0..8.0). */
 double sampleFileEntropy(const std::filesystem::path& path);
 
-/** Finds the highest-write non-protected unsigned/user process (used during a confirmed ransomware burst). */
-uint32_t findTopWriterProcess(std::string* outName = nullptr, std::string* outPath = nullptr);
-
 /** Background 0%-idle-CPU ReadDirectoryChangesW watcher on Documents/Desktop/Pictures. */
 void watchRansomwareFolders(const std::atomic<bool>& stopFlag,
                             const std::atomic<bool>& pausedFlag,
                             const std::filesystem::path& homeDir,
-                            std::function<void(const horus::edr::BurstVerdict&, uint32_t frozenPid, const std::string& frozenName)> onBurst);
+                            std::function<void(const horus::edr::BurstVerdict&)> onBurst);
 
 }  // namespace horus::win::edr
