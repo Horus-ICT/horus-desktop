@@ -11,6 +11,8 @@
 #include "../core/win/net_win.h"
 #include "../core/win/image_win.h"
 #include "../core/win/netguard_win.h"
+#include "horus/edr.h"
+#include "../core/win/edr_win.h"
 #if __has_include("MainWindow.g.cpp")
 #include "MainWindow.g.cpp"
 #endif
@@ -18,6 +20,7 @@
 #include <shlobj.h>
 #include <commdlg.h>
 #include <tlhelp32.h>
+#include <ctime>
 #include <nlohmann/json.hpp>
 
 using namespace winrt;
@@ -1587,16 +1590,79 @@ namespace winrt::HorusShield::implementation
         });
     }
 
+    void MainWindow::OnEdrAutoFreezeToggled(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        if (!m_ready) return;
+        horus::win::edr::setAutoFreezeEnabled(appDir() / L"edr_config.json", EdrAutoFreezeToggle().IsOn());
+    }
+
+    void MainWindow::OnEdrSimTest(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        using namespace horus::ui;
+        // 100% safe in-memory simulation: verifies ransomware burst + shadow-copy killer rules without touching any file or process
+        horus::edr::BurstTracker bt;
+        horus::edr::BurstVerdict bv;
+        for (int i = 0; i < 10; ++i)
+        {
+            bv = bt.observe({static_cast<uint64_t>(1000 + i * 100), "C:\\Users\\Sim\\Doc" + std::to_string(i) + ".pdf.locked", true, false, 7.9});
+        }
+        horus::edr::EwmaBaseline emptyBase;
+        horus::edr::ProcessSnapshot simVss{99999, 1000, "vssadmin.exe", "cmd.exe", "C:\\Windows\\System32\\vssadmin.exe", "vssadmin.exe delete shadows /all /quiet", true};
+        const auto pv = horus::edr::evaluateProcess(simVss, emptyBase, 1700000000);
+
+        const bool ok = bv.triggered && bv.autoFreeze && pv.action == horus::edr::Action::AutoFreeze && pv.isAntiBackup;
+        BehaviorStatus().Foreground(ok ? resBrush(L"HorusFaienceBrush") : resBrush(L"HorusCarnelianBrush"));
+        BehaviorStatus().Text(T(m_lang, ok ? S_EdrSimOk : S_EdrSimFail));
+    }
+
     void MainWindow::OnBehaviorScan(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
     {
         BehaviorScanBtn().IsEnabled(false);
         BehaviorBusy().IsActive(true);
         auto self = get_strong();
-        RunScanner(L"--behavior-audit", [self](int) {
-            self->BehaviorScanBtn().IsEnabled(true);
-            self->BehaviorBusy().IsActive(false);
-            self->RenderBehavior();
-        });
+        std::thread([self]() {
+            const auto basePath = appDir() / L"edr_baseline.json";
+            const auto auditPath = appDir() / L"behavior_audit.json";
+            auto base = horus::win::edr::loadBaseline(basePath);
+            const uint64_t nowSec = static_cast<uint64_t>(std::time(nullptr));
+            nlohmann::json flagged = nlohmann::json::array();
+            for (const auto& proc : horus::win::edr::collectProcesses())
+            {
+                const auto v = horus::edr::evaluateProcess(proc, base, nowSec);
+                if (v.action == horus::edr::Action::Learn)
+                {
+                    horus::edr::updateBaseline(base, proc, v.score, nowSec);
+                }
+                else
+                {
+                    std::string whyStr = v.reason.en;
+                    if (!v.evidence.empty()) whyStr = v.evidence[0];
+                    flagged.push_back({
+                        {"pid", proc.pid},
+                        {"name", proc.name},
+                        {"parent", proc.parentName},
+                        {"path", proc.path},
+                        {"score", v.score},
+                        {"reason", whyStr},
+                        {"canFreeze", !v.protectedProc && proc.pid > 4}
+                    });
+                }
+            }
+            horus::win::edr::saveBaseline(basePath, base);
+            try
+            {
+                std::error_code ec;
+                std::filesystem::create_directories(appDir(), ec);
+                nlohmann::json out = {{"learnedApps", base.apps.size()}, {"flagged", flagged}};
+                std::ofstream(auditPath, std::ios::binary) << out.dump(2);
+            }
+            catch (...) {}
+            self->DispatcherQueue().TryEnqueue([self]() {
+                self->BehaviorScanBtn().IsEnabled(true);
+                self->BehaviorBusy().IsActive(false);
+                self->RenderBehavior();
+            });
+        }).detach();
     }
 
     void MainWindow::RenderBehavior()
@@ -1604,6 +1670,11 @@ namespace winrt::HorusShield::implementation
         using namespace horus::ui;
         auto list = BehaviorList();
         list.Children().Clear();
+
+        // Sync Auto-Freeze toggle state without triggering Toggled write loop
+        const bool af = horus::win::edr::isAutoFreezeEnabled(appDir() / L"edr_config.json");
+        if (EdrAutoFreezeToggle().IsOn() != af) EdrAutoFreezeToggle().IsOn(af);
+
         nlohmann::json j;
         try
         {
@@ -1611,89 +1682,146 @@ namespace winrt::HorusShield::implementation
             if (!raw.empty()) j = nlohmann::json::parse(raw);
         }
         catch (...) {}
-        if (!j.is_object() || !j.contains("flagged") || !j["flagged"].is_array())
-        {
-            BehaviorStatus().Text(L"");
-            return;
-        }
-        const int learned = j.value("learnedApps", 0);
-        const auto& flagged = j["flagged"];
-        if (flagged.empty())
+
+        const auto base = horus::win::edr::loadBaseline(appDir() / L"edr_baseline.json");
+        const size_t learned = j.is_object() ? j.value("learnedApps", base.apps.size()) : base.apps.size();
+        const bool hasFlagged = j.is_object() && j.contains("flagged") && j["flagged"].is_array() && !j["flagged"].empty();
+
+        if (!hasFlagged)
         {
             BehaviorStatus().Foreground(resBrush(L"HorusFaienceBrush"));
             BehaviorStatus().Text(std::wstring(T(m_lang, S_BehClean)) + std::to_wstring(learned));
-            return;
         }
-        BehaviorStatus().Foreground(resBrush(L"HorusCarnelianBrush"));
-        BehaviorStatus().Text(std::wstring(T(m_lang, S_BehFlagged)) + std::to_wstring(flagged.size()));
-
-        for (const auto& f : flagged)
+        else
         {
-            const uint32_t pid = f.value("pid", 0u);
-            const std::string name = f.value("name", std::string());
-            const std::string parent = f.value("parent", std::string());
-            const std::string reason = f.value("reason", std::string());
-            const int score = f.value("score", 0);
-            const bool canFreeze = f.value("canFreeze", false);
+            const auto& flagged = j["flagged"];
+            BehaviorStatus().Foreground(resBrush(L"HorusCarnelianBrush"));
+            BehaviorStatus().Text(std::wstring(T(m_lang, S_BehFlagged)) + std::to_wstring(flagged.size()));
 
-            Border card;
-            card.Background(resBrush(L"HorusSurfaceBrush"));
-            card.BorderBrush(resBrush(L"HorusCarnelianBrush"));
-            card.BorderThickness(ThicknessHelper::FromLengths(3, 0, 0, 0));
-            card.CornerRadius(CornerRadiusHelper::FromUniformRadius(8));
-            card.Padding(ThicknessHelper::FromLengths(10, 6, 10, 6));
-
-            Grid row;
-            ColumnDefinition c0; c0.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
-            ColumnDefinition c1; c1.Width(GridLengthHelper::Auto());
-            row.ColumnDefinitions().Append(c0);
-            row.ColumnDefinitions().Append(c1);
-
-            TextBlock lbl;
-            lbl.Text(wide(parent) + L" → " + wide(name) + L" (PID " + std::to_wstring(pid) + L", Risk " + std::to_wstring(score) + L")\n" + wide(reason));
-            lbl.FontSize(12);
-            lbl.TextWrapping(TextWrapping::Wrap);
-            lbl.Foreground(resBrush(L"HorusTextBrush"));
-            lbl.VerticalAlignment(VerticalAlignment::Center);
-            row.Children().Append(lbl);
-
-            if (canFreeze && pid > 4)
+            for (const auto& f : flagged)
             {
-                StackPanel btns;
-                btns.Orientation(Orientation::Horizontal);
-                btns.Spacing(6);
-                Grid::SetColumn(btns, 1);
+                const uint32_t pid = f.value("pid", 0u);
+                const std::string name = f.value("name", std::string());
+                const std::string parent = f.value("parent", std::string());
+                const std::string reason = f.value("reason", std::string());
+                const int score = f.value("score", 0);
+                const bool canFreeze = f.value("canFreeze", false);
 
-                Button freezeBtn;
-                freezeBtn.Content(box_value(T(m_lang, S_BehFreezeBtn)));
-                freezeBtn.FontSize(11);
-                freezeBtn.Padding(ThicknessHelper::FromLengths(8, 4, 8, 4));
-                auto self = get_strong();
-                freezeBtn.Click([self, pid](IInspectable const&, RoutedEventArgs const&) {
-                    self->RunScanner(L"--freeze-pid " + std::to_wstring(pid), [self](int code) {
-                        if (code == 0)
+                Border card;
+                card.Background(resBrush(L"HorusSurfaceBrush"));
+                card.BorderBrush(score >= 70 ? resBrush(L"HorusCarnelianBrush") : resBrush(L"HorusGoldBrush"));
+                card.BorderThickness(ThicknessHelper::FromLengths(3, 0, 0, 0));
+                card.CornerRadius(CornerRadiusHelper::FromUniformRadius(8));
+                card.Padding(ThicknessHelper::FromLengths(10, 6, 10, 6));
+
+                Grid row;
+                ColumnDefinition c0; c0.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
+                ColumnDefinition c1; c1.Width(GridLengthHelper::Auto());
+                row.ColumnDefinitions().Append(c0);
+                row.ColumnDefinitions().Append(c1);
+
+                TextBlock lbl;
+                lbl.Text(wide(parent) + L" → " + wide(name) + L" (PID " + std::to_wstring(pid) + L", Risk " + std::to_wstring(score) + L"/100)\n" + wide(reason));
+                lbl.FontSize(12);
+                lbl.TextWrapping(TextWrapping::Wrap);
+                lbl.Foreground(resBrush(L"HorusTextBrush"));
+                lbl.VerticalAlignment(VerticalAlignment::Center);
+                row.Children().Append(lbl);
+
+                if (canFreeze && pid > 4)
+                {
+                    StackPanel btns;
+                    btns.Orientation(Orientation::Horizontal);
+                    btns.Spacing(6);
+                    Grid::SetColumn(btns, 1);
+
+                    Button freezeBtn;
+                    freezeBtn.Content(box_value(T(m_lang, S_BehFreezeBtn)));
+                    freezeBtn.FontSize(11);
+                    freezeBtn.Padding(ThicknessHelper::FromLengths(8, 4, 8, 4));
+                    auto self = get_strong();
+                    freezeBtn.Click([self, pid](IInspectable const&, RoutedEventArgs const&) {
+                        if (horus::win::edr::freezeProcess(pid, true))
                         {
                             self->BehaviorStatus().Foreground(resBrush(L"HorusFaienceBrush"));
                             self->BehaviorStatus().Text(T(self->m_lang, S_BehFrozen));
                         }
-                    }, true);
-                });
-                btns.Children().Append(freezeBtn);
+                        else
+                        {
+                            self->RunScanner(L"--freeze-pid " + std::to_wstring(pid), [self](int code) {
+                                if (code == 0)
+                                {
+                                    self->BehaviorStatus().Foreground(resBrush(L"HorusFaienceBrush"));
+                                    self->BehaviorStatus().Text(T(self->m_lang, S_BehFrozen));
+                                }
+                            }, true);
+                        }
+                    });
+                    btns.Children().Append(freezeBtn);
 
-                Button resumeBtn;
-                resumeBtn.Content(box_value(T(m_lang, S_BehResumeBtn)));
-                resumeBtn.FontSize(11);
-                resumeBtn.Padding(ThicknessHelper::FromLengths(8, 4, 8, 4));
-                resumeBtn.Click([self, pid](IInspectable const&, RoutedEventArgs const&) {
-                    self->RunScanner(L"--resume-pid " + std::to_wstring(pid), [self](int) {
-                        self->RunScanner(L"--behavior-audit", [self](int) { self->RenderBehavior(); });
-                    }, true);
-                });
-                btns.Children().Append(resumeBtn);
-                row.Children().Append(btns);
+                    Button resumeBtn;
+                    resumeBtn.Content(box_value(T(m_lang, S_BehResumeBtn)));
+                    resumeBtn.FontSize(11);
+                    resumeBtn.Padding(ThicknessHelper::FromLengths(8, 4, 8, 4));
+                    resumeBtn.Click([self, pid](IInspectable const&, RoutedEventArgs const&) {
+                        if (horus::win::edr::freezeProcess(pid, false))
+                        {
+                            self->BehaviorStatus().Foreground(resBrush(L"HorusFaienceBrush"));
+                            self->BehaviorStatus().Text(T(self->m_lang, S_EdrResumed));
+                        }
+                        else
+                        {
+                            self->RunScanner(L"--resume-pid " + std::to_wstring(pid), [self](int) {
+                                self->RenderBehavior();
+                            }, true);
+                        }
+                    });
+                    btns.Children().Append(resumeBtn);
+                    row.Children().Append(btns);
+                }
+                card.Child(row);
+                list.Children().Append(card);
             }
-            card.Child(row);
-            list.Children().Append(card);
+        }
+
+        // Also show up to 5 latest 24/7 live EDR events recorded by horus-guard.exe
+        std::vector<nlohmann::json> liveEvents;
+        try
+        {
+            std::ifstream ef(appDir() / L"edr_events.jsonl", std::ios::binary);
+            std::string line;
+            while (std::getline(ef, line))
+            {
+                if (line.empty()) continue;
+                try { auto ev = nlohmann::json::parse(line); if (ev.is_object()) liveEvents.push_back(std::move(ev)); }
+                catch (...) {}
+            }
+        }
+        catch (...) {}
+        if (!liveEvents.empty())
+        {
+            TextBlock hdr;
+            hdr.Text(T(m_lang, S_EdrLiveEvents));
+            hdr.FontSize(12);
+            hdr.FontWeight(Microsoft::UI::Text::FontWeights::SemiBold());
+            hdr.Foreground(resBrush(L"HorusGoldBrush"));
+            list.Children().Append(hdr);
+
+            const size_t start = liveEvents.size() > 5 ? liveEvents.size() - 5 : 0;
+            for (size_t i = liveEvents.size(); i-- > start;)
+            {
+                const auto& ev = liveEvents[i];
+                const auto title = text3(ev["title"]);
+                const std::string at = ev.value("at", std::string());
+                const uint32_t pid = ev.value("pid", 0u);
+                const bool frozen = ev.value("frozen", false);
+                TextBlock row;
+                row.Text(L"• [" + wide(at) + L"] " + title[m_lang] + (frozen ? L" (FROZEN PID " + std::to_wstring(pid) + L")" : L""));
+                row.FontSize(11.5);
+                row.TextWrapping(TextWrapping::Wrap);
+                row.Foreground(resBrush(L"HorusText2Brush"));
+                list.Children().Append(row);
+            }
         }
     }
 
@@ -2904,7 +3032,12 @@ namespace winrt::HorusShield::implementation
         GuardLogTitle().Text(T(m_lang, S_GuardLogTitle));
         GuardLogRefresh().Content(box_value(T(m_lang, S_GuardLogRefresh)));
         BehaviorTitle().Text(T(m_lang, S_BehTitle));
+        EdrSub().Text(T(m_lang, S_EdrSub));
+        EdrAutoFreezeToggle().Header(box_value(T(m_lang, S_EdrAutoFreeze)));
+        EdrAutoFreezeToggle().OnContent(box_value(T(m_lang, S_On)));
+        EdrAutoFreezeToggle().OffContent(box_value(T(m_lang, S_Off)));
         BehaviorScanBtn().Content(box_value(T(m_lang, S_BehScanBtn)));
+        EdrSimTestBtn().Content(box_value(T(m_lang, S_EdrSimBtn)));
         KidsText().Text(T(m_lang, S_KidsText));
         BaitButton().Content(box_value(T(m_lang, S_BaitButton)));
         FileScanTitle().Text(T(m_lang, S_FileScanTitle));

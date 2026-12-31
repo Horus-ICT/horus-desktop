@@ -7,10 +7,12 @@
 #include "horus/usb.h"
 #include "horus/dataleak.h"
 #include "horus/netguard.h"
+#include "horus/edr.h"
 #include "../core/win/guard_win.h"
 #include "../core/win/intel_win.h"
 #include "../core/win/usb_win.h"
 #include "../core/win/netguard_win.h"
+#include "../core/win/edr_win.h"
 
 #include <windows.h>
 #include <shellapi.h>
@@ -19,6 +21,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -26,6 +29,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <unordered_set>
 
 namespace {
 
@@ -98,6 +102,12 @@ void watch(DWORD intervalMs) {
     ULONGLONG lastC2 = GetTickCount64();
     horus::netguard::ArpWatchState arpState;
     ULONGLONG lastArpAlert = 0;
+    const auto edrBasePath = home() / L"edr_baseline.json";
+    const auto edrLogPath = home() / L"edr_events.jsonl";
+    const auto edrCfgPath = home() / L"edr_config.json";
+    auto edrBase = horus::win::edr::loadBaseline(edrBasePath);
+    std::unordered_set<uint32_t> alertedPids;
+    ULONGLONG lastBaseSave = GetTickCount64();
     while (!g_stop) {
         for (DWORD waited = 0; waited < intervalMs && !g_stop; waited += 250) Sleep(250);
         if (g_stop) break;
@@ -108,6 +118,38 @@ void watch(DWORD intervalMs) {
         if (!c2) now.c2 = before.c2;
         auto alerts = horus::guard::compare(before, now);
         before = std::move(now);
+        // Real-time Behavioral EDR v2 (EWMA baseline learning + LOLBin / shadow-copy / InfoStealer guard)
+        {
+            const uint64_t nowSec = static_cast<uint64_t>(std::time(nullptr));
+            const bool autoFreezeOn = horus::win::edr::isAutoFreezeEnabled(edrCfgPath);
+            for (const auto& proc : horus::win::edr::collectProcesses()) {
+                const auto v = horus::edr::evaluateProcess(proc, edrBase, nowSec);
+                if (v.action == horus::edr::Action::Learn) {
+                    horus::edr::updateBaseline(edrBase, proc, v.score, nowSec);
+                } else if (v.action == horus::edr::Action::AutoFreeze || v.action == horus::edr::Action::FreezeRecommend) {
+                    if (alertedPids.insert(proc.pid).second) {
+                        bool frozen = false;
+                        if (v.action == horus::edr::Action::AutoFreeze && autoFreezeOn) {
+                            frozen = horus::win::edr::freezeProcess(proc.pid, true);
+                        }
+                        horus::win::edr::appendEdrEvent(edrLogPath, proc.pid, proc.name, proc.path,
+                                                        v.score, frozen, v.key, v.title, v.reason, v.evidence);
+                        horus::guard::Alert a;
+                        a.key = "edr:" + v.key;
+                        a.sev = (v.action == horus::edr::Action::AutoFreeze) ? horus::Sev::Crit : horus::Sev::High;
+                        a.title = v.title;
+                        a.body = v.reason;
+                        a.evidence = v.evidence;
+                        alerts.push_back(std::move(a));
+                    }
+                }
+            }
+            if (alertedPids.size() > 512) alertedPids.clear();
+            if (GetTickCount64() - lastBaseSave >= 300000) {
+                lastBaseSave = GetTickCount64();
+                horus::win::edr::saveBaseline(edrBasePath, edrBase);
+            }
+        }
         // Real-time ARP Spoofing / MITM Guard (GetIpNetTable2, zero-overhead local read)
         {
             const ULONGLONG tickMs = GetTickCount64();
@@ -263,6 +305,24 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     Shell_NotifyIconW(NIM_SETVERSION, &g_icon);
 
     std::thread t(watch, interval);
+    std::thread rWatch([&] {
+        horus::win::edr::watchRansomwareFolders(g_stop, g_paused, home(),
+            [](const horus::edr::BurstVerdict& v, uint32_t frozenPid, const std::string& frozenName) {
+                horus::guard::Alert a;
+                a.key = v.baitTouched ? "edr:bait-touched" : "edr:ransomware-burst";
+                a.sev = horus::Sev::Crit;
+                a.title = v.title;
+                a.body = v.reason;
+                a.evidence = v.evidence;
+                if (frozenPid != 0) a.evidence.push_back("Auto-frozen PID " + std::to_string(frozenPid) + " (" + frozenName + ")");
+                logAlert(a);
+                {
+                    std::lock_guard<std::mutex> g(g_lock);
+                    g_pending.push_back(std::move(a));
+                }
+                PostMessageW(g_wnd, WM_ALERT, 0, 0);
+            });
+    });
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         TranslateMessage(&msg);
@@ -270,6 +330,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     }
     g_stop = true;
     t.join();
+    rWatch.join();
     if (one) CloseHandle(one);
     return 0;
 }
