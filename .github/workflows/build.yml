@@ -337,6 +337,33 @@ jobs:
           $n = J @('--harden', 'disable-defender')
           if ($n.ok) { Write-Error "An unknown action was accepted"; exit 1 }
           exit 0
+      # Horus's DNS choices on a real adapter: servers set by hand come back when it is switched off, through two choices in a row;
+      # automatic comes back as automatic; a change the person made since is left alone
+      - name: DNS choices and putting back (horus-scan --set-dns)
+        shell: pwsh
+        run: |
+          $exe = "build/Release/horus-scan.exe"
+          $if = (Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object RouteMetric | Select-Object -First 1).InterfaceIndex
+          $guid = (Get-NetAdapter -InterfaceIndex $if).InterfaceGuid
+          $k = "HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\$guid"
+          function D { ("" + (Get-ItemProperty $k -ErrorAction SilentlyContinue).NameServer) -replace ' ', ',' }
+          function S($p) { $r = (& $exe --set-dns $p) | ConvertFrom-Json; Write-Host "$p ok=$($r.ok) $($r.why) dns=$(D)"; return $r.ok }
+          $orig = D
+          function Must($p, $want, $why) { $ok = S $p; if (-not $ok -or (D) -ne $want) { Write-Error "$why (now $(D))"; Set-DnsClientServerAddress -InterfaceIndex $if -ResetServerAddresses; exit 1 } }
+          Set-DnsClientServerAddress -InterfaceIndex $if -ServerAddresses '8.8.8.8', '1.1.1.1', '8.8.4.4'
+          Must 'adblock' '94.140.14.14,94.140.15.15' 'The ad blocker was not set'
+          Must 'family' '1.1.1.3,1.0.0.3' 'Family DNS was not set'
+          Must 'restore' '8.8.8.8,1.1.1.1,8.8.4.4' "The person's own DNS did not come back"
+          Set-DnsClientServerAddress -InterfaceIndex $if -ResetServerAddresses
+          Must 'adblock' '94.140.14.14,94.140.15.15' 'The ad blocker was not set'
+          Must 'restore' '' 'Automatic did not come back'
+          Must 'adblock' '94.140.14.14,94.140.15.15' 'The ad blocker was not set'
+          Set-DnsClientServerAddress -InterfaceIndex $if -ServerAddresses '208.67.222.222'
+          Must 'restore' '208.67.222.222' "The person's later change was overwritten"
+          if ((Get-Item 'HKLM:\SOFTWARE\HorusShield\DnsBefore').ValueCount -ne 0) { Write-Error "Something is still remembered"; exit 1 }
+          if ($orig) { Set-DnsClientServerAddress -InterfaceIndex $if -ServerAddresses ($orig -split ',') } else { Set-DnsClientServerAddress -InterfaceIndex $if -ResetServerAddresses }
+          Resolve-DnsName github.com -ErrorAction SilentlyContinue | Select-Object -First 1 | Out-Host
+          exit 0
       # self-update: latest.json is read from GitHub; nothing is downloaded or installed while no signer is pinned
       - name: Update check (horus-scan --check-update)
         shell: pwsh

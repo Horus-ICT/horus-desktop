@@ -47,6 +47,7 @@ or the computer is sent (only the user agent `HorusShield-Windows`). The pack an
 `%LOCALAPPDATA%\HorusShield\intel`. Each report is kept in `%LOCALAPPDATA%\HorusShield\reports` (the newest 12, for the previous score); the allow list the person writes is `%LOCALAPPDATA%\HorusShield\allowlist.json`. Both stay on the computer.
 
 ## Tests
+- DNS choices (`core/src/dns.cpp`, `setSafeDns` in `core/win/fix_win.cpp`): before the ad blocker, family or security DNS is set, each adapter's own servers are kept in `HKLM\SOFTWARE\HorusShield\DnsBefore` (only an administrator can write there, so nothing can plant servers for Horus to put back). Switching off puts them back, or automatic when that is what it was; an adapter the person changed since is left alone. `tests/test_dns.cpp`, and CI does it on the runner's own adapter.
 - `tests/test_core.cpp`: command-line parsing, writable folders, v0.7's judgement, autostart and remote-tool findings, JSON.
 - CI scans a fresh `windows-latest` runner: at least 5 items must be read, and no program under `C:\Windows\` may be flagged.
 - CI plants two harmless tasks shaped like malware persistence (an encoded PowerShell that only prints a word, a VBS from Temp that does not exist; never triggered) and the scan must read both and flag both as high; they are removed afterwards.

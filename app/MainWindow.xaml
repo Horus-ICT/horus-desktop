@@ -40,7 +40,7 @@
                         </Viewbox>
                         <StackPanel Spacing="1" VerticalAlignment="Center">
                             <TextBlock x:Name="AppTitle" FontSize="20" FontWeight="Bold" Foreground="{StaticResource HorusGoldBrush}" />
-                            <TextBlock x:Name="SidebarVersionText" Text="v1.4.1" FontSize="11" Foreground="{StaticResource HorusMutedBrush}" />
+                            <TextBlock x:Name="SidebarVersionText" Text="v1.4.2" FontSize="11" Foreground="{StaticResource HorusMutedBrush}" />
                         </StackPanel>
                     </StackPanel>
 
