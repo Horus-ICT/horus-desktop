@@ -240,6 +240,39 @@ jobs:
           $none = (& $exe --fix-run $where 'HorusNoSuchValue') | ConvertFrom-Json
           if ($none.ok) { Write-Error "A missing value was reported as removed"; exit 1 }
           exit 0   # the refused calls above end with exit code 1 on purpose
+      # quarantine on Windows: a file with an Arabic name goes in, comes back byte for byte with its internet mark, does not
+      # overwrite a newer file, and a file in use stays where it is
+      - name: Quarantine (horus-scan --quarantine, --quarantine-restore, --quarantine-delete)
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $exe = "build/Release/horus-scan.exe"
+          $d = "$env:TEMP\horus عزل"; New-Item -ItemType Directory -Force $d | Out-Null
+          $f = "$d\ملف تجربة.exe"
+          $bytes = [byte[]]::new(300000); [Random]::new(7).NextBytes($bytes); $bytes[0] = 77; $bytes[1] = 90
+          [IO.File]::WriteAllBytes($f, $bytes)
+          $sha = (Get-FileHash $f).Hash
+          Set-Content -LiteralPath $f -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
+          $lock = [IO.File]::Open($f, 'Open', 'Read', 'Read')
+          $u = (& $exe --quarantine $f) | ConvertFrom-Json
+          $lock.Close()
+          if ($u.ok -or (Get-FileHash $f).Hash -ne $sha) { Write-Error "A file in use was not left alone"; exit 1 }
+          $r = (& $exe --quarantine $f) | ConvertFrom-Json
+          Write-Host "in: ok=$($r.ok) $($r.why)"
+          if (-not $r.ok -or (Test-Path -LiteralPath $f)) { Write-Error "The file was not quarantined"; exit 1 }
+          $b = (& $exe --quarantine-restore $r.id) | ConvertFrom-Json
+          Write-Host "back: ok=$($b.ok) $($b.path) $($b.why)"
+          if ($b.path -ne $f -or (Get-FileHash -LiteralPath $f).Hash -ne $sha) { Write-Error "The file did not come back unchanged"; exit 1 }
+          if ((Get-Content -LiteralPath $f -Stream Zone.Identifier -Raw) -notmatch 'ZoneId=3') { Write-Error "The internet mark was lost"; exit 1 }
+          $r = (& $exe --quarantine $f) | ConvertFrom-Json
+          Set-Content -LiteralPath $f 'newer'
+          $b = (& $exe --quarantine-restore $r.id) | ConvertFrom-Json
+          if (-not $b.ok -or $b.path -eq $f -or (Get-Content -LiteralPath $f) -ne 'newer') { Write-Error "A newer file was overwritten"; exit 1 }
+          $r = (& $exe --quarantine $f) | ConvertFrom-Json
+          $x = (& $exe --quarantine-delete $r.id) | ConvertFrom-Json
+          if (-not $x.ok -or (Test-Path "$env:LOCALAPPDATA\HorusShield\Quarantine\$($r.id).hqv")) { Write-Error "The entry was not deleted"; exit 1 }
+          Remove-Item -Recurse -Force $d
+          exit 0
       # the guard on a real Windows session: a new start-up program and an app that starts using the camera (Windows' own
       # record, written the way Windows writes it) are each reported once; an unchanged machine stays quiet; and the guard
       # uses under 1% of one CPU at its normal pace

@@ -7,6 +7,7 @@
 #include "horus/av.h"
 #include "horus/quickscan.h"
 #include "horus/rescue.h"
+#include "horus/quarantine.h"
 #include "../core/win/fix_win.h"
 #include "../core/win/image_win.h"
 #include "horus/core.h"
@@ -359,36 +360,37 @@ int main(int argc, char** argv) {
             std::printf("%s\n", text.c_str());
             return 0;
         }
-        else if (std::strcmp(argv[i], "--quarantine") == 0 && i + 1 < argc) {
-            const std::wstring wpath = warg(i + 1);
-            nlohmann::json res = {{"ok", false}};
-            std::error_code ec;
-            if (stdfs::exists(wpath, ec) && stdfs::is_regular_file(wpath, ec)) {
-                std::ifstream in(wpath, std::ios::binary);
-                std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-                in.close();
-                const std::string id = std::to_string(static_cast<long long>(std::time(nullptr))) + "_" + std::to_string(GetTickCount64() & 0xFFFFu);
-                const std::string key = "horus_vault_" + id;
-                const std::string locked = horus::av::vaultTransform(bytes, key);
-                const auto qdir = appDir() / L"Quarantine";
-                stdfs::create_directories(qdir, ec);
-                const auto dest = qdir / (std::wstring(id.begin(), id.end()) + L".hqv");
-                { std::ofstream o(dest, std::ios::binary | std::ios::trunc); o.write(locked.data(), static_cast<std::streamsize>(locked.size())); }
-                if (stdfs::exists(dest, ec) && stdfs::remove(wpath, ec)) {
-                    nlohmann::json vault = nlohmann::json::array();
-                    try {
-                        std::ifstream vi(qdir / L"vault.json");
-                        if (vi) vault = nlohmann::json::parse(vi);
-                        if (!vault.is_array()) vault = nlohmann::json::array();
-                    } catch (...) { vault = nlohmann::json::array(); }
-                    vault.push_back({{"id", id}, {"origPath", u8(wpath)}, {"key", key}});
-                    { std::ofstream vo(qdir / L"vault.json", std::ios::binary | std::ios::trunc); vo << vault.dump(); }
-                    res["ok"] = true;
-                    res["id"] = id;
+        // the quarantine folder: only on the person's request; the file leaves its place after its copy was read back
+        else if ((std::strcmp(argv[i], "--quarantine") == 0 || std::strcmp(argv[i], "--quarantine-restore") == 0 ||
+                  std::strcmp(argv[i], "--quarantine-delete") == 0) && i + 1 < argc) {
+            const auto qdir = appDir() / L"Quarantine";
+            horus::quarantine::Result r;
+            if (std::strcmp(argv[i], "--quarantine") == 0) {
+                const std::wstring file = warg(i + 1);
+                std::string zone;
+                {
+                    std::ifstream z(file + L":Zone.Identifier", std::ios::binary);
+                    if (z) { std::ostringstream s; s << z.rdbuf(); zone = s.str().substr(0, 4096); }
                 }
+                const std::string id = std::to_string(static_cast<long long>(std::time(nullptr))) + "_" + std::to_string(GetTickCount64() & 0xFFFFu);
+                r = horus::quarantine::put(qdir, file, zone, id);
+            } else if (std::strcmp(argv[i], "--quarantine-restore") == 0) {
+                stdfs::path back = appDir() / L"Restored";
+                PWSTR p = nullptr;
+                if (SHGetKnownFolderPath(FOLDERID_Desktop, 0, nullptr, &p) == S_OK) back = stdfs::path(p) / L"Horus_Restored_Files";
+                CoTaskMemFree(p);
+                r = horus::quarantine::restore(qdir, u8(warg(i + 1)), back);
+                // it came from the internet before, so Windows is told so again
+                if (r.ok && !r.zone.empty()) std::ofstream(r.path.wstring() + L":Zone.Identifier", std::ios::binary | std::ios::trunc) << r.zone;
+            } else {
+                r = horus::quarantine::erase(qdir, u8(warg(i + 1)));
             }
-            std::printf("%s\n", res.dump().c_str());
-            return res.value("ok", false) ? 0 : 1;
+            const std::string text = nlohmann::json{{"ok", r.ok}, {"id", r.id}, {"path", u8(r.path.wstring())}, {"why", r.why}}.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+            std::error_code ec;
+            stdfs::create_directories(appDir(), ec);
+            { std::ofstream o(appDir() / L"quarantine_last.json", std::ios::binary | std::ios::trunc); o << text; }
+            std::printf("%s\n", text.c_str());
+            return r.ok ? 0 : 1;
         }
         else if (std::strcmp(argv[i], "--self-test") == 0) {
             // Safe Defense Self-Test: 4 completely benign offline checks verifying Horus detection & Quarantine Vault

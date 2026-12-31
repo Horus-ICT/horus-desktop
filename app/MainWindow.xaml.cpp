@@ -5,7 +5,6 @@
 #include "pch.h"
 #include "MainWindow.xaml.h"
 #include "horus/update.h"
-#include "horus/av.h"
 #include "horus/dataleak.h"
 #include "../core/win/intel_win.h"
 #include "../core/win/net_win.h"
@@ -1145,6 +1144,16 @@ namespace winrt::HorusShield::implementation
         }).detach();
     }
 
+    bool MainWindow::PressedTwice(IInspectable const& sender, int ask)
+    {
+        // the first press shows what will happen on the button itself; the second does it
+        auto b = sender.as<Button>();
+        if (b.Tag()) { b.IsEnabled(false); return true; }
+        b.Tag(box_value(true));
+        b.Content(box_value(horus::ui::T(m_lang, static_cast<horus::ui::S>(ask))));
+        return false;
+    }
+
     void MainWindow::OnQuarantineRefresh(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
     {
         RenderQuarantine();
@@ -1178,7 +1187,6 @@ namespace winrt::HorusShield::implementation
         {
             const std::string id = item.value("id", std::string());
             const std::string orig = item.value("origPath", std::string());
-            const std::string key = item.value("key", std::string());
             if (id.empty()) continue;
 
             Border card;
@@ -1212,39 +1220,16 @@ namespace winrt::HorusShield::implementation
             restoreBtn.Content(box_value(T(m_lang, S_QuarRestoreBtn)));
             restoreBtn.FontSize(11);
             restoreBtn.Padding(ThicknessHelper::FromLengths(8, 4, 8, 4));
-            restoreBtn.Click([self, id, orig, key](IInspectable const&, RoutedEventArgs const&) {
+            restoreBtn.Click([self, id](IInspectable const& sender, RoutedEventArgs const&) {
                 using namespace horus::ui;
-                const auto qd = appDir() / L"Quarantine";
-                const auto hqv = qd / (wide(id) + L".hqv");
-                const std::string locked = slurp(hqv);
-                if (!locked.empty())
-                {
-                    const std::string plain = horus::av::vaultTransform(locked, key);
-                    fs::path dest = wide(orig);
-                    std::error_code ec;
-                    if (dest.empty() || !fs::exists(dest.parent_path(), ec))
-                    {
-                        wchar_t prof[MAX_PATH] = {};
-                        fs::path fallback = appDir() / L"Restored";
-                        if (GetEnvironmentVariableW(L"USERPROFILE", prof, MAX_PATH) > 0)
-                            fallback = fs::path(prof) / L"Desktop" / L"Horus_Restored_Files";
-                        fs::create_directories(fallback, ec);
-                        dest = fallback / (dest.empty() ? fs::path(wide(id) + L".bin") : dest.filename());
-                    }
-                    { std::ofstream o(dest, std::ios::binary | std::ios::trunc); o.write(plain.data(), static_cast<std::streamsize>(plain.size())); }
-                    fs::remove(hqv, ec);
-                }
-                // Update vault.json
-                nlohmann::json arr = nlohmann::json::array(), keep = nlohmann::json::array();
-                try { arr = nlohmann::json::parse(slurp(qd / L"vault.json")); } catch (...) {}
-                if (arr.is_array())
-                {
-                    for (const auto& x : arr) if (x.value("id", std::string()) != id) keep.push_back(x);
-                }
-                { std::ofstream vo(qd / L"vault.json", std::ios::binary | std::ios::trunc); vo << keep.dump(); }
-                self->RenderQuarantine();
-                self->QuarantineStatus().Foreground(resBrush(L"HorusFaienceBrush"));
-                self->QuarantineStatus().Text(T(self->m_lang, S_QuarRestored));
+                if (!self->PressedTwice(sender, S_QuarRestoreAsk)) return;
+                self->RunScanner(L"--quarantine-restore " + wide(id), [self](int code) {
+                    self->RenderQuarantine();
+                    std::wstring where;
+                    try { where = wide(nlohmann::json::parse(slurp(appDir() / L"quarantine_last.json")).value("path", std::string())); } catch (...) {}
+                    self->QuarantineStatus().Foreground(code == 0 ? resBrush(L"HorusFaienceBrush") : resBrush(L"HorusCarnelianBrush"));
+                    self->QuarantineStatus().Text(code == 0 ? std::wstring(T(self->m_lang, S_QuarRestored)) + where : std::wstring(T(self->m_lang, S_QuarFailed)));
+                });
             });
             btns.Children().Append(restoreBtn);
 
@@ -1252,39 +1237,14 @@ namespace winrt::HorusShield::implementation
             shredBtn.Content(box_value(T(m_lang, S_QuarShredBtn)));
             shredBtn.FontSize(11);
             shredBtn.Padding(ThicknessHelper::FromLengths(8, 4, 8, 4));
-            shredBtn.Click([self, id](IInspectable const&, RoutedEventArgs const&) {
+            shredBtn.Click([self, id](IInspectable const& sender, RoutedEventArgs const&) {
                 using namespace horus::ui;
-                const auto qd = appDir() / L"Quarantine";
-                const auto hqv = qd / (wide(id) + L".hqv");
-                std::error_code ec;
-                const auto sz = fs::file_size(hqv, ec);
-                if (!ec && sz > 0 && sz <= 64 * 1024 * 1024)
-                {
-                    std::ofstream o(hqv, std::ios::binary | std::ios::in | std::ios::out);
-                    if (o)
-                    {
-                        std::string zeros(4096, '\0');
-                        uintmax_t rem = sz;
-                        while (rem > 0)
-                        {
-                            const size_t chunk = static_cast<size_t>((std::min<uintmax_t>)(rem, zeros.size()));
-                            o.write(zeros.data(), static_cast<std::streamsize>(chunk));
-                            rem -= chunk;
-                        }
-                        o.flush();
-                    }
-                }
-                fs::remove(hqv, ec);
-                nlohmann::json arr = nlohmann::json::array(), keep = nlohmann::json::array();
-                try { arr = nlohmann::json::parse(slurp(qd / L"vault.json")); } catch (...) {}
-                if (arr.is_array())
-                {
-                    for (const auto& x : arr) if (x.value("id", std::string()) != id) keep.push_back(x);
-                }
-                { std::ofstream vo(qd / L"vault.json", std::ios::binary | std::ios::trunc); vo << keep.dump(); }
-                self->RenderQuarantine();
-                self->QuarantineStatus().Foreground(resBrush(L"HorusFaienceBrush"));
-                self->QuarantineStatus().Text(T(self->m_lang, S_QuarShredded));
+                if (!self->PressedTwice(sender, S_QuarShredAsk)) return;
+                self->RunScanner(L"--quarantine-delete " + wide(id), [self](int code) {
+                    self->RenderQuarantine();
+                    self->QuarantineStatus().Foreground(code == 0 ? resBrush(L"HorusFaienceBrush") : resBrush(L"HorusCarnelianBrush"));
+                    self->QuarantineStatus().Text(T(self->m_lang, code == 0 ? S_QuarShredded : S_QuarFailed));
+                });
             });
             btns.Children().Append(shredBtn);
 
@@ -1380,6 +1340,12 @@ namespace winrt::HorusShield::implementation
                         self->AvHitsList().Children().Clear();
                         self->FileScanResult().Foreground(resBrush(L"HorusFaienceBrush"));
                         self->FileScanResult().Text(T(self->m_lang, S_AvQuarantined));
+                        self->RenderQuarantine();
+                    }
+                    else
+                    {
+                        self->FileScanResult().Foreground(resBrush(L"HorusCarnelianBrush"));
+                        self->FileScanResult().Text(T(self->m_lang, S_AvQuarantineFailed));
                     }
                 });
             });
@@ -1476,7 +1442,13 @@ namespace winrt::HorusShield::implementation
                     {
                         self->FileScanResult().Foreground(resBrush(L"HorusFaienceBrush"));
                         self->FileScanResult().Text(T(self->m_lang, S_AvQuarantined));
+                        self->RenderQuarantine();
                         self->RunScanner(L"--quick-av", [self](int) { self->RenderAvScan(); });
+                    }
+                    else
+                    {
+                        self->FileScanResult().Foreground(resBrush(L"HorusCarnelianBrush"));
+                        self->FileScanResult().Text(T(self->m_lang, S_AvQuarantineFailed));
                     }
                 });
             });
