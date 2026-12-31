@@ -10,6 +10,7 @@
 #include "../core/win/intel_win.h"
 #include "../core/win/net_win.h"
 #include "../core/win/image_win.h"
+#include "../core/win/netguard_win.h"
 #if __has_include("MainWindow.g.cpp")
 #include "MainWindow.g.cpp"
 #endif
@@ -374,7 +375,7 @@ namespace winrt::HorusShield::implementation
 
     void MainWindow::OnTabPc(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(0); }
     void MainWindow::OnTabShield(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(5); RenderGuardLog(); RenderFileScan(); RenderAvScan(); RenderQuarantine(); RenderPosture(); RenderBehavior(); }
-    void MainWindow::OnTabNet(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(4); RenderHomeNet(); RenderLiveNet(); }
+    void MainWindow::OnTabNet(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(4); RenderNetShield(); RenderHomeNet(); RenderLiveNet(); }
     void MainWindow::OnTabMsg(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(1); }
     void MainWindow::OnTabLink(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(2); }
     void MainWindow::OnTabHelp(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(3); }
@@ -420,6 +421,7 @@ namespace winrt::HorusShield::implementation
             self->NetBusy().IsActive(false);
             self->NetScanButton().IsEnabled(true);
             self->NetStatus().Text(L"");
+            self->RenderNetShield();
             self->RenderHomeNet();
         });
     }
@@ -453,7 +455,7 @@ namespace winrt::HorusShield::implementation
             return;
         }
 
-        // 1. Router Security Card
+        // 1. Router Security Card + Auto-Detected Egyptian Router Hardening Guide
         if (j.contains("router") && j["router"].is_object())
         {
             const auto& rt = j["router"];
@@ -466,6 +468,14 @@ namespace winrt::HorusShield::implementation
             OpenRouterButton().IsEnabled(!m_routerIp.empty());
             RouterCard().Visibility(Visibility::Visible);
             rBody.FlowDirection(m_lang == EN ? FlowDirection::LeftToRight : FlowDirection::RightToLeft);
+
+            // Auto-detected Egyptian router hardening & MAC-blocking guide (WE ZTE / Huawei / TP-Link / Generic)
+            const auto guide = horus::netguard::routerGuideForVendor(vend, ip);
+            auto pickText = [this](const horus::Text& t) {
+                return wide(m_lang == AR ? t.ar : m_lang == EN ? t.en : t.eg);
+            };
+            RouterGuideBox().Header(box_value(pickText(guide.modelLabel)));
+            RouterGuideSteps().Text(pickText(guide.steps));
 
             TextBlock hdr;
             hdr.Text(T(m_lang, S_NetRouterTitle));
@@ -545,7 +555,7 @@ namespace winrt::HorusShield::implementation
             }
         }
 
-        // 2. Connected Home Wi-Fi Devices Radar
+        // 2. Connected Home Wi-Fi Devices Radar (Zero-Panic Classifier)
         if (j.contains("devices") && j["devices"].is_array())
         {
             const auto& devs = j["devices"];
@@ -557,11 +567,14 @@ namespace winrt::HorusShield::implementation
                 const std::string vend = d.value("vendor", std::string());
                 const bool isGw = d.value("gateway", false);
                 const bool isCam = d.value("camera", false);
-                const bool trusted = isGw || m_trustedMacs.count(mac) > 0;
+                const auto cls = horus::netguard::classifyDevice({ip, mac, isGw}, isCam ? "Hikvision" : vend, m_trustedMacs);
+                const bool trusted = (cls == horus::netguard::DeviceClass::Gateway || cls == horus::netguard::DeviceClass::Trusted);
+                const bool randomPhone = (cls == horus::netguard::DeviceClass::RandomMacPhone);
 
                 auto accent = isGw ? resBrush(L"HorusGoldBrush")
-                            : isCam ? brush(0xE5, 0xA9, 0x3B)
+                            : (cls == horus::netguard::DeviceClass::CameraIoT) ? brush(0xE5, 0xA9, 0x3B)
                             : trusted ? resBrush(L"HorusFaienceBrush")
+                            : randomPhone ? brush(0x4E, 0xA8, 0xDE)
                             : resBrush(L"HorusCarnelianBrush");
 
                 Border card;
@@ -582,7 +595,11 @@ namespace winrt::HorusShield::implementation
                 StackPanel info;
                 info.Spacing(3);
                 TextBlock badge;
-                badge.Text(T(m_lang, isGw ? S_NetRouterBadge : isCam ? S_NetCameraBadge : trusted ? S_NetTrustedBadge : S_NetUnknownBadge));
+                badge.Text(T(m_lang, isGw ? S_NetRouterBadge
+                                   : (cls == horus::netguard::DeviceClass::CameraIoT) ? S_NetCameraBadge
+                                   : trusted ? S_NetTrustedBadge
+                                   : randomPhone ? S_NetRandomMacBadge
+                                   : S_NetUnknownBadge));
                 badge.FontSize(11);
                 badge.FontWeight(Microsoft::UI::Text::FontWeights::SemiBold());
                 badge.Foreground(accent);
@@ -594,7 +611,16 @@ namespace winrt::HorusShield::implementation
                 main.IsTextSelectionEnabled(true);
                 info.Children().Append(badge);
                 info.Children().Append(main);
-                if (!vend.empty())
+                if (randomPhone)
+                {
+                    TextBlock hint;
+                    hint.Text(T(m_lang, S_NetRandomMacHint));
+                    hint.FontSize(12);
+                    hint.TextWrapping(TextWrapping::Wrap);
+                    hint.Foreground(resBrush(L"HorusMutedBrush"));
+                    info.Children().Append(hint);
+                }
+                else if (!vend.empty())
                 {
                     TextBlock vt;
                     vt.Text(wide(vend));
@@ -626,6 +652,260 @@ namespace winrt::HorusShield::implementation
                 card.Child(row);
                 devList.Children().Append(card);
             }
+        }
+    }
+
+    void MainWindow::RenderNetShield()
+    {
+        using namespace horus::ui;
+        auto list = NetShieldList();
+        list.Children().Clear();
+
+        // Refresh PC Stealth Mode state
+        m_stealthOn = horus::win::netguard::isStealthModeEnabled();
+        StealthModeButton().Content(box_value(T(m_lang, m_stealthOn ? S_StealthOffBtn : S_StealthOnBtn)));
+        StealthModeStatus().Text(T(m_lang, m_stealthOn ? S_StealthActive : S_StealthInactive));
+        StealthModeStatus().Foreground(m_stealthOn ? resBrush(L"HorusFaienceBrush") : resBrush(L"HorusMutedBrush"));
+
+        // 1. Collect live ARP table, Wi-Fi attributes & nearby BSSIDs, and DHCP/DNS
+        const auto arp = horus::win::netguard::collectArpTable();
+        std::string gwMac;
+        for (const auto& e : arp) { if (e.gateway) { gwMac = e.mac; break; } }
+        const auto wifi = horus::win::netguard::collectWifiCurrent(gwMac);
+        const auto dhcpDns = horus::win::netguard::collectDhcpDns();
+
+        std::vector<horus::Finding> allFindings;
+        // Algorithm 1: ARP Spoofing / MITM
+        auto arpF = horus::netguard::checkArpMitm(arp, wifi.ssid, GetTickCount64() / 1000, m_arpState);
+        allFindings.insert(allFindings.end(), arpF.begin(), arpF.end());
+
+        // Algorithm 2: Mesh-Aware Evil Twin & Encryption Downgrade (pinned per SSID in wifi_pins.json)
+        bool dualBandRoam = false;
+        if (!wifi.ssid.empty() && !wifi.bssid.empty())
+        {
+            const auto pinPath = appDir() / L"wifi_pins.json";
+            nlohmann::json pins = nlohmann::json::object();
+            try
+            {
+                const auto raw = slurp(pinPath);
+                if (!raw.empty()) { auto p = nlohmann::json::parse(raw); if (p.is_object()) pins = std::move(p); }
+            }
+            catch (...) {}
+
+            if (pins.contains(wifi.ssid) && pins[wifi.ssid].is_object())
+            {
+                const auto& p = pins[wifi.ssid];
+                horus::netguard::WifiPin base{
+                    wifi.ssid,
+                    p.value("bssid", std::string()),
+                    p.value("gwMac", std::string()),
+                    p.value("auth", std::string())
+                };
+                const auto twin = horus::netguard::checkEvilTwin(base, wifi);
+                dualBandRoam = twin.dualBandRoam;
+                allFindings.insert(allFindings.end(), twin.findings.begin(), twin.findings.end());
+            }
+            else
+            {
+                pins[wifi.ssid] = {{"bssid", wifi.bssid}, {"gwMac", wifi.gatewayMac}, {"auth", wifi.auth}};
+                std::error_code ec;
+                std::filesystem::create_directories(appDir(), ec);
+                std::ofstream(pinPath, std::ios::binary) << pins.dump(2);
+            }
+        }
+
+        // Algorithm 3: Rogue DHCP & DNS Hijack
+        auto dhcpF = horus::netguard::checkDhcpAndDns(dhcpDns);
+        allFindings.insert(allFindings.end(), dhcpF.begin(), dhcpF.end());
+
+        if (allFindings.empty())
+        {
+            TextBlock ok;
+            ok.Text(L"✓ " + std::wstring(T(m_lang, S_NetShieldClean)));
+            ok.FontSize(13);
+            ok.TextWrapping(TextWrapping::Wrap);
+            ok.Foreground(resBrush(L"HorusFaienceBrush"));
+            list.Children().Append(ok);
+            if (dualBandRoam)
+            {
+                TextBlock rm;
+                rm.Text(L"ℹ " + std::wstring(T(m_lang, S_NetShieldRoam)));
+                rm.FontSize(12);
+                rm.TextWrapping(TextWrapping::Wrap);
+                rm.Foreground(resBrush(L"HorusMutedBrush"));
+                list.Children().Append(rm);
+            }
+            return;
+        }
+
+        auto pickText = [this](const horus::Text& t) {
+            return wide(m_lang == AR ? t.ar : m_lang == EN ? t.en : t.eg);
+        };
+        for (const auto& f : allFindings)
+        {
+            const bool crit = (f.sev == horus::Sev::Crit || f.sev == horus::Sev::High);
+            Border card;
+            card.Background(resBrush(L"HorusSurfaceBrush"));
+            card.BorderBrush(crit ? resBrush(L"HorusCarnelianBrush") : resBrush(L"HorusGoldBrush"));
+            card.BorderThickness(ThicknessHelper::FromLengths(4, 0, 0, 0));
+            card.CornerRadius(CornerRadiusHelper::FromUniformRadius(10));
+            card.Padding(ThicknessHelper::FromLengths(12, 8, 12, 8));
+
+            StackPanel sp;
+            sp.Spacing(4);
+            TextBlock t;
+            t.Text(L"⚠ " + pickText(f.title));
+            t.FontSize(13);
+            t.FontWeight(Microsoft::UI::Text::FontWeights::SemiBold());
+            t.TextWrapping(TextWrapping::Wrap);
+            t.Foreground(crit ? resBrush(L"HorusCarnelianBrush") : resBrush(L"HorusGoldBrush"));
+            sp.Children().Append(t);
+
+            TextBlock w;
+            w.Text(pickText(f.why) + L" " + pickText(f.todo));
+            w.FontSize(12);
+            w.TextWrapping(TextWrapping::Wrap);
+            w.Foreground(resBrush(L"HorusText2Brush"));
+            sp.Children().Append(w);
+
+            for (const auto& ev : f.evidence)
+            {
+                TextBlock e;
+                e.Text(bidiLtr(wide(ev)));
+                e.FontSize(11);
+                e.Foreground(resBrush(L"HorusMutedBrush"));
+                e.IsTextSelectionEnabled(true);
+                sp.Children().Append(e);
+            }
+            card.Child(sp);
+            list.Children().Append(card);
+        }
+    }
+
+    void MainWindow::OnStealthToggle(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        using namespace horus::ui;
+        const bool target = !m_stealthOn;
+        StealthModeButton().IsEnabled(false);
+        auto self = get_strong();
+        std::thread([self, target]() {
+            std::string err;
+            const bool ok = horus::win::netguard::setStealthMode(target, &err);
+            self->DispatcherQueue().TryEnqueue([self, target, ok]() {
+                self->StealthModeButton().IsEnabled(true);
+                if (ok)
+                {
+                    self->m_stealthOn = target;
+                    self->StealthModeButton().Content(box_value(T(self->m_lang, target ? S_StealthOffBtn : S_StealthOnBtn)));
+                    self->StealthModeStatus().Text(T(self->m_lang, target ? S_StealthActive : S_StealthInactive));
+                    self->StealthModeStatus().Foreground(target ? resBrush(L"HorusFaienceBrush") : resBrush(L"HorusMutedBrush"));
+                }
+                else
+                {
+                    self->StealthModeStatus().Text(T(self->m_lang, S_StealthFail));
+                    self->StealthModeStatus().Foreground(resBrush(L"HorusCarnelianBrush"));
+                }
+            });
+        }).detach();
+    }
+
+    void MainWindow::OnUpnpScan(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        if (m_upnpBusy) return;
+        m_upnpBusy = true;
+        UpnpBusy().IsActive(true);
+        UpnpScanButton().IsEnabled(false);
+        UpnpStatus().Text(L"");
+        auto self = get_strong();
+        std::thread([self]() {
+            bool answered = false;
+            auto maps = horus::win::netguard::collectUpnpMappings(&answered);
+            self->DispatcherQueue().TryEnqueue([self, maps = std::move(maps), answered]() {
+                self->m_upnpBusy = false;
+                self->UpnpBusy().IsActive(false);
+                self->UpnpScanButton().IsEnabled(true);
+                self->RenderUpnp(maps, true, answered);
+            });
+        }).detach();
+    }
+
+    void MainWindow::RenderUpnp(std::vector<horus::home::PortMapping> const& maps, bool scanned, bool)
+    {
+        using namespace horus::ui;
+        auto list = UpnpList();
+        list.Children().Clear();
+        if (!scanned) return;
+        if (maps.empty())
+        {
+            TextBlock ok;
+            ok.Text(L"✓ " + std::wstring(T(m_lang, S_UpnpEmpty)));
+            ok.FontSize(12);
+            ok.TextWrapping(TextWrapping::Wrap);
+            ok.Foreground(resBrush(L"HorusFaienceBrush"));
+            list.Children().Append(ok);
+            return;
+        }
+        for (const auto& m : maps)
+        {
+            Border card;
+            card.Background(resBrush(L"HorusSurfaceBrush"));
+            card.BorderBrush(resBrush(L"HorusGoldBrush"));
+            card.BorderThickness(ThicknessHelper::FromLengths(3, 0, 0, 0));
+            card.CornerRadius(CornerRadiusHelper::FromUniformRadius(10));
+            card.Padding(ThicknessHelper::FromLengths(12, 8, 12, 8));
+
+            Grid row;
+            row.FlowDirection(m_lang == EN ? FlowDirection::LeftToRight : FlowDirection::RightToLeft);
+            ColumnDefinition c0, c1;
+            c0.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
+            c1.Width(GridLengthHelper::Auto());
+            row.ColumnDefinitions().Append(c0);
+            row.ColumnDefinitions().Append(c1);
+
+            StackPanel info;
+            info.Spacing(2);
+            TextBlock main;
+            main.Text(bidiLtr(wide(m.protocol + " :" + m.externalPort + "  ->  " + m.internalClient + ":" + m.internalPort)));
+            main.FontSize(13);
+            main.FontWeight(Microsoft::UI::Text::FontWeights::SemiBold());
+            main.Foreground(resBrush(L"HorusTextBrush"));
+            info.Children().Append(main);
+            if (!m.description.empty())
+            {
+                TextBlock desc;
+                desc.Text(wide(m.description));
+                desc.FontSize(11);
+                desc.Foreground(resBrush(L"HorusMutedBrush"));
+                info.Children().Append(desc);
+            }
+            Grid::SetColumn(info, 0);
+            row.Children().Append(info);
+
+            Button del;
+            del.Content(box_value(T(m_lang, S_UpnpDeleteBtn)));
+            del.Style(Application::Current().Resources().Lookup(box_value(L"SecondaryLapisButtonStyle")).as<Style>());
+            del.Padding(ThicknessHelper::FromLengths(12, 6, 12, 6));
+            del.FontSize(12);
+            del.VerticalAlignment(VerticalAlignment::Center);
+            const std::string proto = m.protocol;
+            const int extPort = std::atoi(m.externalPort.c_str());
+            auto self = get_strong();
+            del.Click([self, proto, extPort](IInspectable const&, RoutedEventArgs const&) {
+                std::thread([self, proto, extPort]() {
+                    std::string err;
+                    const bool ok = horus::win::netguard::deleteUpnpPortMapping(proto, extPort, &err);
+                    self->DispatcherQueue().TryEnqueue([self, ok]() {
+                        self->UpnpStatus().Text(T(self->m_lang, ok ? S_UpnpDeleted : S_UpnpDeleteFail));
+                        self->UpnpStatus().Foreground(ok ? resBrush(L"HorusFaienceBrush") : resBrush(L"HorusCarnelianBrush"));
+                        if (ok) self->OnUpnpScan(nullptr, nullptr);
+                    });
+                }).detach();
+            });
+            Grid::SetColumn(del, 1);
+            row.Children().Append(del);
+
+            card.Child(row);
+            list.Children().Append(card);
         }
     }
 
@@ -2665,6 +2945,15 @@ namespace winrt::HorusShield::implementation
         DataLeakScanBtn().Content(box_value(T(m_lang, S_DataLeakBtn)));
         QuarantineTitle().Text(T(m_lang, S_QuarTitle));
         QuarantineRefreshBtn().Content(box_value(T(m_lang, S_GuardLogRefresh)));
+        NetShieldTitle().Text(T(m_lang, S_NetShieldTitle));
+        NetShieldSub().Text(T(m_lang, S_NetShieldSub));
+        StealthTitle().Text(T(m_lang, S_StealthTitle));
+        StealthSub().Text(T(m_lang, S_StealthSub));
+        StealthModeButton().Content(box_value(T(m_lang, m_stealthOn ? S_StealthOffBtn : S_StealthOnBtn)));
+        StealthModeStatus().Text(T(m_lang, m_stealthOn ? S_StealthActive : S_StealthInactive));
+        UpnpTitle().Text(T(m_lang, S_UpnpTitle));
+        UpnpSub().Text(T(m_lang, S_UpnpSub));
+        UpnpScanButton().Content(box_value(T(m_lang, S_UpnpScanBtn)));
         RenderTools();
         RenderGuardLog();
         RenderFileScan();
@@ -2685,6 +2974,7 @@ namespace winrt::HorusShield::implementation
         RenderLink();
         Render();
         RenderMessage();
+        RenderNetShield();
         RenderHomeNet();
         RenderLiveNet();
     }
