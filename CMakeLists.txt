@@ -10,7 +10,7 @@ else()
 endif()
 
 # portable core: the rules, tested on every OS
-add_library(horus_core STATIC core/src/core.cpp core/src/intel.cpp core/src/events.cpp core/src/system.cpp core/src/net.cpp core/src/home.cpp core/src/files.cpp core/src/report.cpp core/src/msg.cpp core/src/url.cpp core/src/sha256.cpp core/src/bait.cpp core/src/kids.cpp core/src/usb.cpp core/src/qr.cpp core/src/fix.cpp core/src/guard.cpp core/src/update.cpp core/src/av.cpp core/src/rescue.cpp core/src/behavior.cpp core/src/dataleak.cpp
+add_library(horus_core STATIC core/src/core.cpp core/src/intel.cpp core/src/events.cpp core/src/system.cpp core/src/net.cpp core/src/home.cpp core/src/files.cpp core/src/report.cpp core/src/msg.cpp core/src/url.cpp core/src/sha256.cpp core/src/bait.cpp core/src/kids.cpp core/src/usb.cpp core/src/qr.cpp core/src/fix.cpp core/src/guard.cpp core/src/update.cpp core/src/av.cpp core/src/rescue.cpp core/src/behavior.cpp core/src/dataleak.cpp core/src/netguard.cpp
   third_party/quirc/quirc.c third_party/quirc/decode.c third_party/quirc/identify.c third_party/quirc/version_db.c)
 target_include_directories(horus_core PUBLIC core/include third_party)
 
@@ -83,13 +83,16 @@ add_test(NAME behavior COMMAND test_behavior)
 add_executable(test_dataleak tests/test_dataleak.cpp)
 target_link_libraries(test_dataleak PRIVATE horus_core)
 add_test(NAME dataleak COMMAND test_dataleak)
+add_executable(test_netguard tests/test_netguard.cpp)
+target_link_libraries(test_netguard PRIVATE horus_core)
+add_test(NAME netguard COMMAND test_netguard)
 add_executable(link_dump tests/link_dump.cpp)   # for the Windows-vs-Android link parity and the link benchmark
 target_link_libraries(link_dump PRIVATE horus_core)
 
 # Windows collectors and the command-line scanner
 if(WIN32)
-  add_library(horus_win STATIC core/win/collect.cpp core/win/intel_win.cpp core/win/events_win.cpp core/win/bait_win.cpp core/win/kids_win.cpp core/win/net_win.cpp core/win/usb_win.cpp core/win/image_win.cpp core/win/fix_win.cpp core/win/guard_win.cpp)
-  target_link_libraries(horus_win PUBLIC horus_core advapi32 bcrypt crypt32 shell32 wintrust winhttp wevtapi ws2_32 windowscodecs ole32 wtsapi32)
+  add_library(horus_win STATIC core/win/collect.cpp core/win/intel_win.cpp core/win/events_win.cpp core/win/bait_win.cpp core/win/kids_win.cpp core/win/net_win.cpp core/win/usb_win.cpp core/win/image_win.cpp core/win/fix_win.cpp core/win/guard_win.cpp core/win/netguard_win.cpp)
+  target_link_libraries(horus_win PUBLIC horus_core advapi32 bcrypt crypt32 shell32 wintrust winhttp wevtapi ws2_32 windowscodecs ole32 oleaut32 wtsapi32 iphlpapi wlanapi)
   add_executable(test_win_intel tests/test_win_intel.cpp)
   target_link_libraries(test_win_intel PRIVATE horus_win)
   target_compile_definitions(test_win_intel PRIVATE FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
