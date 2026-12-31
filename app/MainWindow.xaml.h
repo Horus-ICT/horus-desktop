@@ -144,6 +144,7 @@ namespace winrt::HorusShield::implementation
         int m_updateState = 0;         // 0 hidden/idle, 1 checking, 2 up-to-date, 3 available, 4 downloading, 5 ready, 6 failed
         std::wstring m_updateVersion;
         std::wstring m_updatePath;
+        std::wstring m_hardenAsked;   // the setting whose effect is on screen, waiting for the second press
         bool m_ready = false;
         bool m_light = false;          // false = Lapis Obsidian (dark), true = Warm Papyrus (light)
         std::wstring m_status;

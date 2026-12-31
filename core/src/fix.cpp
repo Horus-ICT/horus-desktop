@@ -82,4 +82,35 @@ Action forFinding(const Finding& f) {
     return a;
 }
 
+const std::vector<Hardening>& hardenings() {
+    static const std::vector<Hardening> k = {
+        {"disable-rdp", "SYSTEM\\CurrentControlSet\\Control\\Terminal Server", "fDenyTSConnections", 1, false,
+         {"محدش هيقدر يدخل على الجهاز ده بـ Remote Desktop، ولا إنت من بره.", "لن يستطيع أحد الدخول إلى هذا الجهاز عبر Remote Desktop، ولا أنت من الخارج.", "Nobody will be able to reach this PC with Remote Desktop, including you from outside."}},
+        {"disable-smbv1", "SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters", "SMB1", 0, false,
+         {"أجهزة قديمة جدًا ممكن متشوفش الملفات المشتركة. محتاج إعادة تشغيل.", "قد لا ترى أجهزة قديمة جدًا الملفات المشتركة. يلزم إعادة التشغيل.", "Very old devices may not see shared files. Needs a restart."}},
+        {"enable-smb-signing", "SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters", "RequireSecuritySignature", 1, false,
+         {"أجهزة أو طابعات قديمة ممكن متوصلش للملفات المشتركة على الجهاز ده.", "قد لا تصل أجهزة أو طابعات قديمة إلى الملفات المشتركة على هذا الجهاز.", "Old devices or scanners may not reach the files shared from this PC."}},
+        {"enable-lsa-ppl", "SYSTEM\\CurrentControlSet\\Control\\Lsa", "RunAsPPL", 1, false,
+         {"بعض برامج الكروت الذكية أو تسجيل الدخول القديمة ممكن تقف. محتاج إعادة تشغيل.", "قد تتوقف بعض برامج البطاقات الذكية أو تسجيل الدخول القديمة. يلزم إعادة التشغيل.", "Some old smart-card or sign-in add-ons may stop working. Needs a restart."}},
+        {"enable-driver-blocklist", "SYSTEM\\CurrentControlSet\\Control\\CI\\Config", "VulnerableDriverBlocklistEnable", 1, true,
+         {"تعريف قديم فيه ثغرة معروفة ممكن ميشتغلش. محتاج إعادة تشغيل.", "قد لا يعمل تعريف قديم فيه ثغرة معروفة. يلزم إعادة التشغيل.", "An old driver with a known flaw may not load. Needs a restart."}},
+        {"disable-llmnr", "SOFTWARE\\Policies\\Microsoft\\Windows NT\\DNSClient", "EnableMulticast", 0, true,
+         {"أجهزة في البيت ممكن متظهرش بالاسم، وتفضل شغالة بالعنوان.", "قد لا تظهر أجهزة في المنزل بالاسم، وتبقى تعمل بالعنوان.", "Some devices at home may not be found by name; they still work by address."}},
+        {"disable-webclient", "SYSTEM\\CurrentControlSet\\Services\\WebClient", "Start", 4, false,
+         {"فولدرات الشبكة اللي بتفتح بـ WebDAV هتقف. محتاج إعادة تشغيل.", "ستتوقف مجلدات الشبكة التي تعمل عبر WebDAV. يلزم إعادة التشغيل.", "Network folders opened over WebDAV will stop. Needs a restart."}},
+        {"block-wsh", "SOFTWARE\\Microsoft\\Windows Script Host\\Settings", "Enabled", 0, true,
+         {"ملفات ‎.vbs و‎.js مش هتشتغل، وده يشمل سكربتات بعض الطابعات والشركات.", "لن تعمل ملفات ‎.vbs و‎.js، ويشمل ذلك برامج نصية لبعض الطابعات والشركات.", ".vbs and .js files will not run, including the scripts some printers and companies use."}},
+        {"enable-pua", "", "PUAProtection", 1, false,
+         {"Defender هيوقف برامج إعلانية وبرامج كراك كان بيسيبها.", "سيوقف Defender برامج إعلانية وبرامج كسر حماية كان يتركها.", "Defender will stop adware and cracks it used to let through."}},
+        {"enable-cfa", "", "EnableControlledFolderAccess", 1, false,
+         {"برامج مش معروفة لـ Windows مش هتقدر تحفظ في Documents وPictures وDesktop لحد ما تسمحلها.", "لن تستطيع البرامج غير المعروفة لـ Windows الحفظ في Documents وPictures وDesktop حتى تسمح لها.", "Programs Windows does not know cannot save in Documents, Pictures or Desktop until you allow them."}},
+    };
+    return k;
+}
+
+const Hardening* hardening(const std::string& action) {
+    for (const auto& h : hardenings()) if (action == h.action) return &h;
+    return nullptr;
+}
+
 }  // namespace horus::fix

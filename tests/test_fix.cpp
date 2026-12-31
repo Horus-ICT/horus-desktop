@@ -76,6 +76,19 @@ int main() {
     CHECK(fix::forFinding(finding("rat:anydesk")).kind == fix::Kind::None);
     CHECK(!fix::knownUri("https://example.com") && !fix::knownUri("cmd.exe") && !fix::knownUri("ms-settings:otherusers ") && !fix::knownUri(""));
 
+    // hardening: only the listed settings, one value each, and what may stop working is said in three languages
+    using horus::fix::hardening;
+    using horus::fix::hardenings;
+    CHECK(hardenings().size() == 10);
+    for (const auto& h : hardenings()) {
+        CHECK(hardening(h.action) == &h && *h.value);
+        CHECK(!h.effect.eg.empty() && !h.effect.ar.empty() && !h.effect.en.empty());
+        const std::string sub = h.subkey;
+        CHECK(sub.empty() || sub.rfind("SYSTEM\\CurrentControlSet\\", 0) == 0 || sub.rfind("SOFTWARE\\Policies\\Microsoft\\", 0) == 0 || sub.rfind("SOFTWARE\\Microsoft\\Windows Script Host\\", 0) == 0);
+        if (sub.find("\\Services\\") != std::string::npos) CHECK(!h.mayCreate);   // a service key is never made up
+    }
+    CHECK(!hardening("") && !hardening("disable-defender") && !hardening("enable-rdp"));
+
     std::printf("%d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }

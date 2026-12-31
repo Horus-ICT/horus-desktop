@@ -156,6 +156,8 @@ FixResult removeRun(const horus::fix::Where& in, const std::wstring& value) {
     return r;
 }
 
+static FixResult undoHardening(nlohmann::json& j, nlohmann::json& e);
+
 FixResult undo(const std::string& id) {
     FixResult r;
     r.id = id;
@@ -163,6 +165,7 @@ FixResult undo(const std::string& id) {
     for (auto& e : j) {
         if (e.value("id", std::string()) != id) continue;
         if (e.value("undone", false)) { r.why = "already undone"; return r; }
+        if (e.value("action", std::string()) == "harden") return undoHardening(j, e);
         horus::fix::Where w = horus::fix::parseWhere(e.value("hive", std::string()) + "\\" + e.value("subkey", std::string()) + (e.value("wow32", false) ? " (32-bit)" : ""));
         if (!w.ok) { r.why = "not a Run key"; return r; }
         HKEY k = openRun(w, KEY_SET_VALUE);
@@ -297,61 +300,105 @@ FixResult setSafeDns(const std::string& preset) {
     return r;
 }
 
+namespace {
+/** Runs one fixed PowerShell command; its exit code, or -1. */
+int powershell(const std::wstring& command) {
+    wchar_t sysDir[MAX_PATH] = {};
+    GetSystemDirectoryW(sysDir, MAX_PATH);
+    const std::wstring ps = std::wstring(sysDir) + L"\\WindowsPowerShell\\v1.0\\powershell.exe";
+    std::wstring cmd = L"\"" + ps + L"\" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"" + command + L"\"";
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(ps.c_str(), cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) return -1;
+    DWORD code = 1;
+    const bool ended = WaitForSingleObject(pi.hProcess, 60000) == WAIT_OBJECT_0 && GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+    return ended ? static_cast<int>(code) : -1;
+}
+struct Setting { bool readable = false, has = false; DWORD value = 0; };
+
+/** What the setting is now. Not readable: the key is missing where Windows should have it, or it is not a number. */
+Setting readSetting(const horus::fix::Hardening& h) {
+    Setting s;
+    if (!*h.subkey) {   // a Defender preference: always has a value
+        const int c = powershell(L"try { exit 100 + [int](Get-MpPreference -ErrorAction Stop)." + wide(h.value) + L" } catch { exit 1 }");
+        if (c >= 100 && c < 200) { s.readable = s.has = true; s.value = static_cast<DWORD>(c - 100); }
+        return s;
+    }
+    HKEY k = nullptr;
+    const LSTATUS o = RegOpenKeyExW(HKEY_LOCAL_MACHINE, wide(h.subkey).c_str(), 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &k);
+    if (o != ERROR_SUCCESS) { s.readable = o == ERROR_FILE_NOT_FOUND && h.mayCreate; return s; }
+    DWORD type = 0, size = sizeof s.value;
+    const LSTATUS q = RegQueryValueExW(k, wide(h.value).c_str(), nullptr, &type, reinterpret_cast<BYTE*>(&s.value), &size);
+    RegCloseKey(k);
+    if (q == ERROR_FILE_NOT_FOUND) { s.readable = true; s.value = 0; }
+    else if (q == ERROR_SUCCESS && type == REG_DWORD) s.readable = s.has = true;
+    return s;
+}
+/** Sets it, or removes the value ([has] false). True only when it reads back that way. */
+bool writeSetting(const horus::fix::Hardening& h, bool has, DWORD value) {
+    if (!*h.subkey) {
+        if (!has) return false;
+        powershell(L"try { Set-MpPreference -" + wide(h.value) + L" " + std::to_wstring(value) + L" -ErrorAction Stop; exit 0 } catch { exit 1 }");
+    } else {
+        HKEY k = nullptr;
+        const std::wstring sub = wide(h.subkey), name = wide(h.value);
+        const LSTATUS o = h.mayCreate ? RegCreateKeyExW(HKEY_LOCAL_MACHINE, sub.c_str(), 0, nullptr, 0, KEY_SET_VALUE | KEY_WOW64_64KEY, nullptr, &k, nullptr)
+                                      : RegOpenKeyExW(HKEY_LOCAL_MACHINE, sub.c_str(), 0, KEY_SET_VALUE | KEY_WOW64_64KEY, &k);
+        if (o != ERROR_SUCCESS) return false;
+        if (has) RegSetValueExW(k, name.c_str(), 0, REG_DWORD, reinterpret_cast<const BYTE*>(&value), sizeof value);
+        else RegDeleteValueW(k, name.c_str());
+        RegCloseKey(k);
+    }
+    const Setting now = readSetting(h);
+    return now.readable && now.has == has && (!has || now.value == value);
+}
+}  // namespace
+
 FixResult applyHardening(const std::string& action) {
     FixResult r;
-    auto setRegDword = [](HKEY root, const wchar_t* sub, const wchar_t* valName, DWORD val) -> bool {
-        HKEY k = nullptr;
-        if (RegCreateKeyExW(root, sub, 0, nullptr, 0, KEY_SET_VALUE | KEY_WOW64_64KEY, nullptr, &k, nullptr) != ERROR_SUCCESS) return false;
-        const LSTATUS s = RegSetValueExW(k, valName, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&val), sizeof val);
-        RegCloseKey(k);
-        return s == ERROR_SUCCESS;
-    };
-    auto runPs = [](const wchar_t* cmdlet) -> bool {
-        wchar_t sysDir[MAX_PATH] = {};
-        GetSystemDirectoryW(sysDir, MAX_PATH);
-        const std::wstring ps = std::wstring(sysDir) + L"\\WindowsPowerShell\\v1.0\\powershell.exe";
-        std::wstring cmd = L"\"" + ps + L"\" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"" + cmdlet + L"\"";
-        STARTUPINFOW si{};
-        si.cb = sizeof si;
-        PROCESS_INFORMATION pi{};
-        if (!CreateProcessW(ps.c_str(), cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) return false;
-        WaitForSingleObject(pi.hProcess, 25000);
-        DWORD code = 1;
-        GetExitCodeProcess(pi.hProcess, &code);
-        CloseHandle(pi.hProcess);
-        CloseHandle(pi.hThread);
-        return code == 0;
-    };
-
-    if (action == "disable-rdp") {
-        r.ok = setRegDword(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Terminal Server", L"fDenyTSConnections", 1);
-    } else if (action == "enable-rdp") {
-        r.ok = setRegDword(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Terminal Server", L"fDenyTSConnections", 0);
-    } else if (action == "disable-smbv1") {
-        r.ok = setRegDword(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters", L"SMB1", 0);
-    } else if (action == "enable-pua") {
-        r.ok = runPs(L"Set-MpPreference -PUAProtection Enabled");
-    } else if (action == "enable-cfa") {
-        r.ok = runPs(L"Set-MpPreference -EnableControlledFolderAccess Enabled");
-    } else if (action == "disable-cfa") {
-        r.ok = runPs(L"Set-MpPreference -EnableControlledFolderAccess Disabled");
-    } else if (action == "enable-lsa-ppl") {
-        r.ok = setRegDword(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Lsa", L"RunAsPPL", 1);
-    } else if (action == "enable-driver-blocklist") {
-        r.ok = setRegDword(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\CI\\Config", L"VulnerableDriverBlocklistEnable", 1);
-    } else if (action == "disable-llmnr") {
-        r.ok = setRegDword(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Policies\\Microsoft\\Windows NT\\DNSClient", L"EnableMulticast", 0);
-    } else if (action == "disable-webclient") {
-        r.ok = setRegDword(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Services\\WebClient", L"Start", 4);
-    } else if (action == "block-wsh") {
-        r.ok = setRegDword(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows Script Host\\Settings", L"Enabled", 0);
-    } else if (action == "enable-smb-signing") {
-        r.ok = setRegDword(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters", L"RequireSecuritySignature", 1);
-    } else {
-        r.why = "unknown hardening action";
+    const auto* h = horus::fix::hardening(action);
+    if (!h) { r.why = "unknown hardening action"; return r; }
+    const Setting old = readSetting(*h);
+    if (!old.readable) { r.why = "this setting cannot be read here, so it could not be put back"; return r; }
+    if (old.has && old.value == h->set) { r.ok = true; return r; }   // already so: nothing to change or to undo
+    if (!elevated()) { r.why = "administrator rights required"; return r; }
+    r.restorePoint = restorePoint(L"hardening " + wide(action));
+    // the journal first: if it cannot be written, nothing is changed
+    auto j = readJournal();
+    const auto now = std::chrono::system_clock::now().time_since_epoch();
+    r.id = std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(now).count());
+    j.push_back({{"id", r.id}, {"at", nowIso()}, {"action", "harden"}, {"what", action}, {"had", old.has}, {"old", old.value},
+                 {"restorePoint", r.restorePoint}, {"undone", false}});
+    if (!writeJournal(j)) { r.why = "cannot write the journal"; r.id.clear(); return r; }
+    if (!writeSetting(*h, true, h->set)) {
+        writeSetting(*h, old.has, old.value);
+        j.erase(j.size() - 1);
+        writeJournal(j);
+        r.why = "Windows did not take the change (policy, tamper protection, or another antivirus)";
+        r.id.clear();
         return r;
     }
-    if (!r.ok) r.why = "hardening failed (administrator rights required)";
+    r.ok = true;
+    return r;
+}
+
+/** Puts a hardening setting back as the journal says it was. The key and value come from Horus's own list, never from the journal. */
+static FixResult undoHardening(nlohmann::json& j, nlohmann::json& e) {
+    FixResult r;
+    r.id = e.value("id", std::string());
+    const auto* h = horus::fix::hardening(e.value("what", std::string()));
+    if (!h) { r.why = "unknown hardening action"; return r; }
+    const Setting now = readSetting(*h);
+    if (!now.readable || !now.has || now.value != h->set) { r.why = "the setting was changed by something else since"; return r; }
+    if (!elevated()) { r.why = "administrator rights required"; return r; }
+    if (!writeSetting(*h, e.value("had", false), e.value("old", 0u))) { r.why = "Windows did not take the change"; return r; }
+    e["undone"] = true;
+    e["undoneAt"] = nowIso();
+    writeJournal(j);
+    r.ok = true;
     return r;
 }
 
@@ -418,13 +465,18 @@ std::string winPostureJson() {
         if (c.ok) ++score;
         arr.push_back({{"id", c.id}, {"ok", c.ok}, {"action", c.action}});
     }
+    // what Horus itself changed and can put back: action -> journal entry, the newest one that is not undone
+    nlohmann::json undo = nlohmann::json::object();
+    for (const auto& e : readJournal())
+        if (e.is_object() && e.value("action", std::string()) == "harden" && !e.value("undone", false)) undo[e.value("what", std::string())] = e.value("id", std::string());
     nlohmann::json out = {
         {"score", score},
         {"total", static_cast<int>(checks.size())},
         {"build", buildStr + (ubr ? "." + std::to_string(ubr) : "")},
         {"displayVersion", dispVer},
         {"win10Eol", win10Eol},
-        {"checks", arr}
+        {"checks", arr},
+        {"undo", undo}
     };
     return out.dump();
 }
