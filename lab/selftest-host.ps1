@@ -13,6 +13,7 @@ if ($i -match 'SharedFolder') { throw 'a shared folder' }
 Step cut; $i = Info
 if ($i -match '(?m)^nic\d="(?!none)') { throw 'the network was not cut' }
 if ($i -notmatch '="before-malware"') { throw 'no snapshot' }
+Start-Sleep 60   # the screen needs a moment after the start
 Step picture; if (-not (Get-ChildItem "$PSScriptRoot\host\results" -Filter *.png)) { throw 'no picture' }
 if ((Info) -notmatch '="samples-ready"') { throw 'no copy at the first picture' }
 Step clean; if ((Info) -notmatch 'CurrentSnapshotName="samples-ready"') { throw 'did not go back' }
