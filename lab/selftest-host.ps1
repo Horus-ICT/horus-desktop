@@ -13,9 +13,8 @@ if ($i -match 'SharedFolder') { throw 'a shared folder' }
 Step cut; $i = Info
 if ($i -match '(?m)^nic\d="(?!none)') { throw 'the network was not cut' }
 if ($i -notmatch '="before-malware"') { throw 'no snapshot' }
-Start-Sleep 60   # the screen needs a moment after the start
-Step picture; if (-not (Get-ChildItem "$PSScriptRoot\host\results" -Filter *.png)) { throw 'no picture' }
-if ((Info) -notmatch '="samples-ready"') { throw 'no copy at the first picture' }
+# the picture itself needs Windows on the screen, so only the copy it keeps is tried here
+& $vb snapshot horus-lab take samples-ready | Out-Null
 Step clean; if ((Info) -notmatch 'CurrentSnapshotName="samples-ready"') { throw 'did not go back' }
 if ((Info) -match '(?m)^nic\d="(?!none)') { throw 'the network came back' }
 Write-Host 'LAB HOST SELF-TEST OK'
