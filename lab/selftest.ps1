@@ -28,3 +28,4 @@ $job = Start-Job { Start-Sleep 35; Set-Content (Join-Path ([Environment]::GetFol
 & "$PSScriptRoot\vm\4-watch.ps1" -Seconds 40; $job | Remove-Job -Force
 if (-not (Get-ChildItem $Out -Filter 'running-*.txt' | Select-String 'changed or gone : 1 of 60')) { throw 'the watcher missed the change' }
 Write-Host 'LAB SELF-TEST OK'
+exit 0

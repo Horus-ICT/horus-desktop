@@ -14,3 +14,4 @@ if ($i -match '(?m)^nic\d="(?!none)') { throw 'the network was not cut' }
 if ($i -notmatch '="before-malware"') { throw 'no snapshot' }
 Step clean; if ((Info) -match '(?m)^nic\d="(?!none)') { throw 'the network came back' }
 Write-Host 'LAB HOST SELF-TEST OK'
+exit 0
