@@ -678,7 +678,7 @@ namespace winrt::HorusShield::implementation
 
         std::vector<horus::Finding> allFindings;
         // Algorithm 1: ARP Spoofing / MITM
-        auto arpF = horus::netguard::checkArpMitm(arp, wifi.ssid, GetTickCount64() / 1000, m_arpState);
+        auto arpF = horus::netguard::checkArpMitm(arp, wifi.ssid, GetTickCount64() / 1000, m_arpState, wifi.bssid);
         allFindings.insert(allFindings.end(), arpF.begin(), arpF.end());
 
         // Algorithm 2: Mesh-Aware Evil Twin & Encryption Downgrade (pinned per SSID in wifi_pins.json)
@@ -913,7 +913,7 @@ namespace winrt::HorusShield::implementation
 
     void MainWindow::OnDnsFamily(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ApplyDnsPreset(L"family"); }
     void MainWindow::OnDnsSec(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ApplyDnsPreset(L"security"); }
-    void MainWindow::OnDnsDhcp(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ApplyDnsPreset(L"dhcp"); }
+    void MainWindow::OnDnsDhcp(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ApplyDnsPreset(L"restore"); }
 
     void MainWindow::ApplyDnsPreset(std::wstring preset)
     {
@@ -1005,13 +1005,13 @@ namespace winrt::HorusShield::implementation
         AdBlockFamilyBtn().IsEnabled(false);
         AdBlockOffBtn().IsEnabled(false);
         auto self = get_strong();
-        RunScanner(L"--set-dns dhcp", [self](int code) {
+        RunScanner(L"--set-dns restore", [self](int code) {
             using namespace horus::ui;
             self->AdBlockOnBtn().IsEnabled(true);
             self->AdBlockFamilyBtn().IsEnabled(true);
             self->AdBlockOffBtn().IsEnabled(true);
             self->AdBlockStatus().Foreground(code == 0 ? resBrush(L"HorusFaienceBrush") : resBrush(L"HorusCarnelianBrush"));
-            self->AdBlockStatus().Text(T(self->m_lang, code == 0 ? S_AdBlockOk : S_AdBlockFail));
+            self->AdBlockStatus().Text(T(self->m_lang, code == 0 ? S_AdBlockOffOk : S_AdBlockFail));
         }, true);
     }
 
@@ -1477,19 +1477,24 @@ namespace winrt::HorusShield::implementation
         VaultSnapBtn().IsEnabled(false);
         RescueBusy().IsActive(true);
         auto self = get_strong();
-        RunScanner(L"--vault-snapshot", [self](int) {
+        RunScanner(L"--vault-snapshot", [self](int code) {
             using namespace horus::ui;
             self->VaultSnapBtn().IsEnabled(true);
             self->RescueBusy().IsActive(false);
-            int saved = 0;
+            int saved = 0, damaged = 0;
             try
             {
                 const auto raw = slurp(appDir() / L"vault_status.json");
-                if (!raw.empty()) saved = nlohmann::json::parse(raw).value("saved", 0);
+                const auto j = nlohmann::json::parse(raw);
+                saved = j.value("saved", 0);
+                damaged = j.value("damaged", 0);
             }
             catch (...) {}
-            self->RescueResult().Foreground(resBrush(L"HorusFaienceBrush"));
-            self->RescueResult().Text(std::wstring(T(self->m_lang, S_VaultSnapDone)) + std::to_wstring(saved));
+            const bool ok = code == 0 && saved > 0;
+            std::wstring text = ok ? std::wstring(T(self->m_lang, S_VaultSnapDone)) + std::to_wstring(saved) : std::wstring(T(self->m_lang, S_VaultSnapFail));
+            if (damaged > 0) text += L"\n" + std::wstring(T(self->m_lang, S_VaultSnapDamaged)) + std::to_wstring(damaged);
+            self->RescueResult().Foreground(ok && damaged == 0 ? resBrush(L"HorusFaienceBrush") : resBrush(L"HorusCarnelianBrush"));
+            self->RescueResult().Text(text);
         });
     }
 

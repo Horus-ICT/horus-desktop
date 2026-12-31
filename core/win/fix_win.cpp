@@ -2,6 +2,7 @@
 #include "fix_win.h"
 #include "intel_win.h"
 #include "horus/behavior.h"
+#include "horus/dns.h"
 
 #define WIN32_LEAN_AND_MEAN
 #include <winsock2.h>
@@ -21,6 +22,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <sstream>
 
 namespace horus::win {
@@ -247,21 +249,47 @@ FixResult blockAppFirewall(const std::wstring& exePath, bool block) {
     return r;
 }
 
+namespace {
+// What each adapter's DNS was before Horus changed it. Under HKLM on purpose: only an administrator can write there, so no other
+// program can plant servers for Horus to "put back" with administrator rights. Value: the adapter's id; text: "a,b", or empty.
+const wchar_t* const kDnsBefore = L"SOFTWARE\\HorusShield\\DnsBefore";
+
+std::optional<std::string> regText(const std::wstring& sub, const std::wstring& name) {
+    wchar_t buf[1024] = {};
+    DWORD size = sizeof buf;
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, sub.c_str(), name.c_str(), RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY, nullptr, buf, &size) != ERROR_SUCCESS) return std::nullopt;
+    return utf8(buf);
+}
+bool keepDns(const std::wstring& adapter, const std::string& servers) {
+    HKEY k = nullptr;
+    if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, kDnsBefore, 0, nullptr, 0, KEY_SET_VALUE | KEY_WOW64_64KEY, nullptr, &k, nullptr) != ERROR_SUCCESS) return false;
+    const std::wstring v = wide(servers);
+    const LSTATUS st = RegSetValueExW(k, adapter.c_str(), 0, REG_SZ, reinterpret_cast<const BYTE*>(v.c_str()), static_cast<DWORD>((v.size() + 1) * sizeof(wchar_t)));
+    RegCloseKey(k);
+    return st == ERROR_SUCCESS && regText(kDnsBefore, adapter) == servers;
+}
+void forgetDns(const std::wstring& adapter) {
+    HKEY k = nullptr;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, kDnsBefore, 0, KEY_SET_VALUE | KEY_WOW64_64KEY, &k) != ERROR_SUCCESS) return;
+    RegDeleteValueW(k, adapter.c_str());
+    RegCloseKey(k);
+}
+}  // namespace
+
 FixResult setSafeDns(const std::string& preset) {
     FixResult r;
-    std::wstring p1, p2;
-    bool dhcp = false;
-    if (preset == "family") { p1 = L"1.1.1.3"; p2 = L"1.0.0.3"; }
-    else if (preset == "security") { p1 = L"9.9.9.9"; p2 = L"149.112.112.112"; }
-    else if (preset == "adblock") { p1 = L"94.140.14.14"; p2 = L"94.140.15.15"; }
-    else if (preset == "adblock-family") { p1 = L"94.140.14.15"; p2 = L"94.140.15.16"; }
-    else if (preset == "dhcp") { dhcp = true; }
-    else { r.why = "unknown preset"; return r; }
+    const bool dhcp = preset == "dhcp", off = preset == "restore";
+    const std::vector<std::string> chosen = horus::dns::preset(preset);
+    if (!dhcp && !off && chosen.empty()) { r.why = "unknown preset"; return r; }
 
     ULONG sz = 32 * 1024;
     std::vector<BYTE> buf(sz);
-    if (GetAdaptersAddresses(AF_INET, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST, nullptr,
-                             reinterpret_cast<PIP_ADAPTER_ADDRESSES>(buf.data()), &sz) != ERROR_SUCCESS) {
+    ULONG got = GetAdaptersAddresses(AF_INET, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST, nullptr, reinterpret_cast<PIP_ADAPTER_ADDRESSES>(buf.data()), &sz);
+    if (got == ERROR_BUFFER_OVERFLOW) {
+        buf.resize(sz);
+        got = GetAdaptersAddresses(AF_INET, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST, nullptr, reinterpret_cast<PIP_ADAPTER_ADDRESSES>(buf.data()), &sz);
+    }
+    if (got != ERROR_SUCCESS) {
         r.why = "cannot enumerate adapters";
         return r;
     }
@@ -282,21 +310,42 @@ FixResult setSafeDns(const std::string& preset) {
         return code == 0;
     };
 
-    int updated = 0;
+    auto apply = [&](ULONG index, const std::vector<std::string>& servers) -> bool {   // empty: automatic
+        const std::wstring idx = std::to_wstring(index);
+        if (servers.empty()) return runNetsh(L"interface ipv4 set dnsservers name=" + idx + L" source=dhcp");
+        bool ok = runNetsh(L"interface ipv4 set dnsservers name=" + idx + L" source=static address=" + wide(servers[0]) + L" validate=no");
+        for (size_t i = 1; ok && i < servers.size(); ++i)
+            ok = runNetsh(L"interface ipv4 add dnsservers name=" + idx + L" address=" + wide(servers[i]) + L" index=" + std::to_wstring(i + 1) + L" validate=no");
+        return ok;
+    };
+
+    int updated = 0, failures = 0;
     for (auto* a = reinterpret_cast<PIP_ADAPTER_ADDRESSES>(buf.data()); a; a = a->Next) {
-        if (a->OperStatus != IfOperStatusUp || a->IfType == IF_TYPE_SOFTWARE_LOOPBACK || a->IfIndex == 0) continue;
-        const std::wstring idx = std::to_wstring(a->IfIndex);
-        if (dhcp) {
-            if (runNetsh(L"interface ipv4 set dnsservers name=" + idx + L" source=dhcp")) ++updated;
+        if (a->IfType == IF_TYPE_SOFTWARE_LOOPBACK || a->IfIndex == 0 || !a->AdapterName) continue;
+        if (!off && a->OperStatus != IfOperStatusUp) continue;   // off: also an adapter that is not connected now, if Horus changed it
+        const std::wstring id = wide(a->AdapterName);
+        const std::wstring key = L"SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces\\" + id;
+        auto servers = [&] { return horus::dns::parse(regText(key, L"NameServer").value_or("")); };   // set by hand; empty when automatic
+        const auto now = servers();
+        const auto before = regText(kDnsBefore, id);
+        if (off) {
+            const auto back = horus::dns::restore(before, now);
+            if (back.change && !(apply(a->IfIndex, back.servers) && servers() == back.servers)) { ++failures; continue; }   // still remembered: it can be tried again
+            forgetDns(id);
+            if (back.change) ++updated;
+        } else if (dhcp) {
+            if (!apply(a->IfIndex, {})) { ++failures; continue; }
+            forgetDns(id);
+            ++updated;
         } else {
-            if (runNetsh(L"interface ipv4 set dnsservers name=" + idx + L" source=static address=" + p1 + L" validate=no")) {
-                runNetsh(L"interface ipv4 add dnsservers name=" + idx + L" address=" + p2 + L" index=2 validate=no");
-                ++updated;
-            }
+            // remembered first: if that fails, nothing is changed
+            if (const auto keep = horus::dns::remember(before, now); keep && !keepDns(id, *keep)) { ++failures; continue; }
+            if (apply(a->IfIndex, chosen) && servers() == chosen) ++updated;
+            else { ++failures; apply(a->IfIndex, now); }
         }
     }
-    r.ok = updated > 0;
-    if (!r.ok) r.why = "no active adapter updated (admin required)";
+    r.ok = off ? failures == 0 : updated > 0;
+    if (!r.ok) r.why = off ? "an adapter's DNS could not be put back (admin required)" : "no active adapter updated (admin required)";
     return r;
 }
 

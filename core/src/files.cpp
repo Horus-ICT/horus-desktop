@@ -92,7 +92,7 @@ std::vector<Finding> checkRunning(const std::vector<RunningProgram>& procs) {
     std::set<std::string> seen;
     for (const auto& p : procs) {
         const std::string path = lower(p.file.path);
-        if (path.empty() || !p.file.exists || p.file.signature == "Valid" || path.find("\\windowsapps\\") != std::string::npos) continue;
+        if (path.empty() || !p.file.exists || p.file.signature == "Valid" || p.file.own || path.find("\\windowsapps\\") != std::string::npos) continue;
         if (!userWritable(p.file.path) || !seen.insert(path).second) continue;
         Finding f;
         f.key = "proc:" + p.file.path;
@@ -132,7 +132,7 @@ std::vector<Finding> checkRecent(const std::vector<RecentFile>& files, const hor
             out.push_back(f);
             continue;
         }
-        if (r.file.signature != "Valid" && lower(r.file.path).find("\\windowsapps\\") == std::string::npos)
+        if (r.file.signature != "Valid" && !r.file.own && lower(r.file.path).find("\\windowsapps\\") == std::string::npos)
             unsignedList.push_back(r.file.path + "  SHA256: " + r.file.sha256);
     }
     if (!unsignedList.empty()) {

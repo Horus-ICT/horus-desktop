@@ -45,11 +45,16 @@ int main() {
     CHECK(threeLanguages(r));
     CHECK(r.size() == 1 && r[0].key == "proc:C:\\Users\\x\\AppData\\Roaming\\upd\\upd.exe" && r[0].sev == Sev::Med);
 
+    FileInfo self = bad1; self.path = "C:\\Users\\x\\AppData\\Local\\Programs\\HorusShield\\horus-scan.exe"; self.own = true;
+    CHECK(checkRunning({{105, "horus-scan.exe", "", self}}).empty());
+
     auto pack = intel::parse(R"({"schema":1,"generatedAt":"2026-12-17","malware":{"sha256":["0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF"]}})");
     FileInfo setup = bad1; setup.path = "C:\\Users\\x\\Downloads\\setup.exe"; setup.sha256 = "ff";
     FileInfo mal = bad1; mal.path = "C:\\Users\\x\\Downloads\\invoice.pdf.exe"; mal.sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"; mal.signature = "Valid";
     auto rc = checkRecent({{setup, "2026-12-10"}, {mal, "2026-12-16"}, {signedApp, "2026-12-01"}}, pack);
     CHECK(threeLanguages(rc));
+    FileInfo ownBad = mal; ownBad.own = true;   // a known malware hash wins over "it is ours"
+    CHECK(checkRecent({{ownBad, "2026-12-16"}}, pack).size() == 1 && checkRecent({{self, "2026-12-16"}}, pack).empty());
     CHECK(rc.size() == 2);
     if (rc.size() == 2) {
         CHECK(rc[0].key.rfind("known-malware:", 0) == 0 && rc[0].sev == Sev::Crit && rc[0].ioc);   // even though it is signed
