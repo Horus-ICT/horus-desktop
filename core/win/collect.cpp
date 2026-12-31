@@ -200,6 +200,8 @@ static std::string signature(const std::wstring& path, std::string* signer) {
     }
 }
 
+std::string fileSha256(const std::wstring& path) { return sha256(path); }
+
 FileInfo fileInfo(const std::string& pathIn) {
     FileInfo f;
     f.path = pathIn;

@@ -62,6 +62,8 @@ std::vector<horus::files::RunningProgram> runningPrograms();
 std::vector<horus::files::RecentFile> recentFiles(int days = 30);
 /** Fills exists, Authenticode status, signer and SHA-256 for a path (signature checked from the file, no network). */
 FileInfo fileInfo(const std::string& path);
+/** The whole file's SHA-256 in lowercase hex (BCrypt); empty when it cannot be read. */
+std::string fileSha256(const std::wstring& path);
 /** Environment variables in a command line expanded the way Windows does. */
 std::string expand(const std::string& s);
 }
