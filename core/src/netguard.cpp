@@ -120,7 +120,8 @@ bool isTrustedDns(const std::string& ip) {
 std::vector<Finding> checkArpMitm(const std::vector<ArpEntry>& table,
                                   const std::string& ssid,
                                   uint64_t nowSec,
-                                  ArpWatchState& state) {
+                                  ArpWatchState& state,
+                                  const std::string& bssid) {
     std::vector<Finding> out;
     std::string gwIp, gwMac;
     for (const auto& e : table) {
@@ -132,71 +133,84 @@ std::vector<Finding> checkArpMitm(const std::vector<ArpEntry>& table,
     }
     if (gwIp.empty() || gwMac.empty()) return out;
 
-    // Condition 1: Duplicate Gateway MAC on another IP (100% deterministic MITM indicator)
-    std::vector<std::string> dupEvidence;
+    std::vector<std::string> sharing;   // other addresses that answer with the router's MAC
     for (const auto& e : table) {
-        if (!e.reachableOrStale) continue;
-        if (e.ip == gwIp) continue;
-        const std::string m = horus::home::normalizeMac(e.mac);
-        if (!m.empty() && m == gwMac) {
-            dupEvidence.push_back("Gateway " + gwIp + " & Host " + e.ip + " share MAC " + gwMac);
-        }
+        if (e.reachableOrStale && e.ip != gwIp && horus::home::normalizeMac(e.mac) == gwMac) sharing.push_back(e.ip);
     }
+    const bool answersForMany = sharing.size() >= 3;
 
-    // Condition 2: Gateway MAC flip & churn rate in 60s sliding window on same SSID
-    const bool sameNet = (state.lastSsid == ssid && state.lastGatewayIp == gwIp && !state.lastGatewayMac.empty());
+    if (state.lastBssid != bssid) {
+        if (!state.lastBssid.empty() && !bssid.empty()) state.roamedAt = nowSec;
+        state.lastBssid = bssid;
+    }
+    const bool roaming = state.roamedAt != 0 && nowSec >= state.roamedAt && nowSec - state.roamedAt <= 120;
+
+    const bool sameNet = state.lastSsid == ssid && state.lastGatewayIp == gwIp && !state.lastGatewayMac.empty();
+    const std::string prevMac = state.lastGatewayMac;
     bool flipped = false;
-    std::string prevMac = state.lastGatewayMac;
-    if (sameNet && state.lastGatewayMac != gwMac) {
+    if (!sameNet || roaming) {
+        state.flipTimestamps.clear();
+        state.takenBy.clear();
+    } else if (prevMac != gwMac) {
         flipped = true;
         state.flipTimestamps.push_back(nowSec);
-    } else if (!sameNet) {
-        state.flipTimestamps.clear();
+        state.takenBy = (!sharing.empty() && !answersForMany) ? gwMac : std::string();
     }
     state.lastSsid = ssid;
     state.lastGatewayIp = gwIp;
     state.lastGatewayMac = gwMac;
-
-    // Prune flips older than 60s
     state.flipTimestamps.erase(
         std::remove_if(state.flipTimestamps.begin(), state.flipTimestamps.end(),
                        [nowSec](uint64_t ts) { return nowSec > ts && (nowSec - ts) > 60; }),
         state.flipTimestamps.end());
     const size_t churnRate = state.flipTimestamps.size();
 
-    if (!dupEvidence.empty() || churnRate >= 2) {
+    std::vector<std::string> sharedEvidence;
+    if (!answersForMany)
+        for (const auto& ip : sharing) sharedEvidence.push_back("Gateway " + gwIp + " & Host " + ip + " share MAC " + gwMac);
+
+    if (state.takenBy == gwMac || churnRate >= 2) {
         Finding f;
         f.key = "arp-mitm";
         f.sev = Sev::Crit;
-        f.title = {"هجوم تنصّت نشط على الشبكة (ARP Spoofing / MITM)!",
-                   "هجوم تنصّت نشط على الشبكة (ARP Spoofing / MITM)!",
-                   "Active network interception attack detected (ARP Spoofing / MITM)!"};
-        f.why = {"فيه جهاز على نفس الواي فاي بينتحل عنوان الراوتر (MAC) عشان يمرّر اتصالاتك من عنده ويشوف بياناتك.",
-                 "يوجد جهاز على شبكة الواي فاي نفسها ينتحل عنوان الراوتر (MAC) لاعتراض اتصالاتك والاطلاع على بياناتك.",
-                 "Another device on this Wi-Fi is impersonating your router's MAC address to intercept your traffic."};
-        f.todo = {"فعّل «وضع التخفي وعزل اللابتوب» فوراً، واقفل أي حسابات بنكية لحد ما تفحص الأجهزة المتصلة وتطرد المتسلل من الراوتر.",
-                  "فعّل «وضع التخفي وعزل الحاسوب» فورًا، ولا تفتح حساباتك البنكية حتى تراجع الأجهزة المتصلة وتحظر المتسلل من الراوتر.",
-                  "Turn on PC Stealth / LAN Isolation immediately, avoid banking logins, and block the offending MAC in your router."};
-        f.evidence = dupEvidence;
-        if (churnRate >= 2) {
-            f.evidence.push_back("Gateway " + gwIp + " MAC flipped " + std::to_string(churnRate) + "x in 60s (last: " + prevMac + " -> " + gwMac + ")");
-        }
+        f.title = {"علامات قوية إن جهاز على الشبكة بيتنصّت على اتصالك", "علامات قوية على أن جهازًا في الشبكة يتنصّت على اتصالك",
+                   "Strong signs that a device on this network is intercepting your connection"};
+        f.why = {"عنوان الراوتر اتنقل فجأة لجهاز تاني وإنت على نفس الشبكة. ده اللي بيحصل لما حد يعدّي اتصالك من عنده (ARP spoofing).",
+                 "انتقل عنوان الراوتر فجأة إلى جهاز آخر وأنت على الشبكة نفسها. وهذا ما يحدث عندما يمرّر أحد اتصالك عبر جهازه (ARP spoofing).",
+                 "The router's address suddenly moved to another device while you stayed on the same network. That is what happens when someone passes your connection through theirs (ARP spoofing)."};
+        f.todo = {"افصل من الشبكة دي وكمّل على نت الموبايل، وماتكتبش باسوردات ولا بيانات بنك عليها. لو دي شبكة بيتك، غيّر باسورد الواي فاي وشوف الأجهزة المتصلة من صفحة الراوتر.",
+                  "افصل من هذه الشبكة وأكمل عبر إنترنت الهاتف، ولا تكتب عليها كلمات مرور أو بيانات بنكية. وإذا كانت شبكة منزلك، فغيّر كلمة مرور الواي فاي وراجع الأجهزة المتصلة من صفحة الراوتر.",
+                  "Leave this network and use mobile data, and type no passwords or bank details on it. If it is your home network, change the Wi-Fi password and look at the connected devices on the router's page."};
+        f.evidence = sharedEvidence;
+        if (flipped) f.evidence.push_back("Gateway " + gwIp + ": " + prevMac + " -> " + gwMac);
+        if (churnRate >= 2) f.evidence.push_back("Gateway " + gwIp + " MAC changed " + std::to_string(churnRate) + " times in 60 s");
         f.attack = {"T1557.002"};
         out.push_back(std::move(f));
     } else if (flipped) {
         Finding f;
         f.key = "arp-gw-flip";
         f.sev = Sev::Med;
-        f.title = {"تغيّر عنوان الـ MAC الخاص بالراوتر فجأة",
-                   "تغيّر عنوان MAC الخاص بالراوتر فجأة",
-                   "Router MAC address changed unexpectedly"};
-        f.why = {"عنوان الراوتر اتغيّر من غير ما تغيّر شبكة الواي فاي. ممكن يكون الراوتر عمل ريستارت أو بداية محاولة تنصّت.",
-                 "تغيّر عنوان الراوتر دون تغيير شبكة الواي فاي. قد يكون بسبب إعادة تشغيل الراوتر أو بداية محاولة تنصّت.",
-                 "Your gateway's MAC address changed on the same Wi-Fi network. This can happen after a router swap or the start of ARP spoofing."};
-        f.todo = {"لو ما عملتش ريستارت أو ما غيّرتش الراوتر، فعّل «عزل اللابتوب» وافحص الأجهزة المتصلة.",
-                  "إذا لم تُعد تشغيل الراوتر أو تغيّره، ففعّل «عزل الحاسوب» وافحص الأجهزة المتصلة.",
-                  "If you didn't restart or replace your router, enable PC Stealth Mode and inspect connected devices."};
+        f.title = {"عنوان الراوتر (MAC) اتغيّر", "تغيّر عنوان الراوتر (MAC)", "The router's MAC address changed"};
+        f.why = {"غالبًا الراوتر اتغيّر أو عمل ريستارت. ولو محدش لمسه، ممكن تكون بداية محاولة تنصّت.",
+                 "غالبًا استُبدل الراوتر أو أُعيد تشغيله. وإذا لم يلمسه أحد فقد تكون بداية محاولة تنصّت.",
+                 "Usually the router was replaced or restarted. If nobody touched it, it can be the start of an interception attempt."};
+        f.todo = {"لو محدش لمس الراوتر، افصل من الشبكة وادخل تاني، ومتفتحش حساب البنك لحد ما تتأكد.",
+                  "إذا لم يلمس أحد الراوتر، فافصل من الشبكة ثم اتصل بها مجددًا، ولا تفتح حساب البنك حتى تتأكد.",
+                  "If nobody touched the router, leave the network and join again, and don't open your bank until you are sure."};
         f.evidence = {"Gateway " + gwIp + ": " + prevMac + " -> " + gwMac};
+        f.attack = {"T1557.002"};
+        out.push_back(std::move(f));
+    } else if (!sharedEvidence.empty() && !roaming) {
+        Finding f;
+        f.key = "arp-shared";
+        f.sev = Sev::Med;
+        f.title = {"فيه جهاز بيرد بنفس عنوان الراوتر", "يوجد جهاز يرد بعنوان الراوتر نفسه", "Another address answers with the router's MAC"};
+        f.why = {"ده طبيعي لو عندك مقوّي إشارة، أو راوتر ليه أكتر من عنوان. ولو مش عندك، ممكن يكون حد بيمرّر اتصالك من جهازه.",
+                 "هذا طبيعي إذا كان لديك مقوّي إشارة أو راوتر له أكثر من عنوان. وإذا لم يكن لديك، فقد يكون أحد يمرّر اتصالك عبر جهازه.",
+                 "That is normal with a Wi-Fi repeater or a router with more than one address. If you have neither, someone may be passing your connection through their device."};
+        f.todo = {"لو معندكش مقوّي إشارة، افتح صفحة الراوتر وشوف الجهاز صاحب العنوان ده.", "إذا لم يكن لديك مقوّي إشارة، فافتح صفحة الراوتر وابحث عن الجهاز صاحب هذا العنوان.",
+                  "If you have no repeater, open the router's page and see which device has this address."};
+        f.evidence = sharedEvidence;
         f.attack = {"T1557.002"};
         out.push_back(std::move(f));
     }
@@ -301,13 +315,13 @@ std::vector<Finding> checkDhcpAndDns(const DhcpDnsSnapshot& snap) {
         snap.dhcpServerIp != snap.gatewayIp && snap.trustedDhcpIps.count(snap.dhcpServerIp) == 0) {
         Finding f;
         f.key = "rogue-dhcp";
-        f.sev = Sev::High;
-        f.title = {"خادم DHCP مختلف عن الراوتر (احتمال Rogue DHCP)",
-                   "خادم DHCP مختلف عن الراوتر (احتمال Rogue DHCP)",
-                   "DHCP server differs from your default gateway (possible Rogue DHCP)"};
-        f.why = {"العنوان اللي بيوزّع الـ IP على الشبكة (" + snap.dhcpServerIp + ") مش هو الراوتر (" + snap.gatewayIp + "). المهاجمين بيستخدموا ده لتحويل اتصالات البيت لسيرفرهم.",
-                 "الجهاز الذي يوزّع عناوين IP (" + snap.dhcpServerIp + ") يختلف عن الراوتر (" + snap.gatewayIp + "). يستغل المهاجمون ذلك لتحويل حركة الشبكة.",
-                 "The device assigning IP addresses (" + snap.dhcpServerIp + ") is not your gateway (" + snap.gatewayIp + "). Attackers use rogue DHCP to redirect traffic."};
+        f.sev = Sev::Med;
+        f.title = {"اللي بيوزّع العناوين على الشبكة مش الراوتر",
+                   "الجهاز الذي يوزّع العناوين على الشبكة ليس الراوتر",
+                   "Something other than the router hands out addresses on this network"};
+        f.why = {"العنوان اللي بيوزّع الـ IP على الشبكة (" + snap.dhcpServerIp + ") مش هو الراوتر (" + snap.gatewayIp + "). ده طبيعي مع مقوّي إشارة أو شبكة شركة، وفي مرات قليلة بيكون حد بيحوّل الاتصالات عنده.",
+                 "الجهاز الذي يوزّع عناوين IP (" + snap.dhcpServerIp + ") يختلف عن الراوتر (" + snap.gatewayIp + "). وهذا طبيعي مع مقوّي إشارة أو شبكة شركة، ونادرًا ما يكون أحد يحوّل الاتصالات إليه.",
+                 "The device assigning IP addresses (" + snap.dhcpServerIp + ") is not your router (" + snap.gatewayIp + "). That is normal with a repeater or on a company network; rarely, someone is redirecting traffic."};
         f.todo = {"لو معندكش سيرفر DHCP مخصص في البيت (زي Pi-hole)، افحص الأجهزة المتصلة وافصل الجهاز الغريب من الراوتر.",
                   "إذا لم يكن لديك خادم DHCP مخصص (مثل Pi-hole)، فافحص الأجهزة المتصلة واحظر الجهاز الغريب من الراوتر.",
                   "Unless you intentionally run a separate DHCP server (like Pi-hole), inspect connected devices and disconnect the rogue host."};
@@ -323,16 +337,16 @@ std::vector<Finding> checkDhcpAndDns(const DhcpDnsSnapshot& snap) {
     if (!badDns.empty()) {
         Finding f;
         f.key = "dns-hijack";
-        f.sev = Sev::High;
-        f.title = {"تم رصد خادم DNS غير معروف (احتمال خطف DNS)",
-                   "تم رصد خادم DNS غير معروف (احتمال اختطاف DNS)",
-                   "Untrusted external DNS server detected (possible DNS hijack)"};
-        f.why = {"جهازك بيستخدم خادم DNS خارجي غير معروف ومش تبع مزوّد الإنترنت ولا الخدمات الآمنة. ده ممكن يحوّلك لمواقع مزيفة أو إعلانات خبيثة.",
-                 "يستخدم جهازك خادم DNS خارجيًا غير معروف ولا يتبع مزوّد الإنترنت أو الخدمات الموثوقة، مما قد يوجّهك إلى مواقع مزيفة.",
-                 "Your adapter is configured with an unrecognized external DNS server, which can redirect banking and login sites to phishing pages."};
-        f.todo = {"اضغط زر «تفعيل DNS الحماية» أو «مانع الإعلانات AdGuard» بضغطة واحدة لتأمين الـ DNS فوراً.",
-                  "اضغط زر «تفعيل DNS الحماية» أو «مانع الإعلانات AdGuard» بنقرة واحدة لتأمين الـ DNS فورًا.",
-                  "Click Safe DNS (Quad9) or AdGuard DNS below to immediately replace the untrusted DNS server."};
+        f.sev = Sev::Med;
+        f.title = {"الجهاز بيستخدم DNS مش من اللي Horus يعرفهم",
+                   "يستخدم الجهاز خادم DNS لا يعرفه Horus",
+                   "This PC uses a DNS server Horus does not know"};
+        f.why = {"ممكن يكون تبع شركة النت أو شغلك، وده عادي. ولو حد غيره من غير ما تعرف، يقدر يحوّلك لمواقع مزيفة.",
+                 "قد يكون تابعًا لمزوّد الإنترنت أو لجهة عملك، وهذا عادي. وإذا غيّره أحد دون علمك فيمكنه توجيهك إلى مواقع مزيفة.",
+                 "It may belong to your internet provider or your work, which is fine. If someone changed it without you knowing, they can send you to fake sites."};
+        f.todo = {"اسأل شركة النت على العنوان ده. ولو مش بتاعهم، اختار DNS الحماية من نفس الصفحة.",
+                  "اسأل مزوّد الإنترنت عن هذا العنوان. وإذا لم يكن تابعًا له، فاختر DNS الحماية من الصفحة نفسها.",
+                  "Ask your internet provider about this address. If it is not theirs, choose the security DNS on this page."};
         f.evidence = badDns;
         f.attack = {"T1584.002"};
         out.push_back(std::move(f));
