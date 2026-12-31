@@ -293,6 +293,8 @@ jobs:
           Start-Sleep 6
           $lines = @(Get-Content $log -Encoding UTF8 -ErrorAction SilentlyContinue | ForEach-Object { $_ | ConvertFrom-Json })
           $lines | ForEach-Object { Write-Host "$($_.sev) $($_.key) | $($_.title.en)" }
+          # the runner's own network has a router that answers for hundreds of addresses: 1.4.1 called that an attack
+          if ($lines | Where-Object { $_.key -like 'net:arp*' }) { Write-Error "The guard called an ordinary network an attack"; exit 1 }
           if (-not ($lines | Where-Object { $_.key -eq 'autostart:HKCU\Software\Microsoft\Windows\CurrentVersion\Run | HorusGuardTest' -and $_.sev -eq 'high' })) { Write-Error "The guard did not report the new start-up program"; exit 1 }
           if (-not ($lines | Where-Object { $_.key -eq 'camera:C:#Users#runneradmin#AppData#Local#Temp#spycam.exe' -and $_.title.en -like '*spycam.exe' })) { Write-Error "The guard did not report the camera use"; exit 1 }
           if (@($lines | Where-Object { $_.key -like 'autostart:*HorusGuardTest' }).Count -ne 1) { Write-Error "The same change was reported more than once"; exit 1 }

@@ -36,15 +36,42 @@ int main() {
         assert(checkArpMitm(clean, "HomeWiFi", 1005, st).empty());
     }
 
-    // 4. Algorithm 1: ARP Spoofing — duplicate gateway MAC (100% certain Crit)
+    // 4. Spoofing seen happening: the router's address moves to the MAC of another device. Critical, and it stays while it lasts
     {
         ArpWatchState st;
-        std::vector<ArpEntry> spoofed = {
-            {"192.168.1.1", "AA:BB:CC:11:22:33", true, true},
-            {"192.168.1.55", "AA:BB:CC:11:22:33", false, true}
-        };
-        const auto f = checkArpMitm(spoofed, "HomeWiFi", 1000, st);
-        assert(f.size() == 1 && f[0].key == "arp-mitm" && f[0].sev == horus::Sev::Crit);
+        const std::vector<ArpEntry> before = {{"192.168.1.1", "AA:BB:CC:11:22:33", true, true}, {"192.168.1.55", "00:11:22:33:44:55", false, true}};
+        const std::vector<ArpEntry> spoofed = {{"192.168.1.1", "00:11:22:33:44:55", true, true}, {"192.168.1.55", "00:11:22:33:44:55", false, true}};
+        assert(checkArpMitm(before, "HomeWiFi", 1000, st, "10:00:00:00:00:01").empty());
+        auto f = checkArpMitm(spoofed, "HomeWiFi", 1005, st, "10:00:00:00:00:01");
+        assert(f.size() == 1 && f[0].key == "arp-mitm" && f[0].sev == horus::Sev::Crit && f[0].evidence.size() == 2);
+        assert(f[0].todo.eg.find("التخفي") == std::string::npos);   // stealth mode does not stop this attack: do not promise it
+        f = checkArpMitm(spoofed, "HomeWiFi", 1100, st, "10:00:00:00:00:01");
+        assert(f.size() == 1 && f[0].key == "arp-mitm");
+        assert(checkArpMitm(before, "HomeWiFi", 1300, st, "10:00:00:00:00:01").front().key == "arp-gw-flip");   // it went back
+        assert(checkArpMitm(before, "HomeWiFi", 1305, st, "10:00:00:00:00:01").empty());
+    }
+
+    // 4b. Sharing from the start is a question, not an attack; a router that answers for everyone is nothing (1.4.1 cried wolf)
+    {
+        ArpWatchState st;
+        std::vector<ArpEntry> t = {{"192.168.1.1", "AA:BB:CC:11:22:33", true, true}, {"192.168.1.55", "AA:BB:CC:11:22:33", false, true}};
+        auto f = checkArpMitm(t, "HomeWiFi", 1000, st);
+        assert(f.size() == 1 && f[0].key == "arp-shared" && f[0].sev == horus::Sev::Med && f[0].evidence.size() == 1);
+        for (int i = 2; i < 250; ++i) t.push_back({"10.1.0." + std::to_string(i), "AA:BB:CC:11:22:33", false, true});
+        assert(checkArpMitm(t, "HomeWiFi", 1005, st).empty());
+        ArpWatchState fresh;
+        assert(checkArpMitm(t, "", 1000, fresh).empty() && checkArpMitm(t, "", 1005, fresh).empty());
+    }
+
+    // 4c. Walking to a repeater: the access point changes, and the router then answers with the repeater's MAC. Not an attack
+    {
+        ArpWatchState st;
+        const std::vector<ArpEntry> router = {{"192.168.1.1", "AA:BB:CC:11:22:33", true, true}, {"192.168.1.2", "CC:2D:21:00:00:09", false, true}};
+        const std::vector<ArpEntry> repeater = {{"192.168.1.1", "CC:2D:21:00:00:09", true, true}, {"192.168.1.2", "CC:2D:21:00:00:09", false, true}};
+        assert(checkArpMitm(router, "HomeWiFi", 1000, st, "10:00:00:00:00:01").empty());
+        assert(checkArpMitm(router, "HomeWiFi", 1005, st, "20:00:00:00:00:02").empty());
+        for (const auto& f : checkArpMitm(repeater, "HomeWiFi", 1030, st, "20:00:00:00:00:02")) assert(f.sev != horus::Sev::Crit);
+        for (const auto& f : checkArpMitm(repeater, "HomeWiFi", 1400, st, "20:00:00:00:00:02")) assert(f.key == "arp-shared");
     }
 
     // 5. Algorithm 1: ARP Spoofing — gateway MAC churn >= 2 within 60s
@@ -82,6 +109,7 @@ int main() {
         const auto f = checkDhcpAndDns(bad);
         assert(f.size() == 2);
         assert(f[0].key == "rogue-dhcp" && f[1].key == "dns-hijack");
+        assert(f[0].sev == horus::Sev::Med && f[1].sev == horus::Sev::Med);   // possible, not certain: no red alarm
     }
 
     // 9. Algorithm 4: Zero-Panic Device Classifier
