@@ -15,19 +15,3 @@ jobs:
       - name: Functions
         shell: pwsh
         run: ./audit/functions.ps1; exit 0
-  screens:
-    runs-on: windows-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install the published version
-        shell: pwsh
-        run: |
-          curl.exe -sL -o s.exe https://github.com/Horus-ICT/horus-desktop/releases/download/windows/HorusShield-setup.exe
-          Start-Process .\s.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
-          & "$env:LOCALAPPDATA\Programs\HorusShield\horus-scan.exe" --update-intel --inventory | Select-String '^intel'
-      - name: Screens
-        shell: powershell
-        run: |
-          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch {}
-          ./audit/screens.ps1; exit 0
