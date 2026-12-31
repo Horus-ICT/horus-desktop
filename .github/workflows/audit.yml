@@ -12,7 +12,7 @@ jobs:
         shell: pwsh
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          gh run download 53020514310 -n HorusShield-setup -R Horus-ICT/horus-desktop
+          gh run download 53024592880 -n HorusShield-setup -R Horus-ICT/horus-desktop
           Write-Host (Get-FileHash HorusShield-setup.exe).Hash; Start-Process .\HorusShield-setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
           if (-not (Test-Path "$env:LOCALAPPDATA\Programs\HorusShield\horus-scan.exe")) { exit 1 }
           & "$env:LOCALAPPDATA\Programs\HorusShield\horus-scan.exe" --update-intel --inventory | Select-String '^intel'
