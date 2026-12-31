@@ -46,10 +46,18 @@ std::string exeFromCommand(const std::string& commandIn, const std::string& syst
     return p;
 }
 
+bool isOwnProgram(const std::string& path, const std::string& running) {
+    const std::string p = lower(path), r = lower(running);
+    const auto a = p.find_last_of('\\'), b = r.find_last_of('\\');
+    if (a == std::string::npos || b == std::string::npos || p.substr(0, a) != r.substr(0, b)) return false;
+    auto ours = [](const std::string& n) { return n == "horusshield.exe" || n == "horus-scan.exe" || n == "horus-guard.exe"; };
+    return ours(p.substr(a + 1)) && ours(r.substr(b + 1));
+}
+
 std::string judge(const FileInfo& f) {
     if (f.path.empty()) return "none";
     if (!f.exists) return "missing";
-    if (f.signature == "Valid") return "ok";
+    if (f.signature == "Valid" || f.own) return "ok";
     const std::string l = lower(f.path);
     if (contains(l, "\\windowsapps\\")) return "ok";
     auto ends = [&](const char* e) { const std::string s(e); return l.size() >= s.size() && l.compare(l.size() - s.size(), s.size(), s) == 0; };

@@ -23,6 +23,9 @@ struct ArpWatchState {
     std::string lastGatewayIp;
     std::string lastGatewayMac;
     std::vector<uint64_t> flipTimestamps;   // epoch seconds within 60s window
+    std::string lastBssid;                  // the Wi-Fi access point, to know a walk to a repeater from an attack
+    uint64_t roamedAt = 0;                  // when it last changed
+    std::string takenBy;                    // the router's address moved to this MAC while another device was holding it
 };
 
 struct WifiPin {
@@ -73,11 +76,18 @@ int radioDelta(const std::string& bssidA, const std::string& bssidB);
 /** True if the IPv4 address is a private LAN IP, well-known safe public resolver, or major Egyptian ISP DNS. */
 bool isTrustedDns(const std::string& ip);
 
-/** Algorithm 1: Detects active ARP Spoofing / MITM (duplicate gateway MAC or gateway MAC churn >= 2 in 60s). */
+/**
+ * Algorithm 1: ARP spoofing. Critical only when it is seen happening: the router's address moves, on the same access point, to
+ * the MAC of one or two other devices, or moves twice in a minute. One or two devices that share the router's MAC from the
+ * start are "arp-shared" (medium: usually a repeater or the router's second address). Three or more are a network whose router
+ * answers for everyone (cloud and company networks, some repeaters): nothing. [bssid] is the Wi-Fi access point, empty on a cable;
+ * a change of MAC within two minutes of a change of access point is a walk to a repeater, not an attack.
+ */
 std::vector<Finding> checkArpMitm(const std::vector<ArpEntry>& table,
                                   const std::string& ssid,
                                   uint64_t nowSec,
-                                  ArpWatchState& state);
+                                  ArpWatchState& state,
+                                  const std::string& bssid = {});
 
 /** Algorithm 2: Mesh-aware Evil Twin & encryption downgrade scoring (suppresses dual-band/mesh roams with delta <= 16). */
 EvilTwinResult checkEvilTwin(const WifiPin& baseline, const WifiCurrent& current);

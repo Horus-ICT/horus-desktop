@@ -678,7 +678,7 @@ namespace winrt::HorusShield::implementation
 
         std::vector<horus::Finding> allFindings;
         // Algorithm 1: ARP Spoofing / MITM
-        auto arpF = horus::netguard::checkArpMitm(arp, wifi.ssid, GetTickCount64() / 1000, m_arpState);
+        auto arpF = horus::netguard::checkArpMitm(arp, wifi.ssid, GetTickCount64() / 1000, m_arpState, wifi.bssid);
         allFindings.insert(allFindings.end(), arpF.begin(), arpF.end());
 
         // Algorithm 2: Mesh-Aware Evil Twin & Encryption Downgrade (pinned per SSID in wifi_pins.json)
@@ -1477,19 +1477,24 @@ namespace winrt::HorusShield::implementation
         VaultSnapBtn().IsEnabled(false);
         RescueBusy().IsActive(true);
         auto self = get_strong();
-        RunScanner(L"--vault-snapshot", [self](int) {
+        RunScanner(L"--vault-snapshot", [self](int code) {
             using namespace horus::ui;
             self->VaultSnapBtn().IsEnabled(true);
             self->RescueBusy().IsActive(false);
-            int saved = 0;
+            int saved = 0, damaged = 0;
             try
             {
                 const auto raw = slurp(appDir() / L"vault_status.json");
-                if (!raw.empty()) saved = nlohmann::json::parse(raw).value("saved", 0);
+                const auto j = nlohmann::json::parse(raw);
+                saved = j.value("saved", 0);
+                damaged = j.value("damaged", 0);
             }
             catch (...) {}
-            self->RescueResult().Foreground(resBrush(L"HorusFaienceBrush"));
-            self->RescueResult().Text(std::wstring(T(self->m_lang, S_VaultSnapDone)) + std::to_wstring(saved));
+            const bool ok = code == 0 && saved > 0;
+            std::wstring text = ok ? std::wstring(T(self->m_lang, S_VaultSnapDone)) + std::to_wstring(saved) : std::wstring(T(self->m_lang, S_VaultSnapFail));
+            if (damaged > 0) text += L"\n" + std::wstring(T(self->m_lang, S_VaultSnapDamaged)) + std::to_wstring(damaged);
+            self->RescueResult().Foreground(ok && damaged == 0 ? resBrush(L"HorusFaienceBrush") : resBrush(L"HorusCarnelianBrush"));
+            self->RescueResult().Text(text);
         });
     }
 

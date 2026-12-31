@@ -293,6 +293,8 @@ jobs:
           Start-Sleep 6
           $lines = @(Get-Content $log -Encoding UTF8 -ErrorAction SilentlyContinue | ForEach-Object { $_ | ConvertFrom-Json })
           $lines | ForEach-Object { Write-Host "$($_.sev) $($_.key) | $($_.title.en)" }
+          # the runner's own network has a router that answers for hundreds of addresses: 1.4.1 called that an attack
+          if ($lines | Where-Object { $_.key -like 'net:arp*' }) { Write-Error "The guard called an ordinary network an attack"; exit 1 }
           if (-not ($lines | Where-Object { $_.key -eq 'autostart:HKCU\Software\Microsoft\Windows\CurrentVersion\Run | HorusGuardTest' -and $_.sev -eq 'high' })) { Write-Error "The guard did not report the new start-up program"; exit 1 }
           if (-not ($lines | Where-Object { $_.key -eq 'camera:C:#Users#runneradmin#AppData#Local#Temp#spycam.exe' -and $_.title.en -like '*spycam.exe' })) { Write-Error "The guard did not report the camera use"; exit 1 }
           if (@($lines | Where-Object { $_.key -like 'autostart:*HorusGuardTest' }).Count -ne 1) { Write-Error "The same change was reported more than once"; exit 1 }
@@ -363,6 +365,50 @@ jobs:
           if ((Get-Item 'HKLM:\SOFTWARE\HorusShield\DnsBefore').ValueCount -ne 0) { Write-Error "Something is still remembered"; exit 1 }
           if ($orig) { Set-DnsClientServerAddress -InterfaceIndex $if -ServerAddresses ($orig -split ',') } else { Set-DnsClientServerAddress -InterfaceIndex $if -ResetServerAddresses }
           Resolve-DnsName github.com -ErrorAction SilentlyContinue | Select-Object -First 1 | Out-Host
+      # the small copy on Windows: a file inside a folder is saved, then ruined, then saved again twice; the good one must come back
+      - name: Small copy (horus-scan --vault-snapshot, --vault-restore)
+        shell: pwsh
+        run: |
+          $exe = "build/Release/horus-scan.exe"
+          $docs = [Environment]::GetFolderPath('MyDocuments'); $f = Join-Path $docs 'horus-copy\عقد\عقد الشقة.txt'
+          New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null
+          Set-Content -LiteralPath $f ('بنود العقد رقم 7. ' * 60) -Encoding utf8; $good = (Get-FileHash -LiteralPath $f).Hash
+          $s = (& $exe --vault-snapshot) | ConvertFrom-Json; Write-Host ($s | ConvertTo-Json -Compress)
+          if (-not $s.ok -or $s.added -lt 1) { Write-Error "Nothing was saved"; exit 1 }
+          $n = [byte[]]::new(4000); [Random]::new(5).NextBytes($n); [IO.File]::WriteAllBytes($f, $n)
+          $null = & $exe --vault-snapshot; $s = (& $exe --vault-snapshot) | ConvertFrom-Json; Write-Host ($s | ConvertTo-Json -Compress)
+          if ($s.damaged -lt 1 -or $s.added -ne 0) { Write-Error "A ruined file was saved over the good one"; exit 1 }
+          $b = (& $exe --vault-restore) | ConvertFrom-Json; Write-Host ($b | ConvertTo-Json -Compress)
+          $back = Join-Path $b.dir (Join-Path (Split-Path $docs -Leaf) 'horus-copy\عقد\عقد الشقة.txt')
+          if (-not (Test-Path -LiteralPath $back) -or (Get-FileHash -LiteralPath $back).Hash -ne $good) { Write-Error "The good file did not come back"; exit 1 }
+          $null = & $exe --vault-snapshot   # the restored files on the Desktop are not copied into the copy
+          if ((((& $exe --vault-snapshot) | ConvertFrom-Json).saved) -ne $s.saved) { Write-Error "Horus copied its own restored files"; exit 1 }
+          Remove-Item -Recurse -Force (Join-Path $docs 'horus-copy'), (Split-Path $b.dir), "$env:LOCALAPPDATA\HorusShield\RollbackVault"
+      # who is on the internet now: it ended in a crash on every PC before 1.4.2. It must answer three times, and list a listening
+      # program of ours by name. Then the scanner, run from a user folder as installed, must not accuse itself, while a copy of
+      # an unsigned program with Horus's name somewhere else is still reported
+      - name: Live connections, and Horus does not accuse itself (horus-scan --net-live, scan)
+        shell: pwsh
+        run: |
+          $l = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Any, 47123); $l.Start()
+          foreach ($i in 1..3) {
+            $o = (& build/Release/horus-scan.exe --net-live) -join "`n"
+            if ($LASTEXITCODE -ne 0) { Write-Error ("--net-live ended with 0x{0:X8}" -f $LASTEXITCODE); exit 1 }
+          }
+          $l.Stop(); $j = $o | ConvertFrom-Json
+          Write-Host $o.Substring(0, [Math]::Min(600, $o.Length))
+          if ($o -notmatch '47123') { Write-Error "The listening port was not listed"; exit 1 }
+          $d = "$env:LOCALAPPDATA\Programs\HorusSelfTest"; New-Item -ItemType Directory -Force $d | Out-Null
+          Copy-Item build/Release/horus-scan.exe, build/Release/horus-guard.exe $d
+          $fake = "$env:APPDATA\horus-self-test"; New-Item -ItemType Directory -Force $fake | Out-Null
+          Copy-Item build/Release/horus-test-sleeper.exe "$fake\horus-guard.exe"
+          $p = Start-Process "$d\horus-guard.exe" -PassThru; $q = Start-Process "$fake\horus-guard.exe" -ArgumentList '60' -PassThru; Start-Sleep 2
+          $r = ((& "$d\horus-scan.exe" --no-save) -join "`n") | ConvertFrom-Json
+          Stop-Process $p, $q -Force -ErrorAction SilentlyContinue
+          $all = $r.findings | ConvertTo-Json -Depth 8
+          if ($r.findings | Where-Object { $_.key -like "proc:*HorusSelfTest*" }) { Write-Error "Horus reported itself"; exit 1 }
+          if (-not ($r.findings | Where-Object { $_.key -like "proc:*horus-self-test\horus-guard.exe" })) { Write-Error "An unsigned program with Horus's name was not reported"; exit 1 }
+          Remove-Item -Recurse -Force $d, $fake
           exit 0
       # self-update: latest.json is read from GitHub; nothing is downloaded or installed while no signer is pinned
       - name: Update check (horus-scan --check-update)
