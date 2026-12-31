@@ -678,7 +678,7 @@ namespace winrt::HorusShield::implementation
 
         std::vector<horus::Finding> allFindings;
         // Algorithm 1: ARP Spoofing / MITM
-        auto arpF = horus::netguard::checkArpMitm(arp, wifi.ssid, GetTickCount64() / 1000, m_arpState);
+        auto arpF = horus::netguard::checkArpMitm(arp, wifi.ssid, GetTickCount64() / 1000, m_arpState, wifi.bssid);
         allFindings.insert(allFindings.end(), arpF.begin(), arpF.end());
 
         // Algorithm 2: Mesh-Aware Evil Twin & Encryption Downgrade (pinned per SSID in wifi_pins.json)

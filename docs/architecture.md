@@ -47,6 +47,8 @@ or the computer is sent (only the user agent `HorusShield-Windows`). The pack an
 `%LOCALAPPDATA%\HorusShield\intel`. Each report is kept in `%LOCALAPPDATA%\HorusShield\reports` (the newest 12, for the previous score); the allow list the person writes is `%LOCALAPPDATA%\HorusShield\allowlist.json`. Both stay on the computer.
 
 ## Tests
+- `tests/test_netguard.cpp`: interception (ARP spoofing) is critical only when it is seen happening: the router's address moves to the MAC of one or two other devices on the same access point, or moves twice in a minute. Sharing from the start is a medium question on the network page and never a notification; a router that answers for three or more addresses, and a walk to a repeater, give no alarm. An unknown DNS server or a DHCP server other than the router is medium, worded as possible. CI's guard run must stay quiet on the runner's own network.
+- Horus's own three programs are not called unsigned, only in the folder the running one is in (`isOwnProgram`); the same names elsewhere, and a known malware hash, still are. CI checks both, and that `--net-live` answers three times without a crash.
 - `tests/test_core.cpp`: command-line parsing, writable folders, v0.7's judgement, autostart and remote-tool findings, JSON.
 - CI scans a fresh `windows-latest` runner: at least 5 items must be read, and no program under `C:\Windows\` may be flagged.
 - CI plants two harmless tasks shaped like malware persistence (an encoded PowerShell that only prints a word, a VBS from Temp that does not exist; never triggered) and the scan must read both and flag both as high; they are removed afterwards.
