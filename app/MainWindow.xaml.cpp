@@ -798,12 +798,12 @@ namespace winrt::HorusShield::implementation
                     self->m_stealthOn = target;
                     self->StealthModeButton().Content(box_value(T(self->m_lang, target ? S_StealthOffBtn : S_StealthOnBtn)));
                     self->StealthModeStatus().Text(T(self->m_lang, target ? S_StealthActive : S_StealthInactive));
-                    self->StealthModeStatus().Foreground(target ? self->resBrush(L"HorusFaienceBrush") : self->resBrush(L"HorusMutedBrush"));
+                    self->StealthModeStatus().Foreground(target ? resBrush(L"HorusFaienceBrush") : resBrush(L"HorusMutedBrush"));
                 }
                 else
                 {
                     self->StealthModeStatus().Text(T(self->m_lang, S_StealthFail));
-                    self->StealthModeStatus().Foreground(self->resBrush(L"HorusCarnelianBrush"));
+                    self->StealthModeStatus().Foreground(resBrush(L"HorusCarnelianBrush"));
                 }
             });
         }).detach();
@@ -896,7 +896,7 @@ namespace winrt::HorusShield::implementation
                     const bool ok = horus::win::netguard::deleteUpnpPortMapping(proto, extPort, &err);
                     self->DispatcherQueue().TryEnqueue([self, ok]() {
                         self->UpnpStatus().Text(T(self->m_lang, ok ? S_UpnpDeleted : S_UpnpDeleteFail));
-                        self->UpnpStatus().Foreground(ok ? self->resBrush(L"HorusFaienceBrush") : self->resBrush(L"HorusCarnelianBrush"));
+                        self->UpnpStatus().Foreground(ok ? resBrush(L"HorusFaienceBrush") : resBrush(L"HorusCarnelianBrush"));
                         if (ok) self->OnUpnpScan(nullptr, nullptr);
                     });
                 }).detach();
