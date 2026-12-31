@@ -384,6 +384,14 @@ jobs:
           $n = J @('--harden', 'disable-defender')
           if ($n.ok) { Write-Error "An unknown action was accepted"; exit 1 }
           exit 0
+      # self-update: latest.json is read from GitHub; nothing is downloaded or installed while no signer is pinned
+      - name: Update check (horus-scan --check-update)
+        shell: pwsh
+        run: |
+          $u = (& build/Release/horus-scan.exe --check-update) | ConvertFrom-Json
+          $expected = ([regex]::Match((Get-Content -Raw core/include/horus/update.h), 'kVersion\s*=\s*"([^"]+)"')).Groups[1].Value
+          Write-Host "update: current=$($u.current) expected=$expected available=$($u.available) installable=$($u.installable) $($u.why) $($u.reason)"
+          if ($u.current -ne $expected -or $u.installable) { Write-Error "An update would be installed without a pinned signer or version mismatch"; exit 1 }
       # Horus's DNS choices on a real adapter: servers set by hand come back when it is switched off, through two choices in a row;
       # automatic comes back as automatic; a change the person made since is left alone
       - name: DNS choices and putting back (horus-scan --set-dns)
@@ -455,14 +463,6 @@ jobs:
           if (-not ($r.findings | Where-Object { $_.key -like "proc:*horus-self-test\horus-guard.exe" })) { Write-Error "An unsigned program with Horus's name was not reported"; exit 1 }
           Remove-Item -Recurse -Force $d, $fake
           exit 0
-      # self-update: latest.json is read from GitHub; nothing is downloaded or installed while no signer is pinned
-      - name: Update check (horus-scan --check-update)
-        shell: pwsh
-        run: |
-          $u = (& build/Release/horus-scan.exe --check-update) | ConvertFrom-Json
-          $expected = ([regex]::Match((Get-Content -Raw core/include/horus/update.h), 'kVersion\s*=\s*"([^"]+)"')).Groups[1].Value
-          Write-Host "update: current=$($u.current) expected=$expected available=$($u.available) installable=$($u.installable) $($u.why) $($u.reason)"
-          if ($u.current -ne $expected -or $u.installable) { Write-Error "An update would be installed without a pinned signer or version mismatch"; exit 1 }
       - name: Plant test tasks
         shell: pwsh
         run: |
