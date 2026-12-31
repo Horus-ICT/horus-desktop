@@ -1,18 +1,26 @@
-name: Audit the published app
-on: { push: { branches: ['audit-1.4.1'] } }
-permissions: { contents: read }
+name: Audit 1.4.2 before it is published
+on: { push: { branches: ['audit-1.4.2'] } }
+permissions: { contents: read, actions: read }
 jobs:
-  functions:
-    strategy: { fail-fast: false, matrix: { os: [windows-latest, windows-11-arm] } }
+  audit:
+    strategy: { fail-fast: false, matrix: { os: [windows-latest, windows-11-arm], part: [functions, screens] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install the published version
+      - name: Install the build made from all four fixes
         shell: pwsh
+        env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          curl.exe -sL -o s.exe https://github.com/Horus-ICT/horus-desktop/releases/download/windows/HorusShield-setup.exe
-          Write-Host (Get-FileHash s.exe).Hash; Start-Process .\s.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait; Get-ChildItem "$env:LOCALAPPDATA\Programs\HorusShield" -Filter *.exe | Select-Object Name, Length
+          gh run download 53020514310 -n HorusShield-setup -R Horus-ICT/horus-desktop
+          Write-Host (Get-FileHash HorusShield-setup.exe).Hash; Start-Process .\HorusShield-setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          if (-not (Test-Path "$env:LOCALAPPDATA\Programs\HorusShield\horus-scan.exe")) { exit 1 }
+          & "$env:LOCALAPPDATA\Programs\HorusShield\horus-scan.exe" --update-intel --inventory | Select-String '^intel'
       - name: Functions
+        if: matrix.part == 'functions'
         shell: pwsh
         run: ./audit/functions.ps1; exit 0
+      - name: Screens
+        if: matrix.part == 'screens'
+        shell: powershell
+        run: ./audit/screens.ps1; exit 0
