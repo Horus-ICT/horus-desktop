@@ -109,6 +109,7 @@ namespace winrt::HorusShield::implementation
         void RenderAvScan();
         void RenderBehavior();
         void RenderQuarantine();
+        bool PressedTwice(Windows::Foundation::IInspectable const& sender, int ask);
         void ScanFilePath(std::wstring const& path);
         void ApplyDnsPreset(std::wstring preset);
         void ApplyHardeningAction(std::wstring action);
