@@ -88,6 +88,11 @@ namespace winrt::HorusShield::implementation
         void OnVaultRestore(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnRescueId(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnBehaviorScan(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnAdBlockOn(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnAdBlockFamily(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnAdBlockOff(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnDataLeakScan(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnQuarantineRefresh(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
 
     private:
         void StartScan(bool elevated);
@@ -103,6 +108,8 @@ namespace winrt::HorusShield::implementation
         void RenderPosture();
         void RenderAvScan();
         void RenderBehavior();
+        void RenderQuarantine();
+        void ScanFilePath(std::wstring const& path);
         void ApplyDnsPreset(std::wstring preset);
         void ApplyHardeningAction(std::wstring action);
         void LoadTrustedDevices();

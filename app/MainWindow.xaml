@@ -40,7 +40,7 @@
                         </Viewbox>
                         <StackPanel Spacing="1" VerticalAlignment="Center">
                             <TextBlock x:Name="AppTitle" FontSize="20" FontWeight="Bold" Foreground="{StaticResource HorusGoldBrush}" />
-                            <TextBlock x:Name="SidebarVersionText" Text="v1.1.0" FontSize="11" Foreground="{StaticResource HorusMutedBrush}" />
+                            <TextBlock x:Name="SidebarVersionText" Text="v1.2.0" FontSize="11" Foreground="{StaticResource HorusMutedBrush}" />
                         </StackPanel>
                     </StackPanel>
 
@@ -294,6 +294,54 @@
                                 </Grid>
                                 <TextBlock x:Name="FileScanResult" FontSize="12.5" TextWrapping="Wrap" Foreground="{StaticResource HorusText2Brush}" IsTextSelectionEnabled="True" AutomationProperties.AutomationId="FileScanResult" />
                                 <StackPanel x:Name="AvHitsList" Spacing="6" AutomationProperties.AutomationId="AvHitsList" />
+                                <Rectangle Height="1" Fill="{StaticResource HorusBorderBrush}" Opacity="0.6" Margin="0,4,0,2" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="QuarantineTitle" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource HorusGoldBrush}" VerticalAlignment="Center" />
+                                    <Button x:Name="QuarantineRefreshBtn" Grid.Column="1" Click="OnQuarantineRefresh" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="10,4" FontSize="11.5" AutomationProperties.AutomationId="QuarantineRefreshBtn" />
+                                </Grid>
+                                <TextBlock x:Name="QuarantineStatus" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource HorusMutedBrush}" AutomationProperties.AutomationId="QuarantineStatus" />
+                                <StackPanel x:Name="QuarantineList" Spacing="6" AutomationProperties.AutomationId="QuarantineList" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Module 1B: System-Wide Ad & Tracker Blocker (AdGuard DNS) -->
+                        <Border Background="{StaticResource HorusSurfaceBrush}" BorderBrush="{StaticResource HorusBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="18">
+                            <StackPanel Spacing="10">
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <FontIcon Glyph="&#xE72E;" FontSize="16" Foreground="{StaticResource HorusFaienceBrush}" />
+                                    <TextBlock x:Name="AdBlockTitle" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource HorusGoldBrush}" />
+                                </StackPanel>
+                                <TextBlock x:Name="AdBlockSub" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource HorusMutedBrush}" />
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Button x:Name="AdBlockOnBtn" Grid.Column="0" Click="OnAdBlockOn" Style="{StaticResource PrimaryGoldButtonStyle}" HorizontalAlignment="Stretch" Padding="10,8" FontSize="12" AutomationProperties.AutomationId="AdBlockOnBtn" />
+                                    <Button x:Name="AdBlockFamilyBtn" Grid.Column="1" Click="OnAdBlockFamily" Style="{StaticResource SecondaryLapisButtonStyle}" HorizontalAlignment="Stretch" Padding="10,8" FontSize="12" AutomationProperties.AutomationId="AdBlockFamilyBtn" />
+                                    <Button x:Name="AdBlockOffBtn" Grid.Column="2" Click="OnAdBlockOff" Style="{StaticResource SecondaryLapisButtonStyle}" HorizontalAlignment="Stretch" Padding="10,8" FontSize="12" AutomationProperties.AutomationId="AdBlockOffBtn" />
+                                </Grid>
+                                <TextBlock x:Name="AdBlockStatus" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource HorusFaienceBrush}" AutomationProperties.AutomationId="AdBlockStatus" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Module 1C: PC Security, Data-Leak & Safe Banking Audit -->
+                        <Border Background="{StaticResource HorusSurfaceBrush}" BorderBrush="{StaticResource HorusBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="18">
+                            <StackPanel Spacing="10">
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <FontIcon Glyph="&#xE8C7;" FontSize="16" Foreground="{StaticResource HorusGoldBrush}" />
+                                    <TextBlock x:Name="DataLeakTitle" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource HorusGoldBrush}" />
+                                    <ProgressRing x:Name="DataLeakBusy" IsActive="False" Width="18" Height="18" Foreground="{StaticResource HorusFaienceBrush}" />
+                                </StackPanel>
+                                <TextBlock x:Name="DataLeakSub" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource HorusMutedBrush}" />
+                                <Button x:Name="DataLeakScanBtn" Click="OnDataLeakScan" Style="{StaticResource PrimaryGoldButtonStyle}" Padding="16,8" FontSize="12" AutomationProperties.AutomationId="DataLeakScanBtn" />
+                                <TextBlock x:Name="DataLeakStatus" FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{StaticResource HorusText2Brush}" AutomationProperties.AutomationId="DataLeakStatus" />
+                                <StackPanel x:Name="DataLeakList" Spacing="6" AutomationProperties.AutomationId="DataLeakList" />
                             </StackPanel>
                         </Border>
 

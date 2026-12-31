@@ -49,6 +49,9 @@ enum S {
     S_BehTitle, S_BehScanBtn, S_BehClean, S_BehFlagged, S_BehFreezeBtn, S_BehResumeBtn, S_BehFrozen,
     S_TabShield, S_ShieldPageTitle, S_ShieldPageSub, S_SidebarGuardOn, S_SidebarGuardOff,
     S_TileAvTitle, S_TileAvSub, S_TilePostureTitle, S_TilePostureSub, S_TileBehTitle, S_TileBehSub, S_TileRescueTitle, S_TileRescueSub,
+    S_AdBlockTitle, S_AdBlockSub, S_AdBlockOnBtn, S_AdBlockFamBtn, S_AdBlockOffBtn, S_AdBlockOk, S_AdBlockFail,
+    S_DataLeakTitle, S_DataLeakSub, S_DataLeakBtn, S_DataLeakClean, S_DataLeakFound,
+    S_QuarTitle, S_QuarEmpty, S_QuarRestoreBtn, S_QuarShredBtn, S_QuarRestored, S_QuarShredded,
     S_Count
 };
 
@@ -329,6 +332,30 @@ inline const wchar_t* const kStrings[S_Count][3] = {
     /* S_TileBehSub */ {L"تعلّم محلي + تجميد فوري", L"تعلّم محلي وتجميد آمن", L"Local baseline & safe freeze"},
     /* S_TileRescueTitle */ {L"خزينة الفدية", L"خزينة الفدية", L"Ransomware Vault"},
     /* S_TileRescueSub */ {L"استرجاع الملفات وفك التشفير", L"استعادة الملفات وفك التشفير", L"Rollback snapshot & decryptor"},
+    /* S_AdBlockTitle */ {L"مانع الإعلانات والتتبع على مستوى الويندوز", L"مانع الإعلانات والتتبع على مستوى النظام", L"System-Wide Ad & Tracker Blocker"},
+    /* S_AdBlockSub */ {L"يمنع الإعلانات المزعجة والمنبثقات الخبيثة والمتتبعات في Chrome وEdge وFirefox وكل البرامج بدون إضافات وبدون بطء (عبر AdGuard DNS).",
+                        L"يمنع الإعلانات المزعجة والنوافذ الخبيثة والمتتبعات في جميع المتصفحات والتطبيقات دون إضافات أو بطء (عبر AdGuard DNS).",
+                        L"Blocks intrusive ads, malvertising pop-ups and trackers across Chrome, Edge, Firefox and all Windows apps with zero extensions (AdGuard DNS)."},
+    /* S_AdBlockOnBtn */ {L"فعّل مانع الإعلانات", L"تفعيل مانع الإعلانات", L"Block Ads & Trackers"},
+    /* S_AdBlockFamBtn */ {L"مانع الإعلانات + حماية العائلة", L"مانع الإعلانات + حماية العائلة", L"Block Ads + Family Safe"},
+    /* S_AdBlockOffBtn */ {L"إيقاف (DNS افتراضي)", L"إيقاف (DNS افتراضي)", L"Off (Default DNS)"},
+    /* S_AdBlockOk */ {L"تم تفعيل إعداد مانع الإعلانات على شبكة الجهاز بنجاح.", L"تم تطبيق إعداد مانع الإعلانات على شبكة الجهاز بنجاح.", L"Ad & Tracker Blocker DNS applied cleanly."},
+    /* S_AdBlockFail */ {L"محتاج موافقة صلاحيات Administrator عشان يغيّر إعدادات الشبكة.", L"يلزم قبول صلاحيات المسؤول لتعديل إعدادات الشبكة.", L"Administrator approval is needed to update adapter DNS."},
+    /* S_DataLeakTitle */ {L"فحص تسريب البيانات ووضع البنك الآمن", L"فحص تسريب البيانات ووضع البنك الآمن", L"Data-Leak Audit & Safe Banking Check"},
+    /* S_DataLeakSub */ {L"يتأكد من سلامة ملف hosts، عدم وجود Proxy أو PAC خبيث، عدم تشغيل برامج تحكم عن بُعد (AnyDesk/TeamViewer)، وفحص إضافات المتصفحات الخطرة.",
+                         L"يتحقق من سلامة ملف hosts، وخلو الجهاز من Proxy/PAC وبرامج التحكم عن بُعد النشطة وإضافات المتصفحات عالية الخطورة.",
+                         L"Verifies Windows hosts integrity, checks for Proxy/PAC hijacks, active remote-access tools (AnyDesk/TeamViewer), and risky Chrome/Edge extensions."},
+    /* S_DataLeakBtn */ {L"افحص تسريب البيانات والبنك الآمن", L"افحص تسريب البيانات والبنك الآمن", L"Run Data-Leak & Safe Banking Check"},
+    /* S_DataLeakClean */ {L"كل الفحوصات سليمة (4/4): مفيش تلاعب في hosts ولا Proxy ولا برامج تحكم عن بُعد ولا إضافات متصفح خطرة.",
+                           L"اجتاز الجهاز جميع الفحوصات (4/4): لا تلاعب في hosts ولا Proxy ولا برامج تحكم عن بُعد ولا إضافات متصفح خطرة.",
+                           L"All 4/4 checks passed: clean hosts file, no Proxy/PAC hijack, no active remote-access tools, and no risky browser extensions."},
+    /* S_DataLeakFound */ {L"انتبه — لقينا ملاحظات محتاجة مراجعة قبل فتح البنك: ", L"تنبيه — تم رصد ملاحظات تستحق المراجعة قبل فتح البنك: ", L"Attention — issues found to review before banking: "},
+    /* S_QuarTitle */ {L"مدير الحجر الصحي (الملفات المعزولة)", L"مدير الحجر الصحي (الملفات المعزولة)", L"Quarantine Manager (Isolated Files)"},
+    /* S_QuarEmpty */ {L"الحجر الصحي فاضي — مفيش ملفات معزولة حاليًا.", L"الحجر الصحي فارغ — لا توجد ملفات معزولة حاليًا.", L"Quarantine is empty — no isolated files."},
+    /* S_QuarRestoreBtn */ {L"استرجاع", L"استعادة", L"Restore"},
+    /* S_QuarShredBtn */ {L"حذف نهائي آمن", L"حذف نهائي آمن", L"Secure Delete"},
+    /* S_QuarRestored */ {L"تم استرجاع الملف بأمان.", L"تمت استعادة الملف بأمان.", L"File restored cleanly."},
+    /* S_QuarShredded */ {L"تم مسح الملف نهائيًا بشكل آمن.", L"تم حذف الملف نهائيًا بشكل آمن.", L"File securely shredded and removed."},
 };
 
 inline const wchar_t* T(Lang l, S s) { return kStrings[s][l]; }

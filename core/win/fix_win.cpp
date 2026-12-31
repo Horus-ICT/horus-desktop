@@ -250,6 +250,8 @@ FixResult setSafeDns(const std::string& preset) {
     bool dhcp = false;
     if (preset == "family") { p1 = L"1.1.1.3"; p2 = L"1.0.0.3"; }
     else if (preset == "security") { p1 = L"9.9.9.9"; p2 = L"149.112.112.112"; }
+    else if (preset == "adblock") { p1 = L"94.140.14.14"; p2 = L"94.140.15.15"; }
+    else if (preset == "adblock-family") { p1 = L"94.140.14.15"; p2 = L"94.140.15.16"; }
     else if (preset == "dhcp") { dhcp = true; }
     else { r.why = "unknown preset"; return r; }
 
