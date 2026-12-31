@@ -14,6 +14,7 @@ struct FileInfo {
     std::string signature;      // "Valid", "NotSigned", "HashMismatch", "Untrusted", ... (Authenticode)
     std::string signer;         // certificate subject, empty when not signed
     std::string sha256;         // lowercase hex, empty when not read
+    bool own = false;           // one of Horus's own programs, in the folder the running one is in (isOwnProgram)
 };
 
 /** One thing that starts by itself: a Run key value, a Startup-folder item, a service, a scheduled task. */
@@ -67,6 +68,11 @@ bool userWritable(const std::string& path);
  * prefixes and a bare system32\ are turned into real paths using [systemRoot].
  */
 std::string exeFromCommand(const std::string& command, const std::string& systemRoot = "C:\\Windows");
+
+/** True for HorusShield.exe, horus-scan.exe or horus-guard.exe beside [running] (the full path of the Horus program that is
+ *  running), so that Horus does not call itself an unknown unsigned program. The same names anywhere else are not trusted, and
+ *  a known malware hash is reported whatever this says. */
+bool isOwnProgram(const std::string& path, const std::string& running);
 
 /** v0.7's judgement of a file: "none", "missing", "ok", "script-writable" or "unsigned". */
 std::string judge(const FileInfo& f);

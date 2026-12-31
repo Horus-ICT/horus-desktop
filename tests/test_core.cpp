@@ -36,6 +36,19 @@ int main() {
     CHECK(!userWritable(R"(C:\Windows\System32\cmd.exe)"));
 
     // v0.7 Judge
+    // Horus does not accuse itself, and nobody else gets away with its name
+    const std::string me = R"(C:\Users\x\AppData\Local\Programs\HorusShield\horus-scan.exe)";
+    CHECK(isOwnProgram(me, me));
+    CHECK(isOwnProgram(R"(c:\users\X\appdata\local\programs\horusshield\HORUS-GUARD.EXE)", me));
+    CHECK(!isOwnProgram(R"(C:\Users\x\AppData\Roaming\horus-scan.exe)", me));
+    CHECK(!isOwnProgram(R"(C:\Users\x\AppData\Local\Programs\HorusShield\evil.exe)", me));
+    CHECK(!isOwnProgram(R"(C:\Users\x\AppData\Local\Programs\HorusShield\sub\horus-scan.exe)", me));
+    CHECK(!isOwnProgram("horus-scan.exe", "horus-scan.exe"));
+    CHECK(!isOwnProgram(me, ""));
+    FileInfo mine = file(me, true, "NotSigned");
+    EQ(judge(mine), std::string("unsigned"));
+    mine.own = true;
+    EQ(judge(mine), std::string("ok"));
     EQ(judge(FileInfo{}), std::string("none"));
     EQ(judge(file(R"(C:\gone.exe)", false, "")), std::string("missing"));
     EQ(judge(file(R"(C:\Program Files\A\a.exe)", true, "Valid")), std::string("ok"));
