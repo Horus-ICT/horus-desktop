@@ -40,7 +40,7 @@
                         </Viewbox>
                         <StackPanel Spacing="1" VerticalAlignment="Center">
                             <TextBlock x:Name="AppTitle" FontSize="20" FontWeight="Bold" Foreground="{StaticResource HorusGoldBrush}" />
-                            <TextBlock x:Name="SidebarVersionText" Text="v1.3.0" FontSize="11" Foreground="{StaticResource HorusMutedBrush}" />
+                            <TextBlock x:Name="SidebarVersionText" Text="v1.4.0" FontSize="11" Foreground="{StaticResource HorusMutedBrush}" />
                         </StackPanel>
                     </StackPanel>
 
@@ -345,7 +345,7 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- Module 2: Adaptive Behavioral Guard & Reversible Process Freeze -->
+                        <!-- Module 2: Real-Time Behavioral EDR v2 & Reversible Process Freeze -->
                         <Border Background="{StaticResource HorusSurfaceBrush}" BorderBrush="{StaticResource HorusBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="18">
                             <StackPanel Spacing="10">
                                 <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
@@ -353,8 +353,11 @@
                                     <TextBlock x:Name="BehaviorTitle" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource HorusGoldBrush}" />
                                     <ProgressRing x:Name="BehaviorBusy" IsActive="False" Width="18" Height="18" Foreground="{StaticResource HorusFaienceBrush}" />
                                 </StackPanel>
+                                <TextBlock x:Name="EdrSub" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource HorusMutedBrush}" />
+                                <ToggleSwitch x:Name="EdrAutoFreezeToggle" Toggled="OnEdrAutoFreezeToggled" AutomationProperties.AutomationId="EdrAutoFreezeToggle" />
                                 <StackPanel Orientation="Horizontal" Spacing="10">
                                     <Button x:Name="BehaviorScanBtn" Click="OnBehaviorScan" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="16,8" FontSize="12" AutomationProperties.AutomationId="BehaviorScanBtn" />
+                                    <Button x:Name="EdrSimTestBtn" Click="OnEdrSimTest" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="14,8" FontSize="12" AutomationProperties.AutomationId="EdrSimTestBtn" />
                                 </StackPanel>
                                 <TextBlock x:Name="BehaviorStatus" FontSize="12.5" TextWrapping="Wrap" Foreground="{StaticResource HorusText2Brush}" AutomationProperties.AutomationId="BehaviorStatus" />
                                 <StackPanel x:Name="BehaviorList" Spacing="6" AutomationProperties.AutomationId="BehaviorList" />

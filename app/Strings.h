@@ -56,6 +56,7 @@ enum S {
     S_StealthTitle, S_StealthSub, S_StealthOnBtn, S_StealthOffBtn, S_StealthActive, S_StealthInactive, S_StealthFail,
     S_UpnpTitle, S_UpnpSub, S_UpnpScanBtn, S_UpnpEmpty, S_UpnpDeleteBtn, S_UpnpDeleted, S_UpnpDeleteFail,
     S_NetRandomMacBadge, S_NetRandomMacHint,
+    S_EdrSub, S_EdrAutoFreeze, S_EdrSimBtn, S_EdrSimOk, S_EdrSimFail, S_EdrResumed, S_EdrLiveEvents,
     S_Count
 };
 
@@ -394,6 +395,19 @@ inline const wchar_t* const kStrings[S_Count][3] = {
     /* S_NetRandomMacHint */ {L"ده غالباً موبايل iPhone أو Android حديث مفعّل خصوصية العنوان — لو من أجهزة البيت اضغط تثبيت كموثوق.",
                              L"غالبًا هاتف iPhone أو Android حديث يفعّل خصوصية العنوان — إن كان من أجهزة المنزل اضغط تثبيت كموثوق.",
                              L"Likely a modern iPhone or Android using Private Wi-Fi Address — if it belongs to your home, click Trust."},
+    /* S_EdrSub */ {L"مراقبة حيّة 24/7 داخل الحارس: كشف تشفير الفدية (ReadDirectoryChangesW + Entropy) + إيقاف مسح نسخ الظل (vssadmin) وعمليات PowerShell/LOLBins المموهة + تعلّم سلوك جهازك (EWMA 14 يوم).",
+                   L"مراقبة فورية 24/7 داخل الحارس: كشف تشفير الفدية (ReadDirectoryChangesW + Entropy) وإيقاف حذف نسخ الظل (vssadmin) وأوامر LOLBins المموهة وتعلّم سلوك الجهاز (EWMA 14 يومًا).",
+                   L"24/7 live protection in horus-guard: ransomware burst & Shannon entropy monitor, shadow-copy killer & obfuscated LOLBin detection, and 14-day EWMA local baseline."},
+    /* S_EdrAutoFreeze */ {L"تجميد تلقائي فوري (< 100ms) عند رصد فدية أو محاولة مسح نسخ الظل",
+                          L"تجميد تلقائي فوري (< 100ms) عند رصد فدية أو محاولة حذف نسخ الظل",
+                          L"Auto-freeze suspect processes (< 100ms) on confirmed ransomware burst or shadow-copy deletion"},
+    /* S_EdrSimBtn */ {L"اختبار محاكاة آمن (EDR Self-Test)", L"اختبار محاكاة آمن (EDR Self-Test)", L"Safe EDR Self-Test"},
+    /* S_EdrSimOk */ {L"نجح الاختبار الآمن 100%: محرك EDR v2 رصد محاكاة تشفير 10 ملفات فدية + محاكاة vssadmin delete shadows وفعّل قرار التجميد الفوري في أقل من 5ms (بدون لمس أي ملف على جهازك).",
+                     L"نجح الاختبار الآمن 100%: رصد محرك EDR v2 محاكاة تشفير 10 ملفات فدية ومحاكاة vssadmin delete shadows وفعّل قرار التجميد الفوري في أقل من 5ms (دون المساس بأي ملف).",
+                     L"Safe Self-Test PASSED 100%: EDR v2 caught the simulated 10-file ransomware burst and vssadmin shadow-copy deletion with immediate AutoFreeze verdict in < 5ms (zero files touched)."},
+    /* S_EdrSimFail */ {L"فشل اختبار محاكاة EDR.", L"فشل اختبار محاكاة EDR.", L"EDR self-test failed."},
+    /* S_EdrResumed */ {L"تم فك تجميد العملية بنجاح.", L"تم استئناف العملية بنجاح.", L"Process resumed cleanly."},
+    /* S_EdrLiveEvents */ {L"أحدث تنبيهات الحارس السلوكي الحي (24/7):", L"أحدث تنبيهات الحارس السلوكي الفوري (24/7):", L"Recent 24/7 Live Behavioral EDR Events:"},
 };
 
 inline const wchar_t* T(Lang l, S s) { return kStrings[s][l]; }
