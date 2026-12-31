@@ -11,23 +11,25 @@ static int failed = 0, passed = 0;
 using namespace horus::rescue;
 
 int main() {
-    // 1. Offline Ransomware Family Identification (No More Ransom 2026 catalog)
-    {
-        const auto m = identify("contract.pdf.rhysida", "");
-        CHECK(m.matched && m.family == "Rhysida" && m.hasFreeDecryptor);
+    // 1. Which ransomware an encrypted file or a ransom note looks like
+    const char* const real[][2] = {{"contract.pdf.rhysida", "Rhysida"}, {"photo.jpg.id[1A2B3C4D-3483].[x@y.z].faust", "Phobos / 8Base"}, {"a.docx.akira", "Akira"},
+                                   {"b.xlsx.lockbit", "LockBit 3.0"}, {"c.jpg.id-1234ABCD.[x@y.z].wallet", "Dharma"}, {"d.pdf.djvu", "STOP / Djvu"}};
+    for (const auto& r : real) {
+        const auto m = identify(r[0], "");
+        CHECK(m.matched && m.family == r[1] && m.hasTool && m.officialUrl.rfind("https://www.nomoreransom.org/", 0) == 0);
+        // every answer is a guess with a limit, in the three languages; it never promises the files back
+        CHECK(m.hint.eg.find("احتمال") != std::string::npos && m.hint.ar.find("احتمال") != std::string::npos && m.hint.en.find("not a certainty") != std::string::npos);
+        CHECK(m.hint.eg.find("بس ") != std::string::npos && m.hint.ar.find("لكنها") != std::string::npos && m.hint.en.find(", but ") != std::string::npos);
     }
-    {
-        const auto m = identify("photo.jpg.faust", "");
-        CHECK(m.matched && m.family == "Phobos / 8Base" && m.hasFreeDecryptor);
-    }
-    {
-        const auto m = identify("akira_readme.txt", "Welcome to Akira ransomware");
-        CHECK(m.matched && m.family == "Akira" && m.hasFreeDecryptor);
-    }
-    {
-        const auto m = identify("normal_document.pdf", "%PDF-1.7 Hello World");
-        CHECK(!m.matched);
-    }
+    CHECK(identify("a.docx.akira", "").hint.en.find("2023") != std::string::npos);
+    CHECK(identify("b.xlsx.lockbit", "").hint.en.find("police") != std::string::npos);
+    CHECK(identify("akira_readme.txt", "Hi friends, your network is encrypted by Akira. To decrypt, install Tor Browser.").family == "Akira");
+    // ordinary files are not called ransomware
+    CHECK(!identify("notes.txt", "my son loves the Akira film").matched);
+    CHECK(!identify("article.txt", "Akira ransomware encrypted hospitals and asked for bitcoin to decrypt.").matched);
+    CHECK(!identify("report.pdf", "%PDF-1.7 Rhysida, LockBit: your files are encrypted, decrypt with bitcoin").matched);
+    CHECK(!identify("electrum.wallet", "x").matched);
+    CHECK(!identify("normal_document.pdf", "%PDF-1.7 Hello World").matched);
 
     // 2. Known-Plaintext Repeating-Key XOR Decryptor
     {

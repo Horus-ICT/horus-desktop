@@ -2,6 +2,7 @@
 // and Wi-Fi Evil Twin / Rogue AP Detector (portable core).
 // Copyright (c) 2026 Horus ICT (horusict.com). All rights reserved. Proprietary and confidential.
 #pragma once
+#include "horus/core.h"
 #include <map>
 #include <string>
 #include <vector>
@@ -11,14 +12,15 @@ namespace horus::rescue {
 struct FamilyMatch {
     bool matched = false;
     std::string family;
-    bool hasFreeDecryptor = false;
-    std::string officialUrl; // always official No More Ransom / vendor URL
-    std::string hintEg, hintAr, hintEn;
+    bool hasTool = false;    // a free tool exists for some victims of this family; never a promise that it works
+    std::string officialUrl; // always No More Ransom
+    Text hint;               // what it may be, whom the tool can help, and what to do first
 };
 
 /**
  * Offline identification of ransomware family from an encrypted filename and/or ransom note text.
- * Never uploads user files; matches against curated No More Ransom (Europol) 2016-2026 decryptable families.
+ * Never uploads user files. It is a guess from the name's ending, or from a real ransom note's words; a text that only
+ * mentions a family is not a match. The hint always says which victims the family's free tool can help.
  */
 FamilyMatch identify(const std::string& filename, const std::string& sampleBytes);
 

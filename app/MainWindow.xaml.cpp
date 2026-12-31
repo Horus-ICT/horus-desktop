@@ -1587,7 +1587,7 @@ namespace winrt::HorusShield::implementation
                 std::wstring msg = wide(j["hint"].value(lk, std::string()));
                 const std::string url = j.value("officialUrl", std::string());
                 if (!url.empty()) msg += L"\n" + wide(url);
-                self->RescueResult().Foreground(resBrush(L"HorusFaienceBrush"));
+                self->RescueResult().Foreground(brush(0xE5, 0xA9, 0x3B));
                 self->RescueResult().Text(msg);
             }
             else
