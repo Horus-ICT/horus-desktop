@@ -946,7 +946,7 @@ namespace winrt::HorusShield::implementation
                         if (GetEnvironmentVariableW(L"USERPROFILE", prof, MAX_PATH) > 0)
                             fallback = fs::path(prof) / L"Desktop" / L"Horus_Restored_Files";
                         fs::create_directories(fallback, ec);
-                        dest = fallback / (dest.empty() ? (wide(id) + L".bin") : dest.filename());
+                        dest = fallback / (dest.empty() ? fs::path(wide(id) + L".bin") : dest.filename());
                     }
                     { std::ofstream o(dest, std::ios::binary | std::ios::trunc); o.write(plain.data(), static_cast<std::streamsize>(plain.size())); }
                     fs::remove(hqv, ec);
