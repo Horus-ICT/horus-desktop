@@ -5,6 +5,7 @@
 #include "horus/fix.h"
 #include "horus/update.h"
 #include "horus/av.h"
+#include "horus/quickscan.h"
 #include "horus/rescue.h"
 #include "../core/win/fix_win.h"
 #include "../core/win/image_win.h"
@@ -36,6 +37,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <shellapi.h>
+#include <objbase.h>
+#include <shlobj.h>
 
 namespace stdfs = std::filesystem;
 
@@ -326,50 +329,30 @@ int main(int argc, char** argv) {
         }
         else if (std::strcmp(argv[i], "--quick-av") == 0) {
             const auto pack = horus::win::intel::loadCached();
+            // the real folders: Desktop and Downloads can live in OneDrive or on another drive
             std::vector<stdfs::path> roots;
-            wchar_t prof[MAX_PATH] = {}, tmp[MAX_PATH] = {};
-            if (GetEnvironmentVariableW(L"USERPROFILE", prof, MAX_PATH) > 0) {
-                roots.push_back(stdfs::path(prof) / L"Downloads");
-                roots.push_back(stdfs::path(prof) / L"Desktop");
+            for (const auto& id : {FOLDERID_Downloads, FOLDERID_Desktop}) {
+                PWSTR p = nullptr;
+                if (SHGetKnownFolderPath(id, KF_FLAG_DONT_VERIFY, nullptr, &p) == S_OK) roots.push_back(p);
+                CoTaskMemFree(p);
             }
+            wchar_t tmp[MAX_PATH] = {};
             if (GetTempPathW(MAX_PATH, tmp) > 0) roots.push_back(stdfs::path(tmp));
-            int scanned = 0;
+            horus::av::ScanHooks os;
+            os.hash = [](const stdfs::path& p) { return horus::win::fileSha256(p.wstring()); };
+            os.signedOk = [&](const stdfs::path& p) { return horus::win::fileInfo(u8(p.wstring())).signature == "Valid"; };
+            os.fromWeb = [](const stdfs::path& p) { return GetFileAttributesW((p.wstring() + L":Zone.Identifier").c_str()) != INVALID_FILE_ATTRIBUTES; };
+            os.leave = [](const stdfs::path& p) {   // OneDrive files that are not on the PC: reading one would download it
+                const DWORD a = GetFileAttributesW(p.c_str());
+                return a != INVALID_FILE_ATTRIBUTES && (a & (FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_OFFLINE));
+            };
+            const auto r = horus::av::quickScan(roots, pack, os);
             nlohmann::json hits = nlohmann::json::array();
-            for (const auto& dir : roots) {
-                std::error_code ec;
-                if (!stdfs::exists(dir, ec)) continue;
-                for (const auto& ent : stdfs::directory_iterator(dir, stdfs::directory_options::skip_permission_denied, ec)) {
-                    if (scanned >= 300) break;
-                    if (!ent.is_regular_file(ec)) continue;
-                    const auto fsize = ent.file_size(ec);
-                    if (ec || fsize == 0 || fsize > 8 * 1024 * 1024) continue;
-                    ++scanned;
-                    const std::wstring wp = ent.path().wstring();
-                    const std::string p = u8(wp);
-                    const std::string fn = u8(ent.path().filename().wstring());
-                    std::string bytes;
-                    std::ifstream in(wp, std::ios::binary);
-                    if (in) {
-                        bytes.resize(static_cast<size_t>(std::min<uintmax_t>(fsize, 1024 * 1024)));
-                        in.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-                        bytes.resize(static_cast<size_t>(in.gcount()));
-                    }
-                    const bool fromWeb = GetFileAttributesW((wp + L":Zone.Identifier").c_str()) != INVALID_FILE_ATTRIBUTES;
-                    const auto pre = horus::av::analyze(fn, bytes, false, false, fromWeb);
-                    if (pre.score >= 30) {
-                        const auto info = horus::win::fileInfo(p);
-                        std::string lh = info.sha256;
-                        for (char& c : lh) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-                        const bool km = pack.knownMalware(lh);
-                        const auto av = horus::av::analyze(fn, bytes, info.signature == "Valid", km, fromWeb);
-                        if (av.level != "clean") {
-                            hits.push_back({{"name", fn}, {"path", p}, {"verdict", av.level}, {"score", av.score}, {"reasons", av.reasons}});
-                        }
-                    }
-                }
-            }
-            nlohmann::json out = {{"scanned", scanned}, {"threats", hits}};
-            const std::string text = out.dump();
+            for (const auto& h : r.hits)
+                hits.push_back({{"name", u8(h.path.filename().wstring())}, {"path", u8(h.path.wstring())}, {"known", h.known},
+                                {"verdict", h.verdict.level}, {"score", h.verdict.score}, {"reasons", h.verdict.reasons}});
+            const nlohmann::json out = {{"scanned", r.scanned}, {"skipped", r.skipped}, {"partial", r.partial}, {"listLoaded", r.listLoaded}, {"threats", hits}};
+            const std::string text = out.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
             std::error_code ec;
             stdfs::create_directories(appDir(), ec);
             { std::ofstream o(appDir() / L"av_scan.json", std::ios::binary | std::ios::trunc); o << text; }

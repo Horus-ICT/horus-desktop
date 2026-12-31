@@ -193,6 +193,21 @@ jobs:
           $bmp.Save($blank, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
           $b = (& $exe --check-qr $blank) -join "`n" | ConvertFrom-Json
           if ($b.found) { Write-Error "A blank picture was read as a QR code"; exit 1 }
+      # the quick file scan on real Windows folders: a harmless file with a fake double ending, in a folder below Downloads,
+      # is found; the known malware list is there; nothing is changed (what the list matches is judged in test_quickscan)
+      - name: Quick file scan (horus-scan --quick-av)
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $d = Join-Path (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path 'horus صور\below'
+          New-Item -ItemType Directory -Force $d | Out-Null
+          [IO.File]::WriteAllText("$d\invoice.pdf.exe", 'MZ' + ('x' * 200))
+          $r = ((& build/Release/horus-scan.exe --quick-av) -join "`n") | ConvertFrom-Json
+          Write-Host "scanned $($r.scanned), skipped $($r.skipped), partial $($r.partial), list $($r.listLoaded), hits $(@($r.threats).Count)"
+          if (-not $r.listLoaded) { Write-Error "The malware list was not used"; exit 1 }
+          if (-not (@($r.threats) | Where-Object { $_.path -eq "$d\invoice.pdf.exe" })) { Write-Error "A file in a folder below Downloads was missed"; exit 1 }
+          if (-not (Test-Path "$d\invoice.pdf.exe")) { Write-Error "The scan changed a file"; exit 1 }
+          Remove-Item -Recurse -Force (Split-Path $d)
       # fixes with consent: a Run value (one with an Arabic name too) is removed only through --fix-run, the journal holds
       # its exact data, --undo puts it back unchanged; a key that is not a Run key is refused and left alone
       - name: Fix and undo (horus-scan --fix-run, --undo)

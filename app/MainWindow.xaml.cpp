@@ -1319,7 +1319,7 @@ namespace winrt::HorusShield::implementation
         if (verdict == "danger")
         {
             FileScanResult().Foreground(resBrush(L"HorusCarnelianBrush"));
-            msg += T(m_lang, S_FileScanDanger);
+            msg += T(m_lang, j.value("knownMalware", false) ? S_FileScanDanger : S_FileScanDangerSigns);
         }
         else if (verdict == "suspicious")
         {
@@ -1417,16 +1417,24 @@ namespace winrt::HorusShield::implementation
         catch (...) {}
         if (!j.is_object() || !j.contains("threats") || !j["threats"].is_array()) return;
 
-        const int scanned = j.value("scanned", 0);
+        const int scanned = j.value("scanned", 0), skipped = j.value("skipped", 0);
+        const bool partial = j.value("partial", false), listLoaded = j.value("listLoaded", true);
+        // what was not checked is always said next to the result
+        std::wstring limits;
+        if (!listLoaded) limits += L"\n" + std::wstring(T(m_lang, S_AvNoList));
+        if (partial) limits += L"\n" + std::wstring(T(m_lang, S_AvPartial));
+        if (skipped > 0) limits += L"\n" + std::wstring(T(m_lang, S_AvSkipped)) + std::to_wstring(skipped);
         const auto& threats = j["threats"];
         if (threats.empty())
         {
             FileScanResult().Foreground(resBrush(L"HorusFaienceBrush"));
-            FileScanResult().Text(std::wstring(T(m_lang, S_AvQuickClean)) + std::to_wstring(scanned));
+            const bool whole = !partial && listLoaded;
+            if (!whole) FileScanResult().Foreground(brush(0xE5, 0xA9, 0x3B));
+            FileScanResult().Text(std::wstring(T(m_lang, S_AvQuickClean)) + std::to_wstring(scanned) + limits);
             return;
         }
         FileScanResult().Foreground(resBrush(L"HorusCarnelianBrush"));
-        FileScanResult().Text(std::wstring(T(m_lang, S_AvQuickHits)) + std::to_wstring(threats.size()) + L" / " + std::to_wstring(scanned));
+        FileScanResult().Text(std::wstring(T(m_lang, S_AvQuickHits)) + std::to_wstring(threats.size()) + L" / " + std::to_wstring(scanned) + limits);
 
         for (const auto& t : threats)
         {
@@ -1448,7 +1456,7 @@ namespace winrt::HorusShield::implementation
             row.ColumnDefinitions().Append(c1);
 
             TextBlock lbl;
-            lbl.Text(wide(name) + L"  (Risk " + std::to_wstring(score) + L"/100)");
+            lbl.Text(wide(name) + L"  (Risk " + std::to_wstring(score) + L"/100)" + (t.value("known", false) ? L"\n" + std::wstring(T(m_lang, S_FileScanDanger)) : std::wstring()));
             lbl.FontSize(12);
             lbl.TextWrapping(TextWrapping::Wrap);
             lbl.Foreground(resBrush(L"HorusTextBrush"));
