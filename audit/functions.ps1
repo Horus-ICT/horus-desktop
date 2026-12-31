@@ -1,14 +1,12 @@
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
 $x = "$env:LOCALAPPDATA\Programs\HorusShield\horus-scan.exe"; $data = "$env:LOCALAPPDATA\HorusShield"
-$raw = (& $x --net-live) -join "`n"; $j = $raw | ConvertFrom-Json
-$have = @($j.listening | ForEach-Object { [int]$_.port }) | Sort-Object -Unique; $want = @(Get-NetTCPConnection -State Listen | Where-Object { $_.LocalAddress -notin '127.0.0.1','::1' } | ForEach-Object { [int]$_.LocalPort }) | Sort-Object -Unique
-Write-Host "AUDIT|ports|want $($want -join ',')|have $($have -join ',')"; Write-Host "AUDIT|ports raw|$($raw.Substring(0,[Math]::Min(700,$raw.Length)))"
-$est = @(Get-NetTCPConnection -State Established | Where-Object { $_.RemoteAddress -notmatch '^(127|::1)' } | ForEach-Object { (Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).ProcessName } | Sort-Object -Unique); Write-Host "AUDIT|programs online|want $($est -join ',')|have $(($j.apps.name | Sort-Object -Unique) -join ',')"
-& $x --update-intel --inventory | Out-Null
-$rep = (& $x) -join "`n" | ConvertFrom-Json; $me = @($rep.findings | Where-Object { ($_.key + ($_.evidence -join ' ')) -match 'HorusShield' }); Write-Host "AUDIT|Horus reports itself|$(($me | ForEach-Object { "$($_.sev):$($_.key)" }) -join ' ; ')"
-Write-Host "AUDIT|score parts|$($rep.score | ConvertTo-Json -Compress -Depth 5)"
-# the same three SMS links in the link check, as the app offers after a message
-foreach ($u in 'http://nbe-secure.xyz','https://traffic-eg.top','http://cib-update.info','http://egypt-post.click/pay') { $r = (& $x --check-link $u) -join "`n" | ConvertFrom-Json; Write-Host "AUDIT|link|$u|$($r.verdict)" }
-foreach ($m in 'مبروك كسبت 100000 جنيه اتصل بنا','تليفوني ضاع ده رقمي الجديد حولي 2000 جنيه ضروري','شغل اونلاين 1000 جنيه يوميا','ربح مضمون استثمر معنا','فلوس تعويضات العمالة غير المنتظمة سجل بياناتك هنا http://manpower-gov.top') { [IO.File]::WriteAllText("$env:TEMP\m.txt", $m); $r = (& $x --check-message "$env:TEMP\m.txt") -join "`n" | ConvertFrom-Json; Write-Host "AUDIT|message|$m|$($r.verdict)|$($r.kinds -join ',')" }
-# start-up with the guard on: does the guard warn about the shared router address on this network
-$g = Start-Process "$env:LOCALAPPDATA\Programs\HorusShield\horus-guard.exe" -PassThru; Start-Sleep 90; Get-Content "$data\guard.log" -Encoding UTF8 -ErrorAction SilentlyContinue | ForEach-Object { $k = $_ | ConvertFrom-Json; Write-Host "AUDIT|guard on this network|$($k.sev)|$($k.key)|$($k.title.en)" }; Stop-Process $g -Force
-Start-Process "$env:LOCALAPPDATA\Programs\HorusShield\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -Wait; Start-Sleep 5; Write-Host "AUDIT|uninstall|program folder left: $(Test-Path "$env:LOCALAPPDATA\Programs\HorusShield\HorusShield.exe")|data left: $(Test-Path $data)|right-click entry left: $(Test-Path -LiteralPath 'HKCU:\Software\Classes\*\shell\HorusShieldScan')"
+Write-Host "AUDIT|system|$((Get-CimInstance Win32_OperatingSystem).Caption) $env:PROCESSOR_ARCHITECTURE"
+foreach ($i in 1..3) { $o = & $x --net-live; Write-Host "AUDIT|net-live try $i|exit $('0x{0:X8}' -f $LASTEXITCODE)|output $((($o) -join '').Length) characters|$((($o) -join '').Substring(0,[Math]::Min(300,(($o) -join '').Length)))" }
+Get-WinEvent -FilterHashtable @{LogName='Application';ProviderName='Application Error'} -MaxEvents 3 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "AUDIT|crash|$(($_.Message -split "`n" | Select-Object -First 7) -join ' ' )" }
+& $x --update-intel --inventory | Select-String '^(defender|securitycenter|av|home|net|items|os|drivers)\t' | ForEach-Object { Write-Host "AUDIT|inventory|$_" }
+$sw = [Diagnostics.Stopwatch]::StartNew(); $rep = (& $x) -join "`n" | ConvertFrom-Json; Write-Host "AUDIT|scan|$([int]$sw.Elapsed.TotalSeconds) s|score $($rep.score.value) $($rep.score.grade.en)|$($rep.verdict.status)|findings $($rep.findings.Count)"
+$rep.findings | ForEach-Object { Write-Host "FINDING|$($_.sev)|$($_.key)|$($_.title.en)" }
+$p = (& $x --posture) -join "`n" | ConvertFrom-Json; Write-Host "AUDIT|posture|$($p.score)/$($p.total)|$(($p.checks | ForEach-Object { "$($_.id)=$($_.ok)" }) -join ' ')"
+$ci = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Config' -ErrorAction SilentlyContinue; Write-Host "AUDIT|driver blocklist value|$($ci.VulnerableDriverBlocklistEnable)"
+foreach ($c in '--home-scan','--behavior-audit','--self-test','--check-update') { $o = (& $x $c) -join ''; Write-Host "AUDIT|$c|exit $LASTEXITCODE|$($o.Substring(0,[Math]::Min(400,$o.Length)))" }
+$g = Start-Process "$env:LOCALAPPDATA\Programs\HorusShield\horus-guard.exe" -PassThru; Start-Sleep 75; Write-Host "AUDIT|guard alive|$(-not $g.HasExited)"; Get-Content "$data\guard.log" -Encoding UTF8 -ErrorAction SilentlyContinue | ForEach-Object { $k = $_ | ConvertFrom-Json; Write-Host "AUDIT|guard says|$($k.sev)|$($k.key)|$($k.title.en)" }; Stop-Process $g -Force -ErrorAction SilentlyContinue
