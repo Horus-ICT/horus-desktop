@@ -1,0 +1,14 @@
+# Test branch only. The dataset holds measurements of files (byte counts, names of functions), never the files.
+name: Measure on EMBER2024
+on: { push: { branches: ['measure-ember'] } }
+permissions: { contents: read }
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          g++ -std=c++20 -O2 -shared -fPIC -Icore/include measure/score.cpp core/src/av.cpp -o measure/libscore.so
+          pip install -q "git+https://github.com/FutureComputing4AI/EMBER2024@0ef753e81d98bf209f71b03cd331dfc190b5b54d" 2>&1 | tail -3
+          df -h / | tail -1; python -u measure/run.py
