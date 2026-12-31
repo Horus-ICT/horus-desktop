@@ -1,7 +1,7 @@
 ; Horus Shield for Windows: per-person installer (no administrator needed). Built in CI with Inno Setup from the tested
 ; preview folder. Unsigned until Horus ICT has a code-signing certificate (Windows SmartScreen will warn).
 #ifndef AppVersion
-  #define AppVersion "1.1.0"
+  #define AppVersion "1.2.0"
 #endif
 #ifndef Source
   #define Source "..\preview\HorusShield"
@@ -53,3 +53,7 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/f /im horus-guard.exe"; Flags: run
 [Registry]
 ; the guard's start-with-Windows value (written only if the person turned the guard on) goes with the program
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "Horus Shield guard"; ValueType: none; Flags: uninsdeletevalue dontcreatekey
+; per-user Windows Explorer right-click "Scan with Horus Shield" (cleaned up on uninstall)
+Root: HKCU; Subkey: "Software\Classes\*\shell\HorusShieldScan"; ValueType: string; ValueData: "Scan with Horus Shield"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\*\shell\HorusShieldScan"; ValueName: "Icon"; ValueType: string; ValueData: "{app}\HorusShield.ico"
+Root: HKCU; Subkey: "Software\Classes\*\shell\HorusShieldScan\command"; ValueType: string; ValueData: """{app}\HorusShield.exe"" --scan-file ""%1"""

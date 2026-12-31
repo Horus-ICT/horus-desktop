@@ -5,6 +5,8 @@
 #include "pch.h"
 #include "MainWindow.xaml.h"
 #include "horus/update.h"
+#include "horus/av.h"
+#include "horus/dataleak.h"
 #include "../core/win/intel_win.h"
 #include "../core/win/net_win.h"
 #include "../core/win/image_win.h"
@@ -14,6 +16,7 @@
 
 #include <shlobj.h>
 #include <commdlg.h>
+#include <tlhelp32.h>
 #include <nlohmann/json.hpp>
 
 using namespace winrt;
@@ -238,6 +241,28 @@ namespace winrt::HorusShield::implementation
         m_ready = true;
         ApplyTheme();
         ApplyLanguage();
+        // Handle Windows Explorer right-click "Scan with Horus Shield" (--scan-file "<path>")
+        {
+            int wargc = 0;
+            LPWSTR* wargv = CommandLineToArgvW(GetCommandLineW(), &wargc);
+            if (wargv)
+            {
+                for (int i = 1; i + 1 < wargc; ++i)
+                {
+                    if (std::wcscmp(wargv[i], L"--scan-file") == 0)
+                    {
+                        std::wstring target = wargv[i + 1];
+                        if (!target.empty())
+                        {
+                            ShowPage(5);
+                            ScanFilePath(target);
+                        }
+                        break;
+                    }
+                }
+                LocalFree(wargv);
+            }
+        }
     }
 
     void MainWindow::ApplyTheme()
@@ -316,7 +341,7 @@ namespace winrt::HorusShield::implementation
             tb.ButtonPressedBackgroundColor(m_light ? Windows::UI::Color{ 255, 0xD8, 0xCD, 0xB4 } : Windows::UI::Color{ 255, 0x24, 0x34, 0x54 });
             tb.ButtonPressedForegroundColor(fg);
         }
-        for (auto const& b : { ScanButton(), NetScanButton(), LinkCheckButton(), MsgCheckButton(), HelpEvidence(), QuickAvBtn(), PostureScanBtn(), VaultSnapBtn() }) setGoldHover(b, true, m_light);
+        for (auto const& b : { ScanButton(), NetScanButton(), LinkCheckButton(), MsgCheckButton(), HelpEvidence(), QuickAvBtn(), PostureScanBtn(), VaultSnapBtn(), AdBlockOnBtn(), DataLeakScanBtn() }) setGoldHover(b, true, m_light);
     }
 
     void MainWindow::OnThemeToggle(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
@@ -348,7 +373,7 @@ namespace winrt::HorusShield::implementation
     }
 
     void MainWindow::OnTabPc(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(0); }
-    void MainWindow::OnTabShield(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(5); RenderGuardLog(); RenderFileScan(); RenderAvScan(); RenderPosture(); RenderBehavior(); }
+    void MainWindow::OnTabShield(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(5); RenderGuardLog(); RenderFileScan(); RenderAvScan(); RenderQuarantine(); RenderPosture(); RenderBehavior(); }
     void MainWindow::OnTabNet(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(4); RenderHomeNet(); RenderLiveNet(); }
     void MainWindow::OnTabMsg(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(1); }
     void MainWindow::OnTabLink(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(2); }
@@ -624,6 +649,23 @@ namespace winrt::HorusShield::implementation
         }, true);
     }
 
+    void MainWindow::ScanFilePath(std::wstring const& path)
+    {
+        if (path.empty()) return;
+        ScanFileButton().IsEnabled(false);
+        FileScanBusy().IsActive(true);
+        auto self = get_strong();
+        std::wstring arg = L"--scan-file \"";
+        arg += path;
+        arg += L"\"";
+        RunScanner(std::move(arg), [self](int) {
+            self->ScanFileButton().IsEnabled(true);
+            self->FileScanBusy().IsActive(false);
+            self->RenderFileScan();
+            self->RenderQuarantine();
+        });
+    }
+
     void MainWindow::OnScanFile(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
     {
         wchar_t file[MAX_PATH] = {};
@@ -640,18 +682,333 @@ namespace winrt::HorusShield::implementation
         ofn.nMaxFile = MAX_PATH;
         ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
         if (!GetOpenFileNameW(&ofn)) return;
+        ScanFilePath(file);
+    }
 
-        ScanFileButton().IsEnabled(false);
-        FileScanBusy().IsActive(true);
+    void MainWindow::OnAdBlockOn(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        AdBlockOnBtn().IsEnabled(false);
+        AdBlockFamilyBtn().IsEnabled(false);
+        AdBlockOffBtn().IsEnabled(false);
         auto self = get_strong();
-        std::wstring arg = L"--scan-file \"";
-        arg += file;
-        arg += L"\"";
-        RunScanner(std::move(arg), [self](int) {
-            self->ScanFileButton().IsEnabled(true);
-            self->FileScanBusy().IsActive(false);
-            self->RenderFileScan();
-        });
+        RunScanner(L"--set-dns adblock", [self](int code) {
+            using namespace horus::ui;
+            self->AdBlockOnBtn().IsEnabled(true);
+            self->AdBlockFamilyBtn().IsEnabled(true);
+            self->AdBlockOffBtn().IsEnabled(true);
+            self->AdBlockStatus().Foreground(code == 0 ? resBrush(L"HorusFaienceBrush") : resBrush(L"HorusCarnelianBrush"));
+            self->AdBlockStatus().Text(T(self->m_lang, code == 0 ? S_AdBlockOk : S_AdBlockFail));
+        }, true);
+    }
+
+    void MainWindow::OnAdBlockFamily(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        AdBlockOnBtn().IsEnabled(false);
+        AdBlockFamilyBtn().IsEnabled(false);
+        AdBlockOffBtn().IsEnabled(false);
+        auto self = get_strong();
+        RunScanner(L"--set-dns adblock-family", [self](int code) {
+            using namespace horus::ui;
+            self->AdBlockOnBtn().IsEnabled(true);
+            self->AdBlockFamilyBtn().IsEnabled(true);
+            self->AdBlockOffBtn().IsEnabled(true);
+            self->AdBlockStatus().Foreground(code == 0 ? resBrush(L"HorusFaienceBrush") : resBrush(L"HorusCarnelianBrush"));
+            self->AdBlockStatus().Text(T(self->m_lang, code == 0 ? S_AdBlockOk : S_AdBlockFail));
+        }, true);
+    }
+
+    void MainWindow::OnAdBlockOff(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        AdBlockOnBtn().IsEnabled(false);
+        AdBlockFamilyBtn().IsEnabled(false);
+        AdBlockOffBtn().IsEnabled(false);
+        auto self = get_strong();
+        RunScanner(L"--set-dns dhcp", [self](int code) {
+            using namespace horus::ui;
+            self->AdBlockOnBtn().IsEnabled(true);
+            self->AdBlockFamilyBtn().IsEnabled(true);
+            self->AdBlockOffBtn().IsEnabled(true);
+            self->AdBlockStatus().Foreground(code == 0 ? resBrush(L"HorusFaienceBrush") : resBrush(L"HorusCarnelianBrush"));
+            self->AdBlockStatus().Text(T(self->m_lang, code == 0 ? S_AdBlockOk : S_AdBlockFail));
+        }, true);
+    }
+
+    void MainWindow::OnDataLeakScan(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        DataLeakScanBtn().IsEnabled(false);
+        DataLeakBusy().IsActive(true);
+        auto self = get_strong();
+        auto dq = DispatcherQueue();
+        std::thread([self, dq]() {
+            auto toU8 = [](const std::wstring& w) -> std::string {
+                if (w.empty()) return {};
+                const int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+                std::string s(static_cast<size_t>(n), '\0');
+                WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), s.data(), n, nullptr, nullptr);
+                return s;
+            };
+            horus::dataleak::Snapshot snap;
+            // 1. Read Windows hosts file
+            wchar_t sysDir[MAX_PATH] = {};
+            GetSystemDirectoryW(sysDir, MAX_PATH);
+            snap.hostsText = slurp(fs::path(sysDir) / L"drivers" / L"etc" / L"hosts");
+
+            // 2. Read HKCU Internet Settings Proxy / AutoConfigURL
+            HKEY k = nullptr;
+            if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings", 0, KEY_QUERY_VALUE, &k) == ERROR_SUCCESS)
+            {
+                DWORD en = 0, sz = sizeof en;
+                if (RegQueryValueExW(k, L"ProxyEnable", nullptr, nullptr, reinterpret_cast<BYTE*>(&en), &sz) == ERROR_SUCCESS)
+                    snap.proxyEnabled = (en != 0);
+                wchar_t buf[512] = {};
+                DWORD bsz = sizeof buf;
+                if (RegQueryValueExW(k, L"ProxyServer", nullptr, nullptr, reinterpret_cast<BYTE*>(buf), &bsz) == ERROR_SUCCESS)
+                    snap.proxyServer = toU8(buf);
+                bsz = sizeof buf;
+                buf[0] = L'\0';
+                if (RegQueryValueExW(k, L"AutoConfigURL", nullptr, nullptr, reinterpret_cast<BYTE*>(buf), &bsz) == ERROR_SUCCESS)
+                    snap.pacUrl = toU8(buf);
+                RegCloseKey(k);
+            }
+
+            // 3. Running process names (check active remote-control / tunneling tools)
+            HANDLE hSnap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if (hSnap != INVALID_HANDLE_VALUE)
+            {
+                PROCESSENTRY32W pe{};
+                pe.dwSize = sizeof pe;
+                if (Process32FirstW(hSnap, &pe))
+                {
+                    do { snap.runningProcs.push_back(toU8(pe.szExeFile)); } while (Process32NextW(hSnap, &pe));
+                }
+                CloseHandle(hSnap);
+            }
+
+            // 4. Inspect Chrome & Edge extension manifests (max 80 manifests, <= 64KB each)
+            wchar_t lad[MAX_PATH] = {};
+            if (GetEnvironmentVariableW(L"LOCALAPPDATA", lad, MAX_PATH) > 0)
+            {
+                const std::pair<std::string, fs::path> roots[] = {
+                    { "Chrome", fs::path(lad) / L"Google" / L"Chrome" / L"User Data" / L"Default" / L"Extensions" },
+                    { "Edge", fs::path(lad) / L"Microsoft" / L"Edge" / L"User Data" / L"Default" / L"Extensions" },
+                };
+                int seen = 0;
+                for (const auto& [bname, root] : roots)
+                {
+                    std::error_code ec;
+                    if (!fs::exists(root, ec)) continue;
+                    for (const auto& extDir : fs::directory_iterator(root, fs::directory_options::skip_permission_denied, ec))
+                    {
+                        if (seen >= 80) break;
+                        if (!extDir.is_directory(ec)) continue;
+                        for (const auto& verDir : fs::directory_iterator(extDir.path(), fs::directory_options::skip_permission_denied, ec))
+                        {
+                            if (seen >= 80) break;
+                            const auto mf = verDir.path() / L"manifest.json";
+                            if (!fs::exists(mf, ec)) continue;
+                            const auto fsz = fs::file_size(mf, ec);
+                            if (ec || fsz == 0 || fsz > 64 * 1024) continue;
+                            ++seen;
+                            std::string raw = slurp(mf);
+                            std::string ename;
+                            try
+                            {
+                                auto mj = nlohmann::json::parse(raw);
+                                ename = mj.value("name", std::string());
+                                if (ename.rfind("__MSG_", 0) == 0) ename.clear();
+                            }
+                            catch (...) {}
+                            snap.extensions.push_back({ bname, toU8(extDir.path().filename().wstring()), ename, std::move(raw) });
+                            break;
+                        }
+                    }
+                }
+            }
+
+            const auto rep = horus::dataleak::evaluate(snap);
+            dq.TryEnqueue([self, rep]() {
+                using namespace horus::ui;
+                self->DataLeakScanBtn().IsEnabled(true);
+                self->DataLeakBusy().IsActive(false);
+                auto list = self->DataLeakList();
+                list.Children().Clear();
+                if (rep.issues.empty())
+                {
+                    self->DataLeakStatus().Foreground(resBrush(L"HorusFaienceBrush"));
+                    self->DataLeakStatus().Text(T(self->m_lang, S_DataLeakClean));
+                    return;
+                }
+                self->DataLeakStatus().Foreground(rep.verdict == "danger" ? resBrush(L"HorusCarnelianBrush") : brush(0xE5, 0xA9, 0x3B));
+                self->DataLeakStatus().Text(std::wstring(T(self->m_lang, S_DataLeakFound)) + std::to_wstring(rep.issues.size()) + L"  (" + std::to_wstring(rep.checksPassed) + L"/" + std::to_wstring(rep.checksTotal) + L")");
+                for (const auto& iss : rep.issues)
+                {
+                    Border card;
+                    card.Background(resBrush(L"HorusBgBrush"));
+                    card.BorderBrush(iss.sev == "high" ? resBrush(L"HorusCarnelianBrush") : brush(0xE5, 0xA9, 0x3B));
+                    card.BorderThickness(ThicknessHelper::FromLengths(3, 0, 0, 0));
+                    card.CornerRadius(CornerRadiusHelper::FromUniformRadius(8));
+                    card.Padding(ThicknessHelper::FromLengths(10, 6, 10, 6));
+
+                    const std::string& title = self->m_lang == EN ? iss.en : (self->m_lang == AR ? iss.ar : iss.eg);
+                    TextBlock tb;
+                    tb.Text(wide(title) + (iss.detail.empty() ? L"" : L"\n" + wide(iss.detail)));
+                    tb.FontSize(12);
+                    tb.TextWrapping(TextWrapping::Wrap);
+                    tb.Foreground(resBrush(L"HorusTextBrush"));
+                    card.Child(tb);
+                    list.Children().Append(card);
+                }
+            });
+        }).detach();
+    }
+
+    void MainWindow::OnQuarantineRefresh(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        RenderQuarantine();
+    }
+
+    void MainWindow::RenderQuarantine()
+    {
+        using namespace horus::ui;
+        auto list = QuarantineList();
+        list.Children().Clear();
+        const auto qdir = appDir() / L"Quarantine";
+        const auto vpath = qdir / L"vault.json";
+        nlohmann::json vault = nlohmann::json::array();
+        try
+        {
+            const auto raw = slurp(vpath);
+            if (!raw.empty()) vault = nlohmann::json::parse(raw);
+            if (!vault.is_array()) vault = nlohmann::json::array();
+        }
+        catch (...) { vault = nlohmann::json::array(); }
+
+        if (vault.empty())
+        {
+            QuarantineStatus().Foreground(resBrush(L"HorusMutedBrush"));
+            QuarantineStatus().Text(T(m_lang, S_QuarEmpty));
+            return;
+        }
+        QuarantineStatus().Text(L"");
+
+        for (const auto& item : vault)
+        {
+            const std::string id = item.value("id", std::string());
+            const std::string orig = item.value("origPath", std::string());
+            const std::string key = item.value("key", std::string());
+            if (id.empty()) continue;
+
+            Border card;
+            card.Background(resBrush(L"HorusBgBrush"));
+            card.BorderBrush(resBrush(L"HorusBorderBrush"));
+            card.BorderThickness(ThicknessHelper::FromUniformLength(1));
+            card.CornerRadius(CornerRadiusHelper::FromUniformRadius(8));
+            card.Padding(ThicknessHelper::FromLengths(10, 6, 10, 6));
+
+            Grid row;
+            ColumnDefinition c0; c0.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
+            ColumnDefinition c1; c1.Width(GridLengthHelper::Auto());
+            row.ColumnDefinitions().Append(c0);
+            row.ColumnDefinitions().Append(c1);
+
+            TextBlock lbl;
+            lbl.Text(wide(orig.empty() ? id : orig));
+            lbl.FontSize(11.5);
+            lbl.TextWrapping(TextWrapping::Wrap);
+            lbl.Foreground(resBrush(L"HorusText2Brush"));
+            lbl.VerticalAlignment(VerticalAlignment::Center);
+            row.Children().Append(lbl);
+
+            StackPanel btns;
+            btns.Orientation(Orientation::Horizontal);
+            btns.Spacing(6);
+            Grid::SetColumn(btns, 1);
+
+            auto self = get_strong();
+            Button restoreBtn;
+            restoreBtn.Content(box_value(T(m_lang, S_QuarRestoreBtn)));
+            restoreBtn.FontSize(11);
+            restoreBtn.Padding(ThicknessHelper::FromLengths(8, 4, 8, 4));
+            restoreBtn.Click([self, id, orig, key](IInspectable const&, RoutedEventArgs const&) {
+                using namespace horus::ui;
+                const auto qd = appDir() / L"Quarantine";
+                const auto hqv = qd / (wide(id) + L".hqv");
+                const std::string locked = slurp(hqv);
+                if (!locked.empty())
+                {
+                    const std::string plain = horus::av::vaultTransform(locked, key);
+                    fs::path dest = wide(orig);
+                    std::error_code ec;
+                    if (dest.empty() || !fs::exists(dest.parent_path(), ec))
+                    {
+                        wchar_t prof[MAX_PATH] = {};
+                        fs::path fallback = appDir() / L"Restored";
+                        if (GetEnvironmentVariableW(L"USERPROFILE", prof, MAX_PATH) > 0)
+                            fallback = fs::path(prof) / L"Desktop" / L"Horus_Restored_Files";
+                        fs::create_directories(fallback, ec);
+                        dest = fallback / (dest.empty() ? (wide(id) + L".bin") : dest.filename());
+                    }
+                    { std::ofstream o(dest, std::ios::binary | std::ios::trunc); o.write(plain.data(), static_cast<std::streamsize>(plain.size())); }
+                    fs::remove(hqv, ec);
+                }
+                // Update vault.json
+                nlohmann::json arr = nlohmann::json::array(), keep = nlohmann::json::array();
+                try { arr = nlohmann::json::parse(slurp(qd / L"vault.json")); } catch (...) {}
+                if (arr.is_array())
+                {
+                    for (const auto& x : arr) if (x.value("id", std::string()) != id) keep.push_back(x);
+                }
+                { std::ofstream vo(qd / L"vault.json", std::ios::binary | std::ios::trunc); vo << keep.dump(); }
+                self->RenderQuarantine();
+                self->QuarantineStatus().Foreground(resBrush(L"HorusFaienceBrush"));
+                self->QuarantineStatus().Text(T(self->m_lang, S_QuarRestored));
+            });
+            btns.Children().Append(restoreBtn);
+
+            Button shredBtn;
+            shredBtn.Content(box_value(T(m_lang, S_QuarShredBtn)));
+            shredBtn.FontSize(11);
+            shredBtn.Padding(ThicknessHelper::FromLengths(8, 4, 8, 4));
+            shredBtn.Click([self, id](IInspectable const&, RoutedEventArgs const&) {
+                using namespace horus::ui;
+                const auto qd = appDir() / L"Quarantine";
+                const auto hqv = qd / (wide(id) + L".hqv");
+                std::error_code ec;
+                const auto sz = fs::file_size(hqv, ec);
+                if (!ec && sz > 0 && sz <= 64 * 1024 * 1024)
+                {
+                    std::ofstream o(hqv, std::ios::binary | std::ios::in | std::ios::out);
+                    if (o)
+                    {
+                        std::string zeros(4096, '\0');
+                        uintmax_t rem = sz;
+                        while (rem > 0)
+                        {
+                            const size_t chunk = static_cast<size_t>((std::min<uintmax_t>)(rem, zeros.size()));
+                            o.write(zeros.data(), static_cast<std::streamsize>(chunk));
+                            rem -= chunk;
+                        }
+                        o.flush();
+                    }
+                }
+                fs::remove(hqv, ec);
+                nlohmann::json arr = nlohmann::json::array(), keep = nlohmann::json::array();
+                try { arr = nlohmann::json::parse(slurp(qd / L"vault.json")); } catch (...) {}
+                if (arr.is_array())
+                {
+                    for (const auto& x : arr) if (x.value("id", std::string()) != id) keep.push_back(x);
+                }
+                { std::ofstream vo(qd / L"vault.json", std::ios::binary | std::ios::trunc); vo << keep.dump(); }
+                self->RenderQuarantine();
+                self->QuarantineStatus().Foreground(resBrush(L"HorusFaienceBrush"));
+                self->QuarantineStatus().Text(T(self->m_lang, S_QuarShredded));
+            });
+            btns.Children().Append(shredBtn);
+
+            row.Children().Append(btns);
+            card.Child(row);
+            list.Children().Append(card);
+        }
     }
 
     void MainWindow::RenderFileScan()
@@ -2298,10 +2655,21 @@ namespace winrt::HorusShield::implementation
         VaultSnapBtn().Content(box_value(T(m_lang, S_VaultSnapBtn)));
         VaultRestoreBtn().Content(box_value(T(m_lang, S_VaultRestoreBtn)));
         RescueIdBtn().Content(box_value(T(m_lang, S_RescueIdBtn)));
+        AdBlockTitle().Text(T(m_lang, S_AdBlockTitle));
+        AdBlockSub().Text(T(m_lang, S_AdBlockSub));
+        AdBlockOnBtn().Content(box_value(T(m_lang, S_AdBlockOnBtn)));
+        AdBlockFamilyBtn().Content(box_value(T(m_lang, S_AdBlockFamBtn)));
+        AdBlockOffBtn().Content(box_value(T(m_lang, S_AdBlockOffBtn)));
+        DataLeakTitle().Text(T(m_lang, S_DataLeakTitle));
+        DataLeakSub().Text(T(m_lang, S_DataLeakSub));
+        DataLeakScanBtn().Content(box_value(T(m_lang, S_DataLeakBtn)));
+        QuarantineTitle().Text(T(m_lang, S_QuarTitle));
+        QuarantineRefreshBtn().Content(box_value(T(m_lang, S_GuardLogRefresh)));
         RenderTools();
         RenderGuardLog();
         RenderFileScan();
         RenderAvScan();
+        RenderQuarantine();
         RenderUpdateBanner();
         RenderPosture();
         RenderBehavior();

@@ -5,6 +5,7 @@
 // Copyright (c) 2026 Horus ICT (horusict.com). All rights reserved. Proprietary and confidential.
 #include "horus/guard.h"
 #include "horus/usb.h"
+#include "horus/dataleak.h"
 #include "../core/win/guard_win.h"
 #include "../core/win/intel_win.h"
 #include "../core/win/usb_win.h"
@@ -87,6 +88,11 @@ void watch(DWORD intervalMs) {
     std::thread([pack] { *pack = horus::win::intel::loadCached(); }).join();
     horus::guard::Snapshot before = horus::win::guardSnapshot(*pack, true);
     DWORD prevDrives = GetLogicalDrives();
+    wchar_t sysDir[MAX_PATH] = {};
+    GetSystemDirectoryW(sysDir, MAX_PATH);
+    const std::filesystem::path hostsPath = std::filesystem::path(sysDir) / L"drivers" / L"etc" / L"hosts";
+    std::error_code hec;
+    auto prevHostsTime = std::filesystem::last_write_time(hostsPath, hec);
     ULONGLONG lastC2 = GetTickCount64();
     while (!g_stop) {
         for (DWORD waited = 0; waited < intervalMs && !g_stop; waited += 250) Sleep(250);
@@ -98,6 +104,27 @@ void watch(DWORD intervalMs) {
         if (!c2) now.c2 = before.c2;
         auto alerts = horus::guard::compare(before, now);
         before = std::move(now);
+        // Real-time hosts file tamper guard (catches banking/DNS redirection attacks)
+        std::error_code curHec;
+        const auto curHostsTime = std::filesystem::last_write_time(hostsPath, curHec);
+        if (!curHec && curHostsTime != prevHostsTime) {
+            prevHostsTime = curHostsTime;
+            std::ifstream hi(hostsPath, std::ios::binary);
+            if (hi) {
+                std::ostringstream hs;
+                hs << hi.rdbuf();
+                const auto hits = horus::dataleak::auditHosts(hs.str());
+                if (!hits.empty()) {
+                    horus::guard::Alert a;
+                    a.key = "hosts-tamper";
+                    a.sev = horus::Sev::High;
+                    a.title = {"تم تعديل ملف hosts بتحويلات مشبوهة!", "تم تعديل ملف hosts بتحويلات مشبوهة!", "Windows hosts file modified with suspicious redirects!"};
+                    a.body = {"افتح Horus Shield › فحص تسريب البيانات والبنك الآمن للمراجعة فورًا.", "افتح Horus Shield › فحص تسريب البيانات والبنك الآمن للمراجعة فورًا.", "Open Horus Shield -> Data-Leak & Safe Banking Audit to inspect immediately."};
+                    a.evidence = hits;
+                    alerts.push_back(std::move(a));
+                }
+            }
+        }
         // Instant USB Shield: when a new removable drive appears, scan its root immediately
         const DWORD curDrives = GetLogicalDrives();
         const DWORD added = curDrives & ~prevDrives;
