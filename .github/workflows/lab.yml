@@ -1,0 +1,23 @@
+# The malware lab's scripts, tried on harmless files only. Real samples never come near CI (CLAUDE.md, rule 6).
+name: Lab scripts
+on:
+  pull_request: { paths: ['lab/**', '.github/workflows/lab.yml'] }
+permissions: { contents: read }
+jobs:
+  selftest:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Prepare as inside the virtual machine
+        shell: powershell
+        run: ./lab/vm/1-prepare.ps1
+      - name: Test files and watcher
+        shell: powershell
+        run: ./lab/selftest.ps1
+      - name: VirtualBox
+        shell: powershell
+        run: choco install virtualbox -y --no-progress | Select-Object -Last 5
+      - name: Make the virtual machine and close it off
+        shell: powershell
+        run: ./lab/selftest-host.ps1
