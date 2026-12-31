@@ -101,7 +101,8 @@ void watch(DWORD intervalMs) {
     auto prevHostsTime = std::filesystem::last_write_time(hostsPath, hec);
     ULONGLONG lastC2 = GetTickCount64();
     horus::netguard::ArpWatchState arpState;
-    ULONGLONG lastArpAlert = 0;
+    ULONGLONG lastArpAlert = 0, lastBssidLook = 0;
+    std::string bssid, lastArpKey;
     const auto edrBasePath = home() / L"edr_baseline.json";
     const auto edrLogPath = home() / L"edr_events.jsonl";
     const auto edrCfgPath = home() / L"edr_config.json";
@@ -153,9 +154,19 @@ void watch(DWORD intervalMs) {
         }
         // Real-time ARP Spoofing / MITM Guard (GetIpNetTable2, zero-overhead local read)
         {
+            // the access point is asked for only when the router's address differs from last time: that is when it matters
             const ULONGLONG tickMs = GetTickCount64();
-            const auto arpHits = horus::netguard::checkArpMitm(horus::win::netguard::collectArpTable(), "", tickMs / 1000, arpState);
-            if (!arpHits.empty() && (lastArpAlert == 0 || tickMs - lastArpAlert >= 60000)) {
+            const auto arp = horus::win::netguard::collectArpTable();
+            std::string gw;
+            for (const auto& e : arp) if (e.gateway) { gw = horus::home::normalizeMac(e.mac); break; }
+            if ((!gw.empty() && gw != arpState.lastGatewayMac) || tickMs - lastBssidLook >= 30000) { bssid = horus::win::netguard::collectWifiCurrent(gw).bssid; lastBssidLook = tickMs; }
+            auto arpHits = horus::netguard::checkArpMitm(arp, "", tickMs / 1000, arpState, bssid);
+            // a shared address is for the network page, not a notification; the same attack is told once, not every minute
+            std::erase_if(arpHits, [](const horus::Finding& f) { return f.key == "arp-shared"; });
+            const std::string arpNow = arpHits.empty() ? std::string() : arpHits[0].key + gw;
+            if (arpHits.empty() && arpState.takenBy.empty()) lastArpKey.clear();
+            if (!arpHits.empty() && arpNow != lastArpKey && (lastArpAlert == 0 || tickMs - lastArpAlert >= 60000 || arpHits[0].sev == horus::Sev::Crit)) {
+                lastArpKey = arpNow;
                 lastArpAlert = tickMs;
                 for (const auto& f : arpHits) {
                     horus::guard::Alert a;
