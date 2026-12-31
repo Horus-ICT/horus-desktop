@@ -40,7 +40,7 @@
                         </Viewbox>
                         <StackPanel Spacing="1" VerticalAlignment="Center">
                             <TextBlock x:Name="AppTitle" FontSize="20" FontWeight="Bold" Foreground="{StaticResource HorusGoldBrush}" />
-                            <TextBlock x:Name="SidebarVersionText" Text="v1.2.0" FontSize="11" Foreground="{StaticResource HorusMutedBrush}" />
+                            <TextBlock x:Name="SidebarVersionText" Text="v1.3.0" FontSize="11" Foreground="{StaticResource HorusMutedBrush}" />
                         </StackPanel>
                     </StackPanel>
 
@@ -534,12 +534,47 @@
                         </StackPanel>
                         <TextBlock x:Name="NetStatus" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource HorusMutedBrush}" />
 
+                        <!-- Wi-Fi Threat Shield (ARP MITM, Mesh-Aware Evil Twin, Rogue DHCP/DNS) -->
+                        <Border x:Name="NetShieldCard" Background="{StaticResource HorusSurfaceBrush}" BorderBrush="{StaticResource HorusBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="18">
+                            <StackPanel Spacing="8">
+                                <TextBlock x:Name="NetShieldTitle" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource HorusGoldBrush}" />
+                                <TextBlock x:Name="NetShieldSub" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource HorusMutedBrush}" />
+                                <StackPanel x:Name="NetShieldList" Spacing="6" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- PC Stealth / LAN Isolation Mode (1-Click Reversible) -->
+                        <Border Background="{StaticResource HorusSurfaceBrush}" BorderBrush="{StaticResource HorusBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="18">
+                            <StackPanel Spacing="10">
+                                <TextBlock x:Name="StealthTitle" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource HorusGoldBrush}" />
+                                <TextBlock x:Name="StealthSub" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource HorusMutedBrush}" />
+                                <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                                    <Button x:Name="StealthModeButton" Click="OnStealthToggle" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="16,8" FontSize="13" AutomationProperties.AutomationId="StealthModeButton" />
+                                    <TextBlock x:Name="StealthModeStatus" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{StaticResource HorusFaienceBrush}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
                         <!-- Router Security Card -->
                         <Border x:Name="RouterCard" Visibility="Collapsed" Background="{StaticResource HorusSurfaceBrush}" BorderBrush="{StaticResource HorusBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="18">
                             <StackPanel x:Name="RouterBody" Spacing="8" />
                         </Border>
 
-                        <!-- Step-by-step Router Hardening Guide -->
+                        <!-- Router UPnP Open Ports Manager (1-Click Close) -->
+                        <Border Background="{StaticResource HorusSurfaceBrush}" BorderBrush="{StaticResource HorusBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="18">
+                            <StackPanel Spacing="10">
+                                <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                                    <TextBlock x:Name="UpnpTitle" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource HorusGoldBrush}" VerticalAlignment="Center" />
+                                    <Button x:Name="UpnpScanButton" Click="OnUpnpScan" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="12,6" FontSize="12" AutomationProperties.AutomationId="UpnpScanButton" />
+                                    <ProgressRing x:Name="UpnpBusy" IsActive="False" Width="20" Height="20" Foreground="{StaticResource HorusFaienceBrush}" />
+                                </StackPanel>
+                                <TextBlock x:Name="UpnpSub" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource HorusMutedBrush}" />
+                                <TextBlock x:Name="UpnpStatus" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource HorusFaienceBrush}" />
+                                <StackPanel x:Name="UpnpList" Spacing="6" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Step-by-step Auto-Detected Egyptian Router Hardening Guide -->
                         <Expander x:Name="RouterGuideBox" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                             <TextBlock x:Name="RouterGuideSteps" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource HorusText2Brush}" />
                         </Expander>

@@ -5,6 +5,7 @@
 #include "horus/url.h"
 #include "horus/qr.h"
 #include "horus/fix.h"
+#include "horus/netguard.h"
 #include <map>
 #include <memory>
 #include <mutex>
@@ -93,6 +94,8 @@ namespace winrt::HorusShield::implementation
         void OnAdBlockOff(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnDataLeakScan(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnQuarantineRefresh(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnStealthToggle(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnUpnpScan(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
 
     private:
         void StartScan(bool elevated);
@@ -102,6 +105,8 @@ namespace winrt::HorusShield::implementation
         void Render();
         void RenderGuardLog();
         void RenderHomeNet();
+        void RenderNetShield();
+        void RenderUpnp(std::vector<horus::home::PortMapping> const& maps, bool scanned, bool answered);
         void RenderLiveNet();
         void RenderFileScan();
         void RenderUpdateBanner();
@@ -164,6 +169,9 @@ namespace winrt::HorusShield::implementation
         bool m_msgChecked = false;     // a message was checked (m_msg holds it)
         bool m_msgEmpty = false;       // Check was pressed with nothing pasted
         horus::msg::Result m_msg;
+        horus::netguard::ArpWatchState m_arpState;
+        bool m_stealthOn = false;
+        bool m_upnpBusy = false;
     };
 }
 

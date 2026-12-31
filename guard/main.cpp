@@ -6,9 +6,11 @@
 #include "horus/guard.h"
 #include "horus/usb.h"
 #include "horus/dataleak.h"
+#include "horus/netguard.h"
 #include "../core/win/guard_win.h"
 #include "../core/win/intel_win.h"
 #include "../core/win/usb_win.h"
+#include "../core/win/netguard_win.h"
 
 #include <windows.h>
 #include <shellapi.h>
@@ -94,6 +96,8 @@ void watch(DWORD intervalMs) {
     std::error_code hec;
     auto prevHostsTime = std::filesystem::last_write_time(hostsPath, hec);
     ULONGLONG lastC2 = GetTickCount64();
+    horus::netguard::ArpWatchState arpState;
+    ULONGLONG lastArpAlert = 0;
     while (!g_stop) {
         for (DWORD waited = 0; waited < intervalMs && !g_stop; waited += 250) Sleep(250);
         if (g_stop) break;
@@ -104,6 +108,23 @@ void watch(DWORD intervalMs) {
         if (!c2) now.c2 = before.c2;
         auto alerts = horus::guard::compare(before, now);
         before = std::move(now);
+        // Real-time ARP Spoofing / MITM Guard (GetIpNetTable2, zero-overhead local read)
+        {
+            const ULONGLONG tickMs = GetTickCount64();
+            const auto arpHits = horus::netguard::checkArpMitm(horus::win::netguard::collectArpTable(), "", tickMs / 1000, arpState);
+            if (!arpHits.empty() && (lastArpAlert == 0 || tickMs - lastArpAlert >= 60000)) {
+                lastArpAlert = tickMs;
+                for (const auto& f : arpHits) {
+                    horus::guard::Alert a;
+                    a.key = "net:" + f.key;
+                    a.sev = f.sev;
+                    a.title = f.title;
+                    a.body = f.todo;
+                    a.evidence = f.evidence;
+                    alerts.push_back(std::move(a));
+                }
+            }
+        }
         // Real-time hosts file tamper guard (catches banking/DNS redirection attacks)
         std::error_code curHec;
         const auto curHostsTime = std::filesystem::last_write_time(hostsPath, curHec);
