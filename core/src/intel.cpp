@@ -3,6 +3,7 @@
 
 #include <nlohmann/json.hpp>
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <regex>
 #include <stdexcept>
@@ -60,6 +61,20 @@ Pack parse(const std::string& text) {
     if (j.contains("malware") && j["malware"].contains("sha256"))
         for (const auto& h : j["malware"]["sha256"])
             if (h.is_string()) p.malwareSha256.insert(lower(h.get<std::string>()));
+    if (j.contains("malware") && j["malware"].contains("short") && j["malware"]["short"].is_object()) {
+        const auto& s = j["malware"]["short"];
+        if (s.value("bytes", 0) == 8 && s.contains("b64") && s["b64"].is_string()) {
+            const std::string raw = base64Decode(s["b64"].get<std::string>());
+            if (raw.size() % 8 == 0) {
+                p.malwareShort.reserve(raw.size() / 8);
+                for (size_t i = 0; i < raw.size(); i += 8) {
+                    uint64_t v = 0;
+                    for (size_t b = 0; b < 8; ++b) v = (v << 8) | static_cast<unsigned char>(raw[i + b]);
+                    p.malwareShort.insert(v);
+                }
+            }
+        }
+    }
     if (j.contains("drivers") && j["drivers"].is_array())
         for (const auto& d : j["drivers"])
             if (d.contains("sha256") && d["sha256"].is_string())
@@ -92,6 +107,26 @@ Pack parse(const std::string& text) {
             }
     }
     auto str = [](const nlohmann::json& o, const char* key) { return o.contains(key) && o[key].is_string() ? o[key].get<std::string>() : std::string(); };
+    if (j.contains("vuln_apps") && j["vuln_apps"].is_array())
+        for (const auto& a : j["vuln_apps"]) {
+            VulnApp app;
+            app.name = str(a, "name");
+            app.match = str(a, "match");
+            if (a.contains("ranges") && a["ranges"].is_array())
+                for (const auto& r : a["ranges"]) {
+                    VulnRange x;
+                    x.range.startIncluding = str(r, "start");
+                    x.range.endExcluding = str(r, "end");
+                    x.range.endIncluding = str(r, "endInc");
+                    x.count = r.value("n", 0);
+                    x.worst = str(r, "cve");
+                    x.cvss = r.contains("cvss") && r["cvss"].is_number() ? r["cvss"].get<double>() : 0;
+                    if (r.contains("used") && r["used"].is_array())
+                        for (const auto& c : r["used"]) if (c.is_string()) x.used.push_back(c.get<std::string>());
+                    if (x.count > 0) app.ranges.push_back(x);
+                }
+            if (!app.name.empty() && !app.match.empty()) p.vulnApps.push_back(app);
+        }
     if (j.contains("eol") && j["eol"].is_object()) {
         const auto& e = j["eol"];
         if (e.contains("products") && e["products"].is_array())
@@ -123,6 +158,12 @@ Pack parse(const std::string& text) {
                 for (const auto& x : list) p.winBuilds[build].push_back({x.value("ubr", 0), str(x, "date"), str(x, "kb")});
             }
     }
+    if (j.contains("windows") && j["windows"].is_object() && j["windows"].contains("used") && j["windows"]["used"].is_object())
+        for (const auto& [b, list] : j["windows"]["used"].items()) {
+            const int build = std::atoi(b.c_str());
+            if (build <= 0 || !list.is_array()) continue;
+            for (const auto& x : list) if (x.value("ubr", 0) > 0) p.winUsed[build].push_back({str(x, "cve"), x.value("ubr", 0)});
+        }
     if (j.contains("c2") && j["c2"].is_object()) {
         const auto& c = j["c2"];
         auto label = [&](const nlohmann::json& x) { return str(x, "tag") + ", " + str(x, "src"); };
@@ -167,6 +208,14 @@ Pack parse(const std::string& text) {
             if (v.is_string() && k.size() == 6) p.oui[k] = v.get<std::string>();
     p.loaded = true;
     return p;
+}
+
+bool Pack::knownMalware(const std::string& hex) const {
+    const std::string h = lower(hex);
+    if (h.empty()) return false;
+    if (malwareSha256.count(h)) return true;
+    if (h.size() != 64 || h.find_first_not_of("0123456789abcdef") != std::string::npos) return false;
+    return malwareShort.count(std::strtoull(h.substr(0, 16).c_str(), nullptr, 16)) > 0;
 }
 
 std::vector<Finding> checkDrivers(const std::vector<DriverItem>& drivers, const Pack& pack, const KernelProtection& kp) {
@@ -336,6 +385,68 @@ std::vector<Finding> checkKev(const std::vector<InstalledApp>& apps, const Pack&
     return out;
 }
 
+std::vector<Finding> checkVulns(const std::vector<InstalledApp>& apps, const Pack& pack, const std::vector<Finding>& kev) {
+    std::vector<Finding> out;
+    if (!pack.loaded) return out;
+    static const std::regex verInName(R"(\d+(\.\d+)+)");
+    std::vector<std::string> lines;
+    std::set<std::string> seen;
+    size_t programs = 0;
+    bool used = false;
+    for (const auto& app : pack.vulnApps) {
+        bool reported = false;
+        for (const auto& f : kev) reported = reported || f.key == "kev:" + app.name;
+        if (reported) continue;
+        std::regex rx;
+        try { rx = std::regex(app.match, std::regex::icase | std::regex::ECMAScript); } catch (...) { continue; }
+        for (const auto& s : apps) {
+            if (!std::regex_search(s.name, rx)) continue;
+            std::string ver = s.version;
+            if (ver.empty()) { std::smatch m; if (std::regex_search(s.name, m, verInName)) ver = m[0].str(); }
+            if (ver.empty() || numbers(ver).empty() || !seen.insert(app.name + "|" + ver).second) continue;
+            int n = 0;
+            const VulnRange* worst = nullptr;
+            std::string fix;
+            std::vector<std::string> attacks;
+            for (const auto& r : app.ranges) {
+                if (!inRange(ver, r.range)) continue;
+                n += r.count;
+                if (!worst || r.cvss > worst->cvss) worst = &r;
+                if (!r.range.endExcluding.empty() && (fix.empty() || compareVersion(r.range.endExcluding, fix) > 0)) fix = r.range.endExcluding;
+                attacks.insert(attacks.end(), r.used.begin(), r.used.end());
+            }
+            if (!worst) continue;
+            ++programs;
+            used = used || !attacks.empty();
+            char score[16];
+            std::snprintf(score, sizeof score, "%.1f", worst->cvss);
+            std::string line = app.name + " " + ver + ": " + std::to_string(n) + (n == 1 ? " serious flaw" : " serious flaws") + ", worst " + worst->worst + " (CVSS " + score + ")";
+            if (!fix.empty()) line += ", fixed in " + fix;
+            if (!attacks.empty()) line += " [used in attacks: " + attacks.front() + (attacks.size() > 1 ? " +" + std::to_string(attacks.size() - 1) : "") + "]";
+            lines.push_back(line);
+        }
+    }
+    if (!programs) return out;
+    Finding f;
+    f.key = "old-apps";
+    f.sev = used ? Sev::High : Sev::Med;
+    const std::string n = std::to_string(programs);
+    f.title = Text{"برامج قديمة فيها ثغرات خطيرة اتصلحت في نسخة أحدث (" + n + ")", "برامج قديمة فيها ثغرات خطيرة أُصلحت في إصدار أحدث (" + n + ")",
+                   "Old programs with serious flaws that a newer version fixes (" + n + ")"} +
+              (used ? Text{"، منها ثغرات اتستخدمت في هجمات حقيقية", "، منها ثغرات استُخدمت في هجمات حقيقية", ", some used in real attacks"} : Text{});
+    f.why = {"الثغرات دي منشورة للكل، يعني أي حد يقدر يعرفها. ملف أو صفحة متجهزة ممكن تستغلها. ده معناه إن الباب مفتوح، مش إن حد دخل.",
+             "هذه الثغرات منشورة للجميع، أي أن بإمكان أي شخص معرفتها. ويمكن لملف أو صفحة معدّة استغلالها. وهذا يعني أن الباب مفتوح، لا أن أحدًا دخل.",
+             "These flaws are public, so anyone can learn them. A crafted file or page can use them. It means the door is open, not that anyone came in."};
+    f.todo = {"افتح كل برنامج من القايمة ودوّر على «تحديث»، أو نزّل آخر نسخة من موقعه الرسمي. والبرنامج اللي مش بتستخدمه، امسحه.",
+              "افتح كل برنامج في القائمة وابحث عن «تحديث»، أو نزّل أحدث إصدار من موقعه الرسمي. واحذف البرنامج الذي لا تستخدمه.",
+              "Open each program on the list and look for \"update\", or get the newest version from its official site. Remove the ones you do not use."};
+    for (size_t i = 0; i < lines.size() && i < 12; ++i) f.evidence.push_back(lines[i]);
+    if (lines.size() > 12) f.evidence.push_back("+ " + std::to_string(lines.size() - 12) + " more");
+    f.attack = {"T1203"};
+    out.push_back(f);
+    return out;
+}
+
 std::vector<Finding> checkEol(const std::vector<InstalledApp>& apps, const Pack& pack, const std::string& today) {
     std::vector<Finding> out;
     if (!pack.loaded) return out;
@@ -457,7 +568,11 @@ std::vector<Finding> checkWindows(const OsInfo& os, const Pack& pack, const std:
             for (const auto& b : bl->second) missing += b.ubr > os.ubr;
             Finding f;
             f.key = "os-patches";
-            f.sev = gap > 45 ? Sev::High : Sev::Low;
+            // flaws used in real attacks that this update number does not have yet (newest first in the pack)
+            std::vector<std::string> open;
+            if (const auto u = pack.winUsed.find(os.build); u != pack.winUsed.end())
+                for (const auto& x : u->second) if (x.ubr > os.ubr) open.push_back(x.cve);
+            f.sev = gap > 45 || !open.empty() ? Sev::High : Sev::Low;
             f.title = mine ? Text{"Windows ناقصه تحديثات أمنية، آخر تحديث عليه من " + mine->date, "تنقص Windows تحديثات أمنية، وآخر تحديث مثبّت بتاريخ " + mine->date,
                                   "Windows is missing security updates; the last one installed is from " + mine->date}
                            : Text{"Windows ناقصه تحديثات أمنية، آخر تحديث عليه من أكتر من سنة", "تنقص Windows تحديثات أمنية، وآخر تحديث مثبّت منذ أكثر من عام",
@@ -468,6 +583,14 @@ std::vector<Finding> checkWindows(const OsInfo& os, const Pack& pack, const std:
                       "Open Settings > Windows Update, install every update and restart."};
             f.evidence = {"Installed: " + ver, "Latest: " + std::to_string(os.build) + "." + std::to_string(latest->ubr) + " (" + latest->kb + ", " + latest->date + ")",
                           "Updates released since: " + std::to_string(missing)};
+            if (!open.empty()) {
+                const std::string k = std::to_string(open.size());
+                f.title = f.title + Text{"، ومنها إصلاح ثغرات اتستخدمت في هجمات حقيقية (" + k + ")", "، ومنها إصلاح ثغرات استُخدمت في هجمات حقيقية (" + k + ")",
+                                         ", including fixes for flaws used in real attacks (" + k + ")"};
+                std::string list;
+                for (size_t i = 0; i < open.size() && i < 6; ++i) list += (i ? ", " : "") + open[i];
+                f.evidence.push_back("Used in attacks, still open (CISA KEV): " + list + (open.size() > 6 ? " + " + std::to_string(open.size() - 6) + " more" : ""));
+            }
             f.attack = {"T1203", "T1068"};
             out.push_back(f);
         }
@@ -480,7 +603,7 @@ std::vector<Finding> checkKnownMalware(const std::vector<Autostart>& items, cons
     if (!pack.loaded) return out;
     for (const auto& it : items) {
         const std::string h = lower(it.file.sha256);
-        if (h.empty() || !pack.malwareSha256.count(h)) continue;
+        if (!pack.knownMalware(h)) continue;
         Finding f;
         f.key = "known-malware:" + h;
         f.sev = Sev::Crit;

@@ -196,6 +196,46 @@ int main() {
         CHECK(keys(intel::checkWindows(w23, ep, today)) == "os-eol:2|");                     // 23H2 Home/Pro ended 2025-11-11
     }
 
+    {   // the richer pack: every fingerprint in short form, common programs, Windows flaws used in attacks
+        const auto rp = intel::parse(R"PACK({"schema":1,"generatedAt":"2026-12-29T00:00:00Z",
+          "malware":{"sha256":["aa00000000000000000000000000000000000000000000000000000000000001"],"short":{"n":2,"bytes":8,"b64":"ASNFZ4mrze//7t3Mu6qZiA=="}},
+          "vuln_apps":[
+            {"name":"VLC","match":"^VLC media player","ranges":[{"end":"3.0.20","n":3,"cve":"CVE-2023-47359","cvss":9.8}]},
+            {"name":"WinRAR","match":"^WinRAR","ranges":[{"end":"7.13","n":1,"cve":"CVE-2025-8088","cvss":8.8,"used":["CVE-2025-8088"]}]},
+            {"name":"Mozilla Firefox","match":"^Mozilla Firefox(?!.*\\bESR\\b)","ranges":[{"end":"162.0","n":9,"cve":"CVE-X","cvss":8.8}]},
+            {"name":"Mozilla Firefox ESR","match":"^Mozilla Firefox.*\\bESR\\b","ranges":[{"start":"141.0","end":"153.4","n":4,"cve":"CVE-Y","cvss":8.8}]},
+            {"name":"Foxit PDF Reader","match":"^Foxit (PDF )?Reader","ranges":[{"endInc":"2026.2.0.39747","n":2,"cve":"CVE-Z","cvss":7.8}]}],
+          "windows":{"builds":{"26200":[{"ubr":10253,"date":"2026-12-11","kb":"KB5143899"},{"ubr":10100,"date":"2026-11-11","kb":"KB5"}]},
+                     "used":{"26200":[{"cve":"CVE-2026-105519","ubr":10187},{"cve":"CVE-OLD","ubr":9000}]}}})PACK");
+        CHECK(rp.malwareShort.size() == 2);
+        const std::string tail(48, '0');
+        CHECK(rp.knownMalware("0123456789abcdef" + tail) && rp.knownMalware("FFEEDDCCBBAA9988" + tail));   // short list, any case
+        CHECK(rp.knownMalware("aa00000000000000000000000000000000000000000000000000000000000001"));          // whole list
+        CHECK(!rp.knownMalware("0123456789abcdee" + tail) && !rp.knownMalware("") && !rp.knownMalware("0123456789abcdef") && !rp.knownMalware("zz23456789abcdef" + tail));
+
+        auto one = [&](const char* name, const char* ver) { return intel::checkVulns({{name, ver, "", ""}}, rp, {}); };
+        auto v = one("VLC media player", "3.0.17.4");
+        CHECK(threeLanguages(v) && v.size() == 1 && v[0].key == "old-apps" && v[0].sev == Sev::Med && !v[0].ioc && v[0].evidence.size() == 1);
+        if (v.size() == 1) CHECK(v[0].evidence[0] == "VLC 3.0.17.4: 3 serious flaws, worst CVE-2023-47359 (CVSS 9.8), fixed in 3.0.20");
+        CHECK(one("VLC media player", "3.0.20").empty() && one("VLC media player", "3.0.24").empty() && one("VLC media player", "").empty());
+        CHECK(one("Mozilla Firefox 153.9.0 ESR (x64 ar)", "153.9.0").empty());                    // a patched long-support version is not old
+        CHECK(one("Mozilla Firefox 153.3.0 ESR (x64 ar)", "153.3.0").size() == 1 && one("Mozilla Firefox (x64 ar)", "153.9.0").size() == 1);
+        CHECK(one("Foxit PDF Reader", "2026.2.0.39747").size() == 1 && one("Foxit PDF Reader", "2026.2.2.39862").empty());
+        auto w = one("WinRAR 7.01 (64-bit)", "7.01.0");
+        CHECK(threeLanguages(w) && w.size() == 1 && w[0].sev == Sev::High);                      // used in attacks
+        Finding k; k.key = "kev:WinRAR";
+        CHECK(intel::checkVulns({{"WinRAR 7.01 (64-bit)", "7.01.0", "", ""}}, rp, {k}).empty());  // already said, once is enough
+        CHECK(intel::checkVulns({{"VLC media player", "3.0.17", "", ""}}, intel::Pack{}, {}).empty());
+
+        intel::OsInfo o; o.build = 26200; o.editionId = "Professional";
+        o.ubr = 10100;   // 30 days behind: low by age alone, high because a flaw used in attacks is open
+        auto p = intel::checkWindows(o, rp, "2026-12-29");
+        CHECK(threeLanguages(p) && p.size() == 1 && p[0].key == "os-patches" && p[0].sev == Sev::High);
+        if (p.size() == 1) CHECK(p[0].evidence.back() == "Used in attacks, still open (CISA KEV): CVE-2026-105519");
+        o.ubr = 10253;
+        CHECK(intel::checkWindows(o, rp, "2026-12-29").empty());
+    }
+
     std::printf("%d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }

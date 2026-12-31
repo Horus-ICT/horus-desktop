@@ -9,6 +9,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <unordered_set>
 
 namespace horus::intel {
 
@@ -34,6 +35,20 @@ struct KevApp {
     std::string name, match;   // match: case-insensitive regex on the installed program's display name
     std::vector<KevRange> ranges;
 };
+
+/** Versions of a common program with serious flaws (CVSS 7 or more) that a newer version fixes (NVD, vulns.py in horus-intel). */
+struct VulnRange {
+    KevRange range;                  // startIncluding, and endExcluding or endIncluding
+    int count = 0;                   // how many flaws share this range
+    std::string worst;               // the most serious one
+    double cvss = 0;
+    std::vector<std::string> used;   // those used in real attacks
+};
+struct VulnApp {
+    std::string name, match;
+    std::vector<VulnRange> ranges;
+};
+struct WinFlaw { std::string cve; int ubr = 0; };   // used in real attacks; fixed by this update number of the build
 
 /** A program as Windows lists it under Uninstall. */
 struct InstalledApp {
@@ -74,7 +89,12 @@ struct Bloom {
 struct Pack {
     std::string generatedAt;                       // ISO 8601, compared to refuse an older pack (no rollback)
     std::set<std::string> malwareSha256;           // lowercase hex
+    std::unordered_set<uint64_t> malwareShort;     // every fingerprint seen so far, as the first 8 bytes of its SHA-256
+    /** True when a file's SHA-256 (hex, any case) is a known malware file, in either list. */
+    bool knownMalware(const std::string& sha256Hex) const;
     std::map<std::string, Driver> drivers;         // lowercase sha256 -> driver
+    std::vector<VulnApp> vulnApps;
+    std::map<int, std::vector<WinFlaw>> winUsed;   // build -> flaws used in attacks and the update that fixes them
     std::vector<KevApp> kevApps;
     std::string kevCatalog;                        // CISA catalog version
     std::vector<EolProduct> eolProducts;
@@ -148,6 +168,12 @@ bool inRange(const std::string& version, const KevRange& r);
  */
 std::vector<Finding> checkKev(const std::vector<InstalledApp>& apps, const Pack& pack);
 
+/**
+ * Installed programs with serious flaws that a newer version fixes: one finding listing them, medium, or high when one of the flaws is
+ * used in attacks. A program that checkKev already reported ([kev]) is left to that finding.
+ */
+std::vector<Finding> checkVulns(const std::vector<InstalledApp>& apps, const Pack& pack, const std::vector<Finding>& kev);
+
 /** Installed programs whose support ended before [today] (YYYY-MM-DD): one medium finding listing them (v0.7 eol-apps). */
 std::vector<Finding> checkEol(const std::vector<InstalledApp>& apps, const Pack& pack, const std::string& today);
 
@@ -156,7 +182,7 @@ const WinCycle* windowsCycle(const OsInfo& os, const Pack& pack);
 
 /**
  * v0.7's Windows rules: this version out of support (high; medium when the machine still gets monthly updates after the end,
- * as with ESU) and missing cumulative updates (over 20 days behind: low, over 45: high). Server and Insider builds are skipped.
+ * as with ESU) and missing cumulative updates (over 20 days behind: low, over 45 or when a flaw used in attacks is open: high). Server and Insider builds are skipped.
  */
 std::vector<Finding> checkWindows(const OsInfo& os, const Pack& pack, const std::string& today);
 

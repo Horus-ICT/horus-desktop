@@ -35,7 +35,7 @@ std::vector<Finding> check(const std::vector<Entry>& entries, const horus::intel
         if (e.dir && (e.hidden || e.system)) hiddenDirs.insert(e.drive + "|" + lower(e.name));
     for (const auto& e : entries) {
         const std::string where = e.drive + "\\" + e.name;
-        if (!e.file.sha256.empty() && pack.malwareSha256.count(e.file.sha256)) {
+        if (pack.knownMalware(e.file.sha256)) {
             Finding f;
             f.key = "known-malware:usb:" + e.name;
             f.sev = Sev::Crit;
