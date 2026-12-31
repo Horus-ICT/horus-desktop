@@ -357,7 +357,7 @@ void watchRansomwareFolders(const std::atomic<bool>& stopFlag,
         std::vector<BYTE> buf;
     };
 
-    const REFKNOWNFOLDERID folders[3] = {FOLDERID_Documents, FOLDERID_Desktop, FOLDERID_Pictures};
+    const KNOWNFOLDERID folders[3] = {FOLDERID_Documents, FOLDERID_Desktop, FOLDERID_Pictures};
     std::vector<DirWatch> watches;
     for (int i = 0; i < 3; ++i) {
         const std::wstring d = knownFolder(folders[i]);
