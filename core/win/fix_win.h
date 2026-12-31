@@ -16,7 +16,8 @@ struct FixResult {
 
 /** Removes [value] from the Run key [where] (validated again here). Journal first: if the journal cannot be written, nothing changes. */
 FixResult removeRun(const horus::fix::Where& where, const std::wstring& value);
-/** Puts back what entry [id] removed (same type and data); the entry is then marked undone. */
+/** Puts back what entry [id] removed or changed, exactly as it was; the entry is then marked undone. A hardening setting that
+ *  something else changed since is left alone. */
 FixResult undo(const std::string& id);
 /** The journal as JSON text (an array; empty array if none). */
 std::string journalJson();
@@ -24,7 +25,8 @@ std::string journalJson();
 FixResult blockAppFirewall(const std::wstring& exePath, bool block);
 /** Applies a safe DNS preset ("family" 1.1.1.3, "security" 9.9.9.9, or "dhcp" automatic) to active IPv4 adapters. Requires administrator rights. */
 FixResult setSafeDns(const std::string& preset);
-/** Applies an allowlisted Windows hardening action (rdp, smbv1, pua, cfa, lsa-ppl, driver-blocklist, llmnr, webclient, wsh, smb-signing). Requires admin. */
+/** Changes one hardening setting from horus::fix::hardenings(): what it was goes to the journal first, a restore point is made,
+ *  and the change is read back. Requires administrator rights. */
 FixResult applyHardening(const std::string& action);
 /** Read-only audit of 10 Windows 10/11 zero-day attack-surface mitigations and OS build/EOL state (returns JSON). */
 std::string winPostureJson();

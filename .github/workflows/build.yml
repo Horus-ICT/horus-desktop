@@ -262,6 +262,33 @@ jobs:
           Write-Host ("guard CPU: {0:N2}% of one core, {1:N1} MB" -f $pct, ($p.WorkingSet64 / 1MB))
           Stop-Process $p -Force
           if ($pct -ge 1) { Write-Error "The guard uses too much CPU"; exit 1 }
+      # hardening on Windows: what a setting was goes to the journal, and undo puts it back, both when there was no value and
+      # when there was one; a setting changed by something else since is left alone; an unknown name changes nothing
+      - name: Hardening and undo (horus-scan --harden, --undo)
+        shell: pwsh
+        run: |
+          $exe = "build/Release/horus-scan.exe"
+          function J($a) { (& $exe @a) | ConvertFrom-Json }
+          $k = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient'
+          function V { (Get-ItemProperty -Path $k -ErrorAction SilentlyContinue).EnableMulticast }
+          if (Test-Path $k) { Remove-ItemProperty -Path $k -Name EnableMulticast -ErrorAction SilentlyContinue }
+          $r = J @('--harden', 'disable-llmnr'); $p = J @('--posture')
+          Write-Host "set: ok=$($r.ok) id=$($r.id) restorePoint=$($r.restorePoint) $($r.why) value=$(V)"
+          if (-not $r.ok -or (V) -ne 0 -or $p.undo.'disable-llmnr' -ne $r.id) { Write-Error "Not set, or no undo offered"; exit 1 }
+          $again = J @('--harden', 'disable-llmnr')
+          if (-not $again.ok -or $again.id) { Write-Error "A setting that was already so was journalled"; exit 1 }
+          $u = J @('--undo', $r.id)
+          if (-not $u.ok -or $null -ne (V)) { Write-Error "Undo did not remove the value: $($u.why)"; exit 1 }
+          Set-ItemProperty -Path $k -Name EnableMulticast -Value 1 -Type DWord
+          $r = J @('--harden', 'disable-llmnr'); $u = J @('--undo', $r.id)
+          if (-not $u.ok -or (V) -ne 1) { Write-Error "Undo did not bring the old value back"; exit 1 }
+          $r = J @('--harden', 'disable-llmnr'); Set-ItemProperty -Path $k -Name EnableMulticast -Value 7 -Type DWord
+          $u = J @('--undo', $r.id)
+          if ($u.ok -or (V) -ne 7) { Write-Error "Undo overwrote someone else's change"; exit 1 }
+          Remove-ItemProperty -Path $k -Name EnableMulticast
+          $n = J @('--harden', 'disable-defender')
+          if ($n.ok) { Write-Error "An unknown action was accepted"; exit 1 }
+          exit 0
       # self-update: latest.json is read from GitHub; nothing is downloaded or installed while no signer is pinned
       - name: Update check (horus-scan --check-update)
         shell: pwsh

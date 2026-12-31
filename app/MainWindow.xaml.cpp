@@ -1424,6 +1424,19 @@ namespace winrt::HorusShield::implementation
 
     void MainWindow::ApplyHardeningAction(std::wstring action)
     {
+        // the first press says what may stop working; only a second press on the same setting changes it
+        if (m_hardenAsked != action)
+        {
+            using namespace horus::ui;
+            const auto* h = horus::fix::hardening(winrt::to_string(action));
+            if (!h) return;
+            m_hardenAsked = action;
+            HardenStatus().Foreground(brush(0xE5, 0xA9, 0x3B));
+            HardenStatus().Text(wide(m_lang == EN ? h->effect.en : m_lang == AR ? h->effect.ar : h->effect.eg) + L"\n" + T(m_lang, S_HardenAsk));
+            HardenStatus().StartBringIntoView();
+            return;
+        }
+        m_hardenAsked.clear();
         HardenRdpBtn().IsEnabled(false);
         HardenSmbBtn().IsEnabled(false);
         HardenCfaBtn().IsEnabled(false);
@@ -1497,6 +1510,26 @@ namespace winrt::HorusShield::implementation
             return L"";
         };
 
+        const auto undoFor = [&](const std::string& action) -> std::string {
+            return !action.empty() && j.contains("undo") && j["undo"].is_object() ? j["undo"].value(action, std::string()) : std::string();
+        };
+        const auto undoButton = [&](const std::string& entry) {
+            Button b;
+            b.Content(box_value(T(m_lang, S_FixUndo)));
+            b.FontSize(11);
+            b.Padding(ThicknessHelper::FromLengths(10, 4, 10, 4));
+            Grid::SetColumn(b, 1);
+            auto self = get_strong();
+            b.Click([self, entry](IInspectable const&, RoutedEventArgs const&) {
+                self->RunScanner(L"--undo " + wide(entry), [self](int code) {
+                    self->HardenStatus().Foreground(code == 0 ? resBrush(L"HorusFaienceBrush") : resBrush(L"HorusCarnelianBrush"));
+                    self->HardenStatus().Text(T(self->m_lang, code == 0 ? S_HardenUndone : S_HardenUndoFail));
+                    self->RunScanner(L"--posture", [self](int) { self->RenderPosture(); });
+                }, true);
+            });
+            return b;
+        };
+
         for (const auto& c : j["checks"])
         {
             const std::string id = c.value("id", std::string());
@@ -1538,8 +1571,24 @@ namespace winrt::HorusShield::implementation
                 });
                 row.Children().Append(fixBtn);
             }
+            else if (const std::string undoId = undoFor(action); ok && !undoId.empty()) row.Children().Append(undoButton(undoId));
             card.Child(row);
             list.Children().Append(card);
+        }
+        // a change with no check of its own in the list above
+        if (const std::string undoId = undoFor("enable-pua"); !undoId.empty())
+        {
+            StackPanel line;
+            line.Orientation(Orientation::Horizontal);
+            line.Spacing(10);
+            TextBlock lbl;
+            lbl.Text(T(m_lang, S_HardenPuaBtn));
+            lbl.FontSize(12);
+            lbl.Foreground(resBrush(L"HorusTextBrush"));
+            lbl.VerticalAlignment(VerticalAlignment::Center);
+            line.Children().Append(lbl);
+            line.Children().Append(undoButton(undoId));
+            list.Children().Append(line);
         }
     }
 
