@@ -140,6 +140,7 @@ void watch(DWORD intervalMs) {
                         a.title = v.title;
                         a.body = v.reason;
                         a.evidence = v.evidence;
+                        if (frozen) a.evidence.push_back("Frozen, as you chose: " + proc.name + " (PID " + std::to_string(proc.pid) + ")");
                         alerts.push_back(std::move(a));
                     }
                 }
@@ -307,14 +308,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     std::thread t(watch, interval);
     std::thread rWatch([&] {
         horus::win::edr::watchRansomwareFolders(g_stop, g_paused, home(),
-            [](const horus::edr::BurstVerdict& v, uint32_t frozenPid, const std::string& frozenName) {
+            [](const horus::edr::BurstVerdict& v) {
                 horus::guard::Alert a;
                 a.key = v.baitTouched ? "edr:bait-touched" : "edr:ransomware-burst";
                 a.sev = horus::Sev::Crit;
                 a.title = v.title;
                 a.body = v.reason;
                 a.evidence = v.evidence;
-                if (frozenPid != 0) a.evidence.push_back("Auto-frozen PID " + std::to_string(frozenPid) + " (" + frozenName + ")");
                 logAlert(a);
                 {
                     std::lock_guard<std::mutex> g(g_lock);

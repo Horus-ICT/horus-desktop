@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Horus ICT (horusict.com). All rights reserved. Proprietary and confidential.
 #include "edr_win.h"
+#include "horus/av.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -242,19 +243,19 @@ void saveBaseline(const std::filesystem::path& path, const horus::edr::EwmaBasel
 bool isAutoFreezeEnabled(const std::filesystem::path& configPath) {
     try {
         std::ifstream f(configPath, std::ios::binary);
-        if (!f) return true;   // default ON for confirmed ransomware burst & shadow-copy deletion
+        if (!f) return false;
         std::ostringstream ss;
         ss << f.rdbuf();
         const auto j = nlohmann::json::parse(ss.str());
-        return j.value("autoFreeze", true);
-    } catch (...) { return true; }
+        return j.value("freezeOnBackupDelete", false);
+    } catch (...) { return false; }
 }
 
 void setAutoFreezeEnabled(const std::filesystem::path& configPath, bool enabled) {
     try {
         std::error_code ec;
         std::filesystem::create_directories(configPath.parent_path(), ec);
-        std::ofstream(configPath, std::ios::binary) << nlohmann::json({{"autoFreeze", enabled}}).dump(2);
+        std::ofstream(configPath, std::ios::binary) << nlohmann::json({{"freezeOnBackupDelete", enabled}}).dump(2);
     } catch (...) {}
 }
 
@@ -302,53 +303,23 @@ double sampleFileEntropy(const std::filesystem::path& path) {
     return horus::edr::shannonEntropy(buf.data(), got);
 }
 
-uint32_t findTopWriterProcess(std::string* outName, std::string* outPath) {
-    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snap == INVALID_HANDLE_VALUE) return 0;
-    uint32_t bestPid = 0;
-    ULONGLONG bestScore = 0;
-    std::string bestName, bestPath;
-    const DWORD selfPid = GetCurrentProcessId();
-
-    PROCESSENTRY32W pe{};
-    pe.dwSize = sizeof pe;
-    if (Process32FirstW(snap, &pe)) {
-        do {
-            const uint32_t pid = pe.th32ProcessID;
-            if (pid <= 4 || pid == selfPid) continue;
-            const std::string name = narrow(pe.szExeFile);
-            if (horus::behavior::isProtectedSystemProcess(name)) continue;
-            HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-            if (!h) continue;
-            IO_COUNTERS io{};
-            if (GetProcessIoCounters(h, &io) && io.WriteTransferCount > 0) {
-                wchar_t pbuf[MAX_PATH * 2] = {};
-                DWORD psz = static_cast<DWORD>(sizeof(pbuf) / sizeof(pbuf[0]));
-                std::string p;
-                if (QueryFullProcessImageNameW(h, 0, pbuf, &psz)) p = narrow(std::wstring(pbuf, psz));
-                const bool signedBin = isSignedCached(p);
-                // Strongly weight unsigned processes writing rapidly during a ransomware burst
-                const ULONGLONG weight = io.WriteTransferCount * (signedBin ? 1ULL : 8ULL);
-                if (weight > bestScore) {
-                    bestScore = weight;
-                    bestPid = pid;
-                    bestName = name;
-                    bestPath = p;
-                }
-            }
-            CloseHandle(h);
-        } while (Process32NextW(snap, &pe));
-    }
-    CloseHandle(snap);
-    if (outName) *outName = bestName;
-    if (outPath) *outPath = bestPath;
-    return bestPid;
+/** A PDF, Office file or picture whose first bytes are no longer that format. */
+static bool headerGone(const std::filesystem::path& p) {
+    HANDLE h = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    std::string head(64, '\0');
+    DWORD got = 0;
+    const BOOL ok = ReadFile(h, head.data(), static_cast<DWORD>(head.size()), &got, nullptr);
+    CloseHandle(h);
+    if (!ok) return false;
+    head.resize(got);
+    return !horus::av::formatIntact(narrow(p.filename().wstring()), head);
 }
 
 void watchRansomwareFolders(const std::atomic<bool>& stopFlag,
                             const std::atomic<bool>& pausedFlag,
                             const std::filesystem::path& homeDir,
-                            std::function<void(const horus::edr::BurstVerdict&, uint32_t frozenPid, const std::string& frozenName)> onBurst) {
+                            std::function<void(const horus::edr::BurstVerdict&)> onBurst) {
     struct DirWatch {
         std::filesystem::path dir;
         HANDLE hDir = INVALID_HANDLE_VALUE;
@@ -419,21 +390,13 @@ void watchRansomwareFolders(const std::atomic<bool>& stopFlag,
                 const double ent = (fni->Action == FILE_ACTION_MODIFIED || renamed) ? sampleFileEntropy(full) : 0.0;
 
                 const ULONGLONG nowMs = GetTickCount64();
-                const auto v = tracker.observe({nowMs, fullUtf8, renamed, isBait, ent});
+                const auto v = tracker.observe({nowMs, fullUtf8, renamed, isBait, ent, ent >= 7.0 && headerGone(full)});
                 if (v.triggered && (lastAlertMs == 0 || nowMs - lastAlertMs >= 30000)) {
                     lastAlertMs = nowMs;
-                    uint32_t frozenPid = 0;
-                    std::string frozenName, frozenPath;
-                    if (v.autoFreeze && isAutoFreezeEnabled(homeDir / L"edr_config.json")) {
-                        const uint32_t cand = findTopWriterProcess(&frozenName, &frozenPath);
-                        if (cand != 0 && freezeProcess(cand, true)) {
-                            frozenPid = cand;
-                        }
-                    }
-                    appendEdrEvent(homeDir / L"edr_events.jsonl", frozenPid, frozenName, frozenPath,
-                                   100, frozenPid != 0, v.baitTouched ? "edr-bait-touched" : "edr-ransomware-burst",
+                    // only an alert: the busiest writer on a PC is often the browser or a sync program, not the culprit
+                    appendEdrEvent(homeDir / L"edr_events.jsonl", 0, "", "", 100, false, v.baitTouched ? "edr-bait-touched" : "edr-ransomware-burst",
                                    v.title, v.reason, v.evidence);
-                    if (onBurst) onBurst(v, frozenPid, frozenName);
+                    if (onBurst) onBurst(v);
                 }
                 if (fni->NextEntryOffset == 0) break;
                 ptr += fni->NextEntryOffset;

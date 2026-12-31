@@ -59,11 +59,11 @@ struct FileEvent {
     bool renamed = false;
     bool isBait = false;
     double entropy = 0.0;          // 0.0..8.0 bits/byte (computed on head bytes if readable)
+    bool damaged = false;          // a known format (PDF, Office, picture) whose header is no longer that format
 };
 
 struct BurstVerdict {
     bool triggered = false;
-    bool autoFreeze = false;
     size_t filesInWindow = 0;
     size_t highEntropyFiles = 0;
     size_t renamedFiles = 0;
@@ -83,6 +83,9 @@ public:
 private:
     std::deque<FileEvent> m_events;
 };
+
+/** True for formats that are compressed by nature (photos, video, Office, archives): random-looking bytes are normal there. */
+bool isCompressedFormat(const std::string& pathOrName);
 
 /** Computes Shannon entropy (0.0 .. 8.0 bits/byte) of a byte buffer. */
 double shannonEntropy(const uint8_t* data, size_t len);

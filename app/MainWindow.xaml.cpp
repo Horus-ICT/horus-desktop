@@ -1618,7 +1618,7 @@ namespace winrt::HorusShield::implementation
         horus::edr::ProcessSnapshot simVss{99999, 1000, "vssadmin.exe", "cmd.exe", "C:\\Windows\\System32\\vssadmin.exe", "vssadmin.exe delete shadows /all /quiet", true};
         const auto pv = horus::edr::evaluateProcess(simVss, emptyBase, 1700000000);
 
-        const bool ok = bv.triggered && bv.autoFreeze && pv.action == horus::edr::Action::AutoFreeze && pv.isAntiBackup;
+        const bool ok = bv.triggered && pv.action == horus::edr::Action::AutoFreeze && pv.isAntiBackup;
         BehaviorStatus().Foreground(ok ? resBrush(L"HorusFaienceBrush") : resBrush(L"HorusCarnelianBrush"));
         BehaviorStatus().Text(T(m_lang, ok ? S_EdrSimOk : S_EdrSimFail));
     }
