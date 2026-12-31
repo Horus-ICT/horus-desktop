@@ -217,6 +217,13 @@ FileInfo fileInfo(const std::string& pathIn) {
     if (!f.exists) return f;
     f.signature = signature(p, &f.signer);
     f.sha256 = sha256(p);
+    // Horus's own programs, only in the folder this one runs from
+    static const std::string here = [] {
+        wchar_t exe[MAX_PATH] = {};
+        const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
+        return n > 0 && n < MAX_PATH ? utf8(std::wstring(exe, n)) : std::string();
+    }();
+    f.own = horus::isOwnProgram(utf8(p), here);
     return f;
 }
 
@@ -1099,7 +1106,8 @@ LiveNetSnapshot liveNetState() {
 
     // Collect currently Horus-blocked exe paths (lowercase) from Windows Firewall
     std::set<std::string> blockedPaths;
-    if (SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) {
+    {
+        ComInit com;   // first, so that it closes COM after the pointers below let go (the other order crashed)
         Com<INetFwPolicy2> pol;
         if (SUCCEEDED(CoCreateInstance(__uuidof(NetFwPolicy2), nullptr, CLSCTX_INPROC_SERVER, __uuidof(INetFwPolicy2), reinterpret_cast<void**>(pol.put()))) && pol) {
             Com<INetFwRules> rules;
@@ -1134,7 +1142,6 @@ LiveNetSnapshot liveNetState() {
                 }
             }
         }
-        CoUninitialize();
     }
 
     std::map<std::string, LiveAppConn> byApp;
@@ -1202,7 +1209,8 @@ struct UpnpJob {
 };
 DWORD WINAPI upnpThread(LPVOID p) {
     auto* job = static_cast<UpnpJob*>(p);
-    if (SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) {
+    {
+        ComInit com;   // first: it must outlive the pointers below
         Com<IUPnPNAT> nat;
         if (SUCCEEDED(CoCreateInstance(__uuidof(UPnPNAT), nullptr, CLSCTX_INPROC_SERVER, __uuidof(IUPnPNAT), reinterpret_cast<void**>(nat.put()))) && nat) {
             Com<IStaticPortMappingCollection> col;
@@ -1235,7 +1243,6 @@ DWORD WINAPI upnpThread(LPVOID p) {
                 }
             }
         }
-        CoUninitialize();
     }
     InterlockedExchange(&job->done, 1);
     return 0;
