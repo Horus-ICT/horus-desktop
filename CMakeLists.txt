@@ -101,6 +101,10 @@ add_test(NAME netguard COMMAND test_netguard)
 add_executable(test_edr tests/test_edr.cpp)
 target_link_libraries(test_edr PRIVATE horus_core)
 add_test(NAME edr COMMAND test_edr)
+target_sources(horus_core PRIVATE core/src/dns.cpp)
+add_executable(test_dns tests/test_dns.cpp)
+target_link_libraries(test_dns PRIVATE horus_core)
+add_test(NAME dns COMMAND test_dns)
 add_executable(link_dump tests/link_dump.cpp)   # for the Windows-vs-Android link parity and the link benchmark
 target_link_libraries(link_dump PRIVATE horus_core)
 

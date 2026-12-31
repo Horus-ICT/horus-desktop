@@ -23,7 +23,9 @@ FixResult undo(const std::string& id);
 std::string journalJson();
 /** Adds or removes Windows Firewall block rules for [exePath] (refuses critical Windows binaries). Requires administrator rights. */
 FixResult blockAppFirewall(const std::wstring& exePath, bool block);
-/** Applies a safe DNS preset ("family" 1.1.1.3, "security" 9.9.9.9, or "dhcp" automatic) to active IPv4 adapters. Requires administrator rights. */
+/** One of horus::dns's choices ("family", "security", "adblock", "adblock-family") for the active IPv4 adapters: what each had is
+ *  remembered first (HKLM\SOFTWARE\HorusShield\DnsBefore). "restore" puts that back, and leaves alone an adapter the person has
+ *  changed since; "dhcp" is Windows' automatic. Requires administrator rights. */
 FixResult setSafeDns(const std::string& preset);
 /** Changes one hardening setting from horus::fix::hardenings(): what it was goes to the journal first, a restore point is made,
  *  and the change is read back. Requires administrator rights. */

@@ -913,7 +913,7 @@ namespace winrt::HorusShield::implementation
 
     void MainWindow::OnDnsFamily(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ApplyDnsPreset(L"family"); }
     void MainWindow::OnDnsSec(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ApplyDnsPreset(L"security"); }
-    void MainWindow::OnDnsDhcp(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ApplyDnsPreset(L"dhcp"); }
+    void MainWindow::OnDnsDhcp(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ApplyDnsPreset(L"restore"); }
 
     void MainWindow::ApplyDnsPreset(std::wstring preset)
     {
@@ -1005,13 +1005,13 @@ namespace winrt::HorusShield::implementation
         AdBlockFamilyBtn().IsEnabled(false);
         AdBlockOffBtn().IsEnabled(false);
         auto self = get_strong();
-        RunScanner(L"--set-dns dhcp", [self](int code) {
+        RunScanner(L"--set-dns restore", [self](int code) {
             using namespace horus::ui;
             self->AdBlockOnBtn().IsEnabled(true);
             self->AdBlockFamilyBtn().IsEnabled(true);
             self->AdBlockOffBtn().IsEnabled(true);
             self->AdBlockStatus().Foreground(code == 0 ? resBrush(L"HorusFaienceBrush") : resBrush(L"HorusCarnelianBrush"));
-            self->AdBlockStatus().Text(T(self->m_lang, code == 0 ? S_AdBlockOk : S_AdBlockFail));
+            self->AdBlockStatus().Text(T(self->m_lang, code == 0 ? S_AdBlockOffOk : S_AdBlockFail));
         }, true);
     }
 
