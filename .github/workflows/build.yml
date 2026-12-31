@@ -336,6 +336,13 @@ jobs:
           $u = J @('--undo', $r.id)
           if ($u.ok -or (V) -ne 7) { Write-Error "Undo overwrote someone else's change"; exit 1 }
           Remove-ItemProperty -Path $k -Name EnableMulticast
+          # SMB signing as Windows itself says it, with the registry value there or not (Windows 11 24H2 leaves it out)
+          $sp = 'HKLM:\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters'; $had = (Get-ItemProperty $sp -ErrorAction SilentlyContinue).RequireSecuritySignature
+          Remove-ItemProperty $sp -Name RequireSecuritySignature -ErrorAction SilentlyContinue
+          $win = (Get-SmbServerConfiguration).RequireSecuritySignature; $hs = ((J @('--posture')).checks | Where-Object id -eq 'smb_signing').ok
+          Write-Host "SMB signing: Windows=$win Horus=$hs"
+          if ($null -ne $had) { Set-ItemProperty $sp -Name RequireSecuritySignature -Value $had -Type DWord }
+          if ([bool]$win -ne [bool]$hs) { Write-Error "Horus and Windows disagree about SMB signing"; exit 1 }
           $n = J @('--harden', 'disable-defender')
           if ($n.ok) { Write-Error "An unknown action was accepted"; exit 1 }
           exit 0
