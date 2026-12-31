@@ -444,8 +444,8 @@ int main(int argc, char** argv) {
             const bool hasVault = stdfs::exists(appDir() / L"RollbackVault" / L"manifest.json", ec);
             nlohmann::json out = {
                 {"file", fname}, {"matched", m.matched}, {"family", m.family},
-                {"hasFreeDecryptor", m.hasFreeDecryptor}, {"officialUrl", m.officialUrl},
-                {"hint", {{"eg", m.hintEg}, {"ar", m.hintAr}, {"en", m.hintEn}}},
+                {"hasTool", m.hasTool}, {"officialUrl", m.officialUrl},
+                {"hint", {{"eg", m.hint.eg}, {"ar", m.hint.ar}, {"en", m.hint.en}}},
                 {"hasVaultBackup", hasVault}
             };
             const std::string text = out.dump();
