@@ -440,8 +440,11 @@ static FixResult undoHardening(nlohmann::json& j, nlohmann::json& e) {
     r.id = e.value("id", std::string());
     const auto* h = horus::fix::hardening(e.value("what", std::string()));
     if (!h) { r.why = "unknown hardening action"; return r; }
-    const Setting now = readSetting(*h);
-    if (!now.readable || !now.has || now.value != h->set) { r.why = "the setting was changed by something else since"; return r; }
+    // right after folder protection is switched on, Defender on Windows 11 can take some seconds to answer what it is set to
+    Setting now = readSetting(*h);
+    for (int i = 0; i < 6 && !*h->subkey && !(now.readable && now.value == h->set); ++i) { Sleep(2000); now = readSetting(*h); }
+    if (!now.readable) { r.why = "Windows does not say what the setting is now; try again in a minute"; return r; }
+    if (!now.has || now.value != h->set) { r.why = "the setting was changed by something else since"; return r; }
     if (!elevated()) { r.why = "administrator rights required"; return r; }
     if (!writeSetting(*h, e.value("had", false), e.value("old", 0u))) { r.why = "Windows did not take the change"; return r; }
     e["undone"] = true;
@@ -484,7 +487,10 @@ std::string winPostureJson() {
     bool smb1Off = readDword(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters", L"SMB1", v) ? (v == 0) : true;
     checks.push_back({"smbv1", smb1Off, "disable-smbv1"});
 
-    bool smbSign = readDword(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters", L"RequireSecuritySignature", v) && v == 1;
+    // Windows 11 24H2 requires signing without writing the value, so when it is not there Windows itself is asked
+    const bool smbSign = readDword(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters", L"RequireSecuritySignature", v)
+                             ? v == 1
+                             : powershell(L"try { exit 100 + [int][bool](Get-SmbServerConfiguration -ErrorAction Stop).RequireSecuritySignature } catch { exit 1 }") == 101;
     checks.push_back({"smb_signing", smbSign, "enable-smb-signing"});
 
     bool lsaPpl = readDword(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Lsa", L"RunAsPPL", v) && (v == 1 || v == 2);
