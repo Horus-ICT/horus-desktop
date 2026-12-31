@@ -24,7 +24,7 @@ def one(a):
     ent = -sum((x := v / max(1, sum(h))) * np.log2(x) for v in h if v)
     try: vec = EX.process_raw_features(r)
     except Exception: vec = None
-    return src, week, int(r['label']), known, signed, s, float(ent), r.get('family') or '', vec
+    return src, week, int(r['label']), known, signed, s, float(ent), r.get('family') or '', vec, r['sha256']
 def lines():
     for src, name, step in (('Win32', 'Win32_test.zip', STEP), ('Win64', 'Win64_test.zip', STEP), ('.NET', 'Dot_Net_test.zip', STEP), ('hard', 'challenge.zip', 1)):
         z = zipfile.ZipFile(hf_hub_download(repo_id='joyce8/EMBER2024', filename=name, repo_type='dataset'))
@@ -37,10 +37,12 @@ def lines():
         print('OUT read', name, len(z.namelist()), 'parts, e.g.', z.namelist()[:2], flush=True)
 def pct(a, b): return f'{a}/{b} = {100*a/max(1,b):.2f}%'
 if __name__ == '__main__':
-    ft = collections.Counter(); R = []
+    ft = collections.Counter(); R = []; seen = set(); dup = 0
     with mp.Pool() as p:
         for x in p.imap(one, lines(), chunksize=64):
-            if x: R.append(x)
+            if x and x[9] not in seen: seen.add(x[9]); R.append(x)
+            elif x: dup += 1
+    print('OUT repeated lines left out', dup)
     print('OUT files', len(R), collections.Counter((r[0], r[2]) for r in R))
     print('OUT pack', P['generatedAt'], len(KNOWN))
     for src in ('ALL', 'Win32', 'Win64', '.NET', 'hard'):
@@ -52,7 +54,11 @@ if __name__ == '__main__':
     for r in R:
         if r[2] == 1 and r[0] != 'hard' and r[7]: fam[r[7]][0] += r[5] >= 30; fam[r[7]][1] += 1
     for f, (a, n) in sorted(fam.items(), key=lambda t: -t[1][1])[:20]: print('OUT FAMILY', f, pct(a, n))
+    g = [r for r in R if r[0] != 'hard']
+    print('OUT weight of each sign, malware/ordinary:', {k: (pct(sum(f(r) for r in g if r[2] == 1), sum(r[2] == 1 for r in g)), pct(sum(f(r) for r in g if r[2] == 0), sum(r[2] == 0 for r in g))) for k, f in (('signed', lambda r: r[4]), ('packed', lambda r: r[6] >= 7.25))})
     import lightgbm as lgb
+    for rid, t in (('joyce8/EMBER2024-benchmark-models', 'model'), ('joyce8/EMBER2024', 'dataset')):
+        print('OUT licence', rid, [l.strip() for l in open(hf_hub_download(repo_id=rid, filename='README.md', repo_type=t)) if 'license' in l.lower()][:4])
     files = [f for f in list_repo_files('joyce8/EMBER2024-benchmark-models')]; print('OUT models', files)
     V = [r for r in R if r[8] is not None]; X = np.stack([r[8] for r in V]); y = np.array([r[2] for r in V]); src = np.array([r[0] for r in V]); wk = np.array([r[1] for r in V])
     weeks = sorted(set(wk[src != 'hard'])); print('OUT parts', len(weeks), weeks[:3], weeks[-2:])
