@@ -21,8 +21,13 @@ if (-not (Test-Path $Horus)) {
 Write-Host 'Horus list...'
 & $Horus --update-intel --inventory | Select-String '^intel' | ForEach-Object { Write-Host "  $_" }
 Write-Host 'Defender list...'
-try { Update-MpSignature } catch { Write-Host "  not updated: $($_.Exception.Message)" }
+# Defender can restart itself while it updates, so both steps are tried again until it answers
+function Retry($what, [scriptblock]$do) {
+    foreach ($i in 1..12) { try { & $do; return } catch { $why = $_.Exception.Message; Start-Sleep 10 } }
+    throw "$what : $why"
+}
+Retry 'Defender did not update' { Update-MpSignature -ErrorAction Stop }
 # Defender stays on. Only the lab folder is left out, so that it does not delete the samples before they are tested.
-Add-MpPreference -ExclusionPath $Lab
+Retry 'Defender did not take the lab folder' { Add-MpPreference -ExclusionPath $Lab -ErrorAction Stop }
 @{ prepared = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm:ss') } | ConvertTo-Json | Set-Content (Join-Path $Lab 'prepared.json')
 Write-Host "`nREADY. Next: 2-get-samples (some hours later is better: newer samples than Horus's list make a fairer test)."
