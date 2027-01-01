@@ -300,29 +300,24 @@ int main(int argc, char** argv) {
             const auto pack = horus::win::intel::loadCached();
             const auto info = horus::win::fileInfo(path);
             const std::string fname = u8(stdfs::path(wpath).filename().wstring());
-            std::string bytes;
-            if (info.exists) {
-                std::ifstream in(wpath, std::ios::binary);
-                if (in) {
-                    bytes.resize(4 * 1024 * 1024);
-                    in.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-                    bytes.resize(static_cast<size_t>(in.gcount()));
-                }
-            }
-            std::string lowHash = info.sha256;
-            for (char& c : lowHash) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            const bool knownMalware = pack.knownMalware(lowHash);
             const bool fromWeb = GetFileAttributesW((wpath + L":Zone.Identifier").c_str()) != INVALID_FILE_ATTRIBUTES;
             const bool signedOk = (info.signature == "Valid");
-            const auto av = horus::av::analyze(fname, bytes, signedOk, knownMalware, fromWeb);
+            horus::av::FileHooks os;
+            os.hash = [&](const stdfs::path&) { return info.sha256; };
+            os.signedOk = [&](const stdfs::path&) { return signedOk; };
+            os.fromWeb = [&](const stdfs::path&) { return fromWeb; };
+            os.signedBytes = [](const std::string& b) { return horus::win::bytesSigned(b); };
+            const auto look = info.exists ? horus::av::lookAt(wpath, fname, pack, os) : horus::av::FileLook{};
+            const auto& av = look.verdict;
             nlohmann::json out = {
-                {"exists", info.exists}, {"path", path}, {"name", fname},
+                {"exists", info.exists}, {"read", look.read}, {"path", path}, {"name", fname},
                 {"sha256", info.sha256}, {"signed", signedOk}, {"signer", info.signer},
-                {"knownMalware", knownMalware}, {"doubleExt", av.doubleExt}, {"fromWeb", fromWeb},
+                {"knownMalware", look.known}, {"doubleExt", av.doubleExt}, {"fromWeb", fromWeb},
                 {"verdict", av.level}, {"score", av.score}, {"entropy", av.entropy},
-                {"formatCorrupt", av.formatCorrupt}, {"reasons", av.reasons}
+                {"formatCorrupt", av.formatCorrupt}, {"reasons", av.reasons},
+                {"zip", look.zip}, {"inside", look.inside}, {"insideChecked", look.insideChecked}, {"insideMissed", look.insideMissed}, {"locked", look.locked}
             };
-            const std::string text = out.dump();
+            const std::string text = out.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
             std::error_code ec;
             stdfs::create_directories(appDir(), ec);
             { std::ofstream o(appDir() / L"file_scan.json", std::ios::binary | std::ios::trunc); o << text; }
@@ -344,6 +339,7 @@ int main(int argc, char** argv) {
             os.hash = [](const stdfs::path& p) { return horus::win::fileSha256(p.wstring()); };
             os.signedOk = [&](const stdfs::path& p) { return horus::win::fileInfo(u8(p.wstring())).signature == "Valid"; };
             os.fromWeb = [](const stdfs::path& p) { return GetFileAttributesW((p.wstring() + L":Zone.Identifier").c_str()) != INVALID_FILE_ATTRIBUTES; };
+            os.signedBytes = [](const std::string& b) { return horus::win::bytesSigned(b); };
             os.leave = [](const stdfs::path& p) {   // OneDrive files that are not on the PC: reading one would download it
                 const DWORD a = GetFileAttributesW(p.c_str());
                 return a != INVALID_FILE_ATTRIBUTES && (a & (FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_OFFLINE));
@@ -352,8 +348,8 @@ int main(int argc, char** argv) {
             nlohmann::json hits = nlohmann::json::array();
             for (const auto& h : r.hits)
                 hits.push_back({{"name", u8(h.path.filename().wstring())}, {"path", u8(h.path.wstring())}, {"known", h.known},
-                                {"verdict", h.verdict.level}, {"score", h.verdict.score}, {"reasons", h.verdict.reasons}});
-            const nlohmann::json out = {{"scanned", r.scanned}, {"skipped", r.skipped}, {"partial", r.partial}, {"listLoaded", r.listLoaded}, {"threats", hits}};
+                                {"verdict", h.verdict.level}, {"score", h.verdict.score}, {"reasons", h.verdict.reasons}, {"inside", h.inside}});
+            const nlohmann::json out = {{"scanned", r.scanned}, {"skipped", r.skipped}, {"partial", r.partial}, {"listLoaded", r.listLoaded}, {"locked", r.locked}, {"insideMissed", r.insideMissed}, {"threats", hits}};
             const std::string text = out.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
             std::error_code ec;
             stdfs::create_directories(appDir(), ec);

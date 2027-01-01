@@ -57,6 +57,7 @@ enum S {
     S_UpnpTitle, S_UpnpSub, S_UpnpScanBtn, S_UpnpEmpty, S_UpnpDeleteBtn, S_UpnpDeleted, S_UpnpDeleteFail,
     S_NetRandomMacBadge, S_NetRandomMacHint,
     S_EdrSub, S_EdrAutoFreeze, S_EdrSimBtn, S_EdrSimOk, S_EdrSimFail, S_EdrResumed, S_EdrLiveEvents,
+    S_ZipInside, S_ZipLocked, S_ZipMissed, S_ZipChecked, S_AvLocked,
     S_Count
 };
 
@@ -414,6 +415,13 @@ inline const wchar_t* const kStrings[S_Count][3] = {
     /* S_EdrSimFail */ {L"القواعد مشتغلتش زي المفروض. حدّث البرنامج.", L"لم تعمل القواعد كما ينبغي. حدّث البرنامج.", L"The rules did not work as they should. Update the app."},
     /* S_EdrResumed */ {L"تم فك تجميد العملية بنجاح.", L"تم استئناف العملية بنجاح.", L"Process resumed cleanly."},
     /* S_EdrLiveEvents */ {L"آخر تنبيهات الحارس:", L"آخر تنبيهات الحارس:", L"Latest guard alerts:"},
+    /* S_ZipInside */ {L"الملف ده جوه المضغوط: ", L"هذا الملف داخل المضغوط: ", L"Inside the ZIP file: "},
+    /* S_ZipLocked */ {L"الملف المضغوط بكلمة سر، فمقدرناش نشوف اللي جواه. لو كلمة السر جاتلك مع الملف في رسالة، متفتحوش: دي طريقة معروفة لتخبية الفيروسات.",
+                       L"الملف المضغوط محمي بكلمة سر، فلم نتمكن من فحص ما بداخله. إذا وصلتك كلمة السر مع الملف في رسالة فلا تفتحه: هذه طريقة معروفة لإخفاء الفيروسات.",
+                       L"The ZIP file has a password, so what is inside was not checked. If the password came with the file in a message, do not open it: this is a known way to hide malware."},
+    /* S_ZipMissed */ {L"ملفات جوه المضغوط متفحصتش (كبيرة أو تالفة): ", L"ملفات داخل المضغوط لم تُفحص (كبيرة أو تالفة): ", L"Files inside the ZIP not checked (too big or damaged): "},
+    /* S_ZipChecked */ {L"ملفات اتفحصت جوه المضغوط: ", L"ملفات فُحصت داخل المضغوط: ", L"Files checked inside the ZIP: "},
+    /* S_AvLocked */ {L"ملفات مضغوطة بكلمة سر (متفحصش اللي جواها): ", L"ملفات مضغوطة بكلمة سر (لم يُفحص ما بداخلها): ", L"ZIP files with a password (contents not checked): "},
 };
 
 inline const wchar_t* T(Lang l, S s) { return kStrings[s][l]; }
