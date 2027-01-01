@@ -13,7 +13,11 @@ endif()
 add_library(horus_core STATIC core/src/core.cpp core/src/intel.cpp core/src/events.cpp core/src/system.cpp core/src/net.cpp core/src/home.cpp core/src/files.cpp core/src/report.cpp core/src/msg.cpp core/src/url.cpp core/src/sha256.cpp core/src/bait.cpp core/src/kids.cpp core/src/usb.cpp core/src/qr.cpp core/src/fix.cpp core/src/guard.cpp core/src/update.cpp core/src/av.cpp core/src/rescue.cpp core/src/behavior.cpp core/src/dataleak.cpp core/src/netguard.cpp core/src/edr.cpp
   third_party/quirc/quirc.c third_party/quirc/decode.c third_party/quirc/identify.c third_party/quirc/version_db.c)
 target_include_directories(horus_core PUBLIC core/include third_party)
-target_sources(horus_core PRIVATE core/src/quickscan.cpp)
+target_sources(horus_core PRIVATE core/src/quickscan.cpp core/src/filelook.cpp core/src/zip.cpp)
+add_executable(test_zip tests/test_zip.cpp)
+target_link_libraries(test_zip PRIVATE horus_core)
+target_compile_definitions(test_zip PRIVATE DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
+add_test(NAME zip COMMAND test_zip)
 
 enable_testing()
 add_executable(test_core tests/test_core.cpp)

@@ -1288,7 +1288,9 @@ namespace winrt::HorusShield::implementation
         }
         else
         {
-            FileScanResult().Foreground(resBrush(L"HorusFaienceBrush"));
+            // green only when everything was looked at
+            const bool whole = !j.value("locked", false) && j.value("insideMissed", 0) == 0;
+            FileScanResult().Foreground(whole ? resBrush(L"HorusFaienceBrush") : brush(0xE5, 0xA9, 0x3B));
             msg += T(m_lang, S_FileScanClean);
         }
         msg += L"\n• ";
@@ -1297,6 +1299,10 @@ namespace winrt::HorusShield::implementation
         if (doubleExt) msg += L"\n• " + std::wstring(T(m_lang, S_FileScanDoubleExt));
         if (formatCorrupt) msg += L"\n• " + std::wstring(T(m_lang, S_AvFavCorrupt));
         if (fromWeb) msg += L"\n• " + std::wstring(T(m_lang, S_FileScanWeb));
+        if (const std::string inside = j.value("inside", std::string()); !inside.empty()) msg += L"\n• " + std::wstring(T(m_lang, S_ZipInside)) + wide(inside);
+        if (const int n = j.value("insideChecked", 0); n > 0) msg += L"\n• " + std::wstring(T(m_lang, S_ZipChecked)) + std::to_wstring(n);
+        if (const int n = j.value("insideMissed", 0); n > 0) msg += L"\n• " + std::wstring(T(m_lang, S_ZipMissed)) + std::to_wstring(n);
+        if (j.value("locked", false)) msg += L"\n• " + std::wstring(T(m_lang, S_ZipLocked));
         if (!sha.empty()) msg += L"\n• SHA-256: " + wide(sha.substr(0, 16)) + L"...";
         FileScanResult().Text(msg);
 
@@ -1390,6 +1396,8 @@ namespace winrt::HorusShield::implementation
         if (!listLoaded) limits += L"\n" + std::wstring(T(m_lang, S_AvNoList));
         if (partial) limits += L"\n" + std::wstring(T(m_lang, S_AvPartial));
         if (skipped > 0) limits += L"\n" + std::wstring(T(m_lang, S_AvSkipped)) + std::to_wstring(skipped);
+        if (const int n = j.value("locked", 0); n > 0) limits += L"\n" + std::wstring(T(m_lang, S_AvLocked)) + std::to_wstring(n);
+        if (const int n = j.value("insideMissed", 0); n > 0) limits += L"\n" + std::wstring(T(m_lang, S_ZipMissed)) + std::to_wstring(n);
         const auto& threats = j["threats"];
         if (threats.empty())
         {
@@ -1422,7 +1430,9 @@ namespace winrt::HorusShield::implementation
             row.ColumnDefinitions().Append(c1);
 
             TextBlock lbl;
-            lbl.Text(wide(name) + L"  (Risk " + std::to_wstring(score) + L"/100)" + (t.value("known", false) ? L"\n" + std::wstring(T(m_lang, S_FileScanDanger)) : std::wstring()));
+            const std::string inside = t.value("inside", std::string());
+            lbl.Text(wide(name) + L"  (Risk " + std::to_wstring(score) + L"/100)" + (inside.empty() ? std::wstring() : L"\n" + std::wstring(T(m_lang, S_ZipInside)) + wide(inside)) +
+                     (t.value("known", false) ? L"\n" + std::wstring(T(m_lang, S_FileScanDanger)) : std::wstring()));
             lbl.FontSize(12);
             lbl.TextWrapping(TextWrapping::Wrap);
             lbl.Foreground(resBrush(L"HorusTextBrush"));

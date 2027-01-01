@@ -208,6 +208,26 @@ jobs:
           if (-not (@($r.threats) | Where-Object { $_.path -eq "$d\invoice.pdf.exe" })) { Write-Error "A file in a folder below Downloads was missed"; exit 1 }
           if (-not (Test-Path "$d\invoice.pdf.exe")) { Write-Error "The scan changed a file"; exit 1 }
           Remove-Item -Recurse -Force (Split-Path $d)
+      # inside ZIP files on real Windows: a Windows-signed program inside is believed, a file named like a paper is found, a
+      # password is said; no temporary copy is left behind
+      - name: ZIP files (horus-scan --scan-file)
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $exe = "build/Release/horus-scan.exe"; $w = "$env:RUNNER_TEMP\zip"; New-Item -ItemType Directory -Force "$w\in" | Out-Null
+          function Look($f) { ((& $exe --scan-file $f) -join "`n") | ConvertFrom-Json }
+          [IO.File]::WriteAllText("$w\in\invoice.pdf.exe", 'MZ' + ('x' * 200))
+          Compress-Archive "$w\in\invoice.pdf.exe" "$w\bill.zip"
+          $r = Look "$w\bill.zip"; Write-Host "bill.zip: $($r.verdict) inside '$($r.inside)' checked $($r.insideChecked)"
+          if ($r.verdict -eq 'clean' -or $r.inside -ne 'invoice.pdf.exe') { Write-Error "A program inside a ZIP was missed"; exit 1 }
+          $signed = Get-ChildItem "$env:ProgramFiles\Git\cmd","$env:ProgramFiles\PowerShell\7","${env:ProgramFiles(x86)}\Microsoft\Edge\Application" -Recurse -Include *.exe -ErrorAction SilentlyContinue |
+            Where-Object { (Get-AuthenticodeSignature $_).Status -eq 'Valid' -and $_.Length -lt 20MB } | Select-Object -First 1
+          # its name is made to look bad, so that the signature is what decides
+          Copy-Item $signed.FullName "$w\in\papers.pdf.exe"; Compress-Archive "$w\in\papers.pdf.exe" "$w\signed.zip"
+          $r = Look "$w\signed.zip"; Write-Host "signed.zip ($($signed.Name)): $($r.verdict) $($r.reasons -join ',')"
+          if (@($r.reasons | Where-Object { $_ -match 'pe-|unsigned' }).Count) { Write-Error "A signed program inside a ZIP was judged as unsigned"; exit 1 }
+          $r = Look "tests\data\zip\locked.zip"; if (-not $r.locked -or $r.verdict -ne 'suspicious') { Write-Error "A locked ZIP was not said"; exit 1 }
+          if (Get-ChildItem $env:TEMP -Filter 'hzs*.tmp') { Write-Error "A temporary copy was left"; exit 1 }
       # fixes with consent: a Run value (one with an Arabic name too) is removed only through --fix-run, the journal holds
       # its exact data, --undo puts it back unchanged; a key that is not a Run key is refused and left alone
       - name: Fix and undo (horus-scan --fix-run, --undo)
