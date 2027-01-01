@@ -5,10 +5,10 @@ permissions: { contents: read, actions: read }
 env: { PARTS: 16 }
 jobs:
   train:
-    strategy: { fail-fast: false, matrix: { weight: [5, 20] } }
+    strategy: { fail-fast: false, matrix: { weight: [20] } }
     runs-on: ubuntu-latest
     timeout-minutes: 350
-    permissions: { contents: write, actions: read }   # the model goes to the branch lab-file-model-w${{ matrix.weight }}
+    permissions: { contents: write, actions: read }   # the model goes to the branch lab-file-model-final${{ matrix.weight }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - env: { GH_TOKEN: '${{ github.token }}' }
@@ -16,7 +16,7 @@ jobs:
       - run: |
           g++ -std=c++20 -O3 -shared -fPIC -Icore/include -Ithird_party ml/bridge.cpp core/src/pefacts.cpp core/src/filemodel.cpp -o ml/libhorusml.so
           pip install -q lightgbm==4.6.0 huggingface_hub numpy
-          WEIGHT=${{ matrix.weight }} CLEAN=clean python -u ml/train.py ml/libhorusml.so out 50
+          MODEL=ml/in/model.bin WEIGHT=${{ matrix.weight }} CLEAN=clean python -u ml/train.py ml/libhorusml.so out 1
       - run: |
           git checkout --orphan out2 && git rm -rfq --cached . && git add -f out/file-model.bin
-          git -c user.name=lab -c user.email=lab@users.noreply.github.com commit -qm "Trained model from ${GITHUB_SHA::7}" && git push -qf origin HEAD:refs/heads/lab-file-model-w${{ matrix.weight }}
+          git -c user.name=lab -c user.email=lab@users.noreply.github.com commit -qm "Trained model from ${GITHUB_SHA::7}" && git push -qf origin HEAD:refs/heads/lab-file-model-final${{ matrix.weight }}
