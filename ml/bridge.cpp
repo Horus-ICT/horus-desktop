@@ -89,7 +89,15 @@ int horus_load(const char* p, size_t n) { return model.load(std::string(p, n)); 
 double horus_score(const float* x) { return model.score(std::vector<float>(x, x + pe::featureCount())); }
 int horus_count() { return static_cast<int>(pe::featureCount()); }
 int horus_file(const char* p, size_t n, float* out) { pe::Facts f; return pe::read(std::string(p, n), f) ? give(f, out) : 0; }
-/** label, unsigned?, Windows kind are read beside the numbers: meta = {label, number of signatures, first 8 hex digits of the hash} */
+/** The whole judgement of a real file: out = {score, kind, suspicious level, danger level}. */
+int horus_judge(const char* p, size_t n, double* out) {
+    pe::Facts f;
+    if (!pe::read(std::string(p, n), f)) return 0;
+    const auto k = pe::kindOf(f);
+    out[0] = model.score(pe::features(f)); out[1] = static_cast<double>(k); out[2] = model.suspicious(k); out[3] = model.danger(k);
+    return 1;
+}
+/** label, unsigned?, Windows kind are read beside the numbers: meta = {label, number of signatures, kind} */
 int horus_line(const char* p, size_t n, float* out, double* meta) {
     try {
         const json r = json::parse(p, p + n);
@@ -98,7 +106,7 @@ int horus_line(const char* p, size_t n, float* out, double* meta) {
         if (!fromJson(r, f)) return 0;
         meta[0] = r.contains("label") && r["label"].is_number() ? r["label"].get<double>() : -1;
         meta[1] = r.contains("authenticode") && !r["authenticode"].empty() ? num(r["authenticode"], "num_certs") : 0;
-        meta[2] = static_cast<double>(std::stoul(r["sha256"].get<std::string>().substr(0, 8), nullptr, 16));
+        meta[2] = static_cast<double>(pe::kindOf(f));
         return give(f, out);
     } catch (const std::exception&) { return -1; }
 }

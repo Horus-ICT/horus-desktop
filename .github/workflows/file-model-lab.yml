@@ -23,7 +23,7 @@ jobs:
       - run: |
           g++ -std=c++20 -O3 -shared -fPIC -Icore/include -Ithird_party ml/bridge.cpp core/src/pefacts.cpp core/src/filemodel.cpp -o ml/libhorusml.so
           pip install -q lightgbm==4.6.0 huggingface_hub numpy
-          python -u ml/train.py ml/libhorusml.so out 45
+          python -u ml/train.py ml/libhorusml.so out 50
       - run: |
           git checkout --orphan lab-file-model-out && git rm -rfq --cached . && git add -f out/file-model.bin
           git -c user.name=lab -c user.email=lab@users.noreply.github.com commit -qm "Trained model from ${GITHUB_SHA::7}" && git push -qf origin lab-file-model-out

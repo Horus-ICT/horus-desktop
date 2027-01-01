@@ -27,7 +27,7 @@ const Word kWords[] = {
     {"Start-process", "Start-process", false, false}, {"get", "get /", true, false}, {"post", "post /", true, false}, {"http", "http/", true, false},
     {"http://", "http://", true, false}, {"https://", "https://", true, false}, {"ftp", "ftp:", true, false}, {"useragent", "user-agent", true, false},
     {"cookie", "cookie", true, false}, {"internet", "internet", true, false}, {"download", "download", true, false}, {"connect", "connect", true, false},
-    {"base64", "base64", true, false}, {"base64string", "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", false, false},
+    {"base64", "base64", true, false}, {"base64string", "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/", false, false},
     {"crypt", "crypt", false, false}, {"encode", "encode", true, false}, {"decode", "decode", true, false}, {"cache", "cache", true, false},
     {"certificate", "certificate", true, false}, {"clipboard", "clipboard", true, false}, {"command", "command", true, false}, {"create", "create", true, false},
     {"debug", "debug", true, false}, {"delete", "delete", true, false}, {"desktop", "desktop", true, false}, {"directory", "directory", true, false},
@@ -408,6 +408,11 @@ bool read(const std::string& f, Facts& o) {
     readExports(m, dir[0][1], o);
     readRich(m, opt, o);
     return true;
+}
+
+Kind kindOf(const Facts& f) {
+    if (f.directories[14][1]) return Kind::DotNet;
+    return f.header.size() > 5 && (f.header[5] == 2 || f.header[5] == 3) ? Kind::Win64 : Kind::Win32;
 }
 
 std::vector<float> features(const Facts& f) {

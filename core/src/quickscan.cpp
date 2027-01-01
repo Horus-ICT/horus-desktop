@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <deque>
-#include <fstream>
 #include <set>
 
 namespace horus::av {
@@ -19,6 +18,9 @@ ScanResult quickScan(const std::vector<fs::path>& roots, const intel::Pack& pack
     ScanResult r;
     r.listLoaded = !pack.malwareSha256.empty() || !pack.malwareShort.empty();
     const auto until = std::chrono::steady_clock::now() + lim.maxTime;
+    LookLimits limits;
+    limits.head = 1024 * 1024;
+    limits.insideAll = 256ull * 1024 * 1024;
     std::deque<std::pair<fs::path, int>> todo;   // nearest folders first, so a limit leaves out the deepest ones
     std::set<fs::path> seen;
     std::error_code ec;
@@ -47,23 +49,12 @@ ScanResult quickScan(const std::vector<fs::path>& roots, const intel::Pack& pack
             if (size == 0) continue;
             if (size > lim.maxSize || (os.leave && os.leave(p))) { ++r.skipped; continue; }
             // the list first, for every file: how ordinary a file looks says nothing about whether it is known malware
-            const std::string sha = os.hash(p);
-            std::string head;
-            {
-                std::ifstream in(p, std::ios::binary);
-                head.resize(static_cast<size_t>(std::min<uintmax_t>(size, 1024 * 1024)));
-                if (in) in.read(head.data(), static_cast<std::streamsize>(head.size()));
-                head.resize(in ? static_cast<size_t>(in.gcount()) : static_cast<size_t>(std::max<std::streamsize>(in.gcount(), 0)));
-            }
-            if (sha.empty() || head.empty()) { ++r.skipped; continue; }
+            const FileLook look = lookAt(p, u8name(p), pack, os, limits);
+            if (!look.read) { ++r.skipped; continue; }
             ++r.scanned;
-            const bool known = pack.knownMalware(sha);
-            const bool web = os.fromWeb && os.fromWeb(p);
-            const std::string name = u8name(p);
-            Verdict v = analyze(name, head, false, known, web);
-            // the signature is asked for only when it can change the answer (it is the slow part)
-            if (!known && v.score >= 30 && v.isPe && os.signedOk && os.signedOk(p)) v = analyze(name, head, true, known, web);
-            if (known || v.score >= 30) r.hits.push_back({p, known, v});
+            r.locked += look.locked;
+            r.insideMissed += look.insideMissed;
+            if (look.known || look.verdict.score >= 30) r.hits.push_back({p, look.known, look.verdict, look.inside});
         }
         if (ec) { r.partial = true; ec.clear(); }
     }

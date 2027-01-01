@@ -44,6 +44,9 @@ bool read(const std::string& file, Facts& out);
 /** Takes a signature of [size] bytes out of what follows the program, so that being signed is not what the model goes by. */
 void hideSignature(Facts& f, uint64_t size);
 
+enum class Kind { Win32 = 0, Win64 = 1, DotNet = 2 };
+Kind kindOf(const Facts& f);
+
 /** The words looked for, by the name the training data gives them. */
 const std::vector<std::string>& wordNames();
 size_t headerCount();

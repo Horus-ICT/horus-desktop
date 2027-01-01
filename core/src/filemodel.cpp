@@ -1,4 +1,5 @@
-// See horus/filemodel.h. Layout, little endian: "HFM1", features u32, trees u32, danger f64, suspicious f64, then for each tree
+// See horus/filemodel.h. Layout, little endian: "HFM2", features u32, trees u32, danger and suspicious f64
+// for each of the three kinds, then for each tree
 // its node count u16, the nodes (at f32, feature u16, left i16, right i16) and count + 1 leaves f32.
 // Copyright (c) 2026 Horus ICT (horusict.com). All rights reserved. Proprietary and confidential.
 #include "horus/filemodel.h"
@@ -16,9 +17,10 @@ bool Model::load(const std::string& b) {
     auto take = [&](auto& v) { if (b.size() - at < sizeof v) { ok = false; v = {}; return; } std::memcpy(&v, b.data() + at, sizeof v); at += sizeof v; };
     Model m;
     uint32_t magic = 0, features = 0, trees = 0;
-    take(magic); take(features); take(trees); take(m.danger_); take(m.suspicious_);
-    if (!ok || magic != 0x314D4648u || features != featureCount() || !trees || trees > 20000) return false;
-    if (!(m.suspicious_ > 0 && m.suspicious_ <= m.danger_ && m.danger_ <= 1)) return false;
+    take(magic); take(features); take(trees);
+    for (auto& l : m.levels_) { take(l[0]); take(l[1]); }
+    if (!ok || magic != 0x324D4648u || features != featureCount() || !trees || trees > 20000) return false;
+    for (const auto& l : m.levels_) if (!(l[1] > 0 && l[1] <= l[0] && l[0] <= 1)) return false;
     for (uint32_t t = 0; t < trees; ++t) {
         uint16_t n = 0;
         take(n);

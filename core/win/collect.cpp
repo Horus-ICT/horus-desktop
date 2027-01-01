@@ -32,6 +32,7 @@
 #include <nlohmann/json.hpp>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -201,6 +202,27 @@ static std::string signature(const std::wstring& path, std::string* signer) {
 }
 
 std::string fileSha256(const std::wstring& path) { return sha256(path); }
+
+bool bytesSigned(const std::string& b) {
+    // no certificate in its headers: not signed, and nothing needs to be written
+    auto u32 = [&](size_t at) { uint32_t v = 0; if (at + 4 <= b.size()) std::memcpy(&v, b.data() + at, 4); return v; };
+    const size_t nt = u32(60), opt = nt + 24;
+    if (b.size() < 64 || nt > b.size() - 64 || u32(nt) != 0x4550) return false;
+    const size_t dir = opt + ((u32(opt) & 0xFFFF) == 0x20b ? 112 : 96) + 4 * 8;
+    if (!u32(dir) || !u32(dir + 4)) return false;
+    wchar_t folder[MAX_PATH] = {}, file[MAX_PATH] = {};
+    if (!GetTempPathW(MAX_PATH, folder) || !GetTempFileNameW(folder, L"hzs", 0, file)) return false;   // ends in .tmp
+    bool ok = false;
+    HANDLE h = CreateFileW(file, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY, nullptr);
+    if (h != INVALID_HANDLE_VALUE) {
+        DWORD done = 0;
+        ok = WriteFile(h, b.data(), static_cast<DWORD>(b.size()), &done, nullptr) && done == b.size();
+        CloseHandle(h);
+    }
+    if (ok) ok = signature(file, nullptr) == "Valid";
+    DeleteFileW(file);
+    return ok;
+}
 
 FileInfo fileInfo(const std::string& pathIn) {
     FileInfo f;

@@ -34,8 +34,10 @@ bool hasDoubleExtension(const std::string& filename);
  * Multi-layer offline heuristic analysis of one file's bytes + metadata (never executes anything).
  * Combines known malware SHA-256, Authenticode status, PE entropy, injection API strings,
  * suspicious script patterns, double extensions, Mark-of-the-Web, and FAV format integrity.
+ * [modelJudges]: the file model (filemodel.h) judges the program's insides, so the coarse signs it replaces (packed code, two
+ * injection calls) are left out: on 54,000 files they found 32% of malware and called 3.4% of ordinary programs suspicious.
  */
-Verdict analyze(const std::string& filename, const std::string& bytes, bool signedOk, bool knownMalware, bool fromWeb);
+Verdict analyze(const std::string& filename, const std::string& bytes, bool signedOk, bool knownMalware, bool fromWeb, bool modelJudges = false);
 
 /**
  * Symmetric XOR stream transform for Horus Quarantine Vault (.hqv) files.

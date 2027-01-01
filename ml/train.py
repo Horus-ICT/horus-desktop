@@ -22,13 +22,13 @@ def part(a):
             seen.add(k)
             r = lib.horus_line(line, len(line), buf.ctypes.data, m.ctypes.data)
             if r != 1 or m[0] not in (0, 1): bad += 1; continue
-            w.write(buf.tobytes()); meta.append((int(m[0]), int(m[1]))); f = FAM.search(line); fam.append(f.group(1).decode() if f else ''); got += 1
-    np.save(out + '.npy', np.array(meta, np.int32).reshape(-1, 2)); json.dump(fam, open(out + '.json', 'w'))
+            w.write(buf.tobytes()); meta.append((int(m[0]), int(m[1]), int(m[2]))); f = FAM.search(line); fam.append(f.group(1).decode() if f else ''); got += 1
+    np.save(out + '.npy', np.array(meta, np.int32).reshape(-1, 3)); json.dump(fam, open(out + '.json', 'w'))
     return member, got, bad
 
-def pack(bst, danger, susp):
+def pack(bst, levels):
     """LightGBM's trees in the app's layout: children after their parent, thresholds rounded so that a 32-bit number falls on the same side."""
-    o = [struct.pack('<4sIIdd', b'HFM1', N, 0, danger, susp)]; n_trees = 0
+    o = [struct.pack('<4sII6d', b'HFM2', N, 0, *[x for l in levels for x in l])]; n_trees = 0
     for t in bst.dump_model()['tree_info']:
         nodes, leaves = [], []
         def walk(x):
@@ -82,26 +82,32 @@ if __name__ == '__main__':
     def clock(env):
         if env.iteration % 50 == 0: say('tree', env.iteration, [(m, round(v, 5)) for _, m, v, _ in env.evaluation_result_list])
         if time.time() > stop: raise lgb.callback.EarlyStopException(env.iteration, env.evaluation_result_list)
-    bst = lgb.train(P, dl, int(os.environ.get('TREES', 1000)), valid_sets=[dv], callbacks=[clock, lgb.early_stopping(60, first_metric_only=False, verbose=False)])
+    bst = lgb.train(P, dl, int(os.environ.get('TREES', 2500)), valid_sets=[dv], callbacks=[clock, lgb.early_stopping(60, first_metric_only=False, verbose=False)])
     say('trees', bst.num_trees(), 'best', bst.best_iteration)
     score = lambda Xs: np.concatenate([bst.predict(np.asarray(a)) for a in Xs])
-    sv = score(Xv); ben = np.sort(sv[yv[:, 0] == 0]); level = lambda q: float(ben[min(len(ben) - 1, int(len(ben) * (1 - q)))])
-    danger, susp = level(0.001), level(0.005)
-    b = pack(bst, danger, susp); open(f'{OUT}/file-model.bin', 'wb').write(b); bst.save_model(f'{OUT}/file-model.txt')
-    say('model', len(b) >> 10, 'KB', 'danger', round(danger, 5), 'suspicious', round(susp, 5))
+    sv = score(Xv)
+    def level(q):     # for each kind, the score that the share q of ordinary programs reaches
+        out = []
+        for k in range(3):
+            o = np.sort(sv[(yv[:, 0] == 0) & (yv[:, 2] == k)]); out.append(float(o[min(len(o) - 1, int(len(o) * (1 - q)))]))
+        return np.array(out)
+    danger, susp = level(0.0005), level(0.0025)
+    b = pack(bst, list(zip(danger, susp))); open(f'{OUT}/file-model.bin', 'wb').write(b); bst.save_model(f'{OUT}/file-model.txt')
+    say('model', len(b) >> 10, 'KB', 'danger', danger.round(5).tolist(), 'suspicious', susp.round(5).tolist())
     assert lib.horus_load(b, len(b)) == 1, 'the app refuses this model'
     Xt, yt, kt, ft = load('test'); st = score(Xt)
     a = np.concatenate([np.asarray(x[:40]) for x in Xt]); a = np.ascontiguousarray(a); own = np.array([lib.horus_score(r.ctypes.data) for r in a])
     say('the app gives the same result on', len(a), 'files, largest difference', float(np.abs(own - bst.predict(a)).max()))
     Xh, yh, _, _ = load('hard'); sh = score(Xh)
-    for q in (0.0005, 0.001, 0.002, 0.005, 0.01):
-        t = level(q)
+    for q in (0.0005, 0.001, 0.0025, 0.005, 0.01):
+        v = level(q); t = v[yt[:, 2]]; th = v[yh[:, 2]]
         for k in ('ALL', 'Win32', 'Win64', '.NET'):
             o = np.ones(len(yt), bool) if k == 'ALL' else kt == k
             m, g = o & (yt[:, 0] == 1), o & (yt[:, 0] == 0)
-            say(f'RESULT aim {q:.2%}', k, 'malware', pct((st[m] >= t).sum(), m.sum()), '| ordinary', pct((st[g] >= t).sum(), g.sum()), '| ordinary unsigned', pct((st[g & (yt[:, 1] == 0)] >= t).sum(), (g & (yt[:, 1] == 0)).sum()),
-                *(['| hard', pct((sh >= t).sum(), len(sh))] if k == 'ALL' else []))
+            say(f'RESULT aim {q:.2%}', k, 'malware', pct((st >= t)[m].sum(), m.sum()), '| ordinary', pct((st >= t)[g].sum(), g.sum()), '| ordinary unsigned', pct((st >= t)[g & (yt[:, 1] == 0)].sum(), (g & (yt[:, 1] == 0)).sum()),
+                *(['| hard', pct((sh >= th).sum(), len(sh))] if k == 'ALL' else []))
+    seen = st >= susp[yt[:, 2]]
     c = collections.Counter(ft[yt[:, 0] == 1])
-    for f, n in c.most_common(30): say('FAMILY', f or '(none)', pct((st[(ft == f) & (yt[:, 0] == 1)] >= danger).sum(), n))
+    for f, n in c.most_common(30): say('FAMILY', f or '(none)', pct(seen[(ft == f) & (yt[:, 0] == 1)].sum(), n))
     for f in ('mimikatz', 'xworm', 'lummastealer', 'asyncrat', 'quasar', 'redline', 'stealc', 'vidar', 'agenttesla', 'lockbit', 'remcos', 'njrat'):
-        o = np.array([x.lower() == f for x in ft]) & (yt[:, 0] == 1); say('NAMED', f, pct((st[o] >= danger).sum(), o.sum()))
+        o = np.array([x.lower() == f for x in ft]) & (yt[:, 0] == 1); say('NAMED', f, pct(seen[o].sum(), o.sum()))

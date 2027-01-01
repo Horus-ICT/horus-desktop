@@ -64,6 +64,9 @@ std::vector<horus::files::RecentFile> recentFiles(int days = 30);
 FileInfo fileInfo(const std::string& path);
 /** The whole file's SHA-256 in lowercase hex (BCrypt); empty when it cannot be read. */
 std::string fileSha256(const std::wstring& path);
+/** Does Windows trust the signature inside this program (held in memory: it came out of a ZIP file)? Windows only answers about
+ *  files, so a signed one is written to Horus's temporary folder, asked about and removed; it is never run. */
+bool bytesSigned(const std::string& program);
 /** Environment variables in a command line expanded the way Windows does. */
 std::string expand(const std::string& s);
 }
