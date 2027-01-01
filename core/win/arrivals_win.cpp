@@ -4,6 +4,7 @@
 
 #include "horus/arrivals.h"
 #include "collect.h"
+#include "filemodel_win.h"
 
 #include <windows.h>
 #include <shlobj.h>
@@ -86,6 +87,7 @@ void watchArrivals(const std::atomic<bool>& stop, const std::atomic<bool>& pause
     os.hash = [](const std::filesystem::path& p) { return fileSha256(p.wstring()); };
     os.signedOk = [](const std::filesystem::path& p) { return fileInfo(narrow(p.wstring())).signature == "Valid"; };
     os.signedBytes = [](const std::string& b) { return bytesSigned(b); };
+    os.model = &fileModel();
     os.fromWeb = [](const std::filesystem::path& p) { return GetFileAttributesW((p.wstring() + L":Zone.Identifier").c_str()) != INVALID_FILE_ATTRIBUTES; };
 
     horus::arrivals::Waiting waiting;

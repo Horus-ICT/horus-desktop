@@ -1,0 +1,2 @@
+// The file model, inside horus-scan.exe and horus-guard.exe (see core/win/filemodel_win.h)
+201 RCDATA "../data/file-model.bin"

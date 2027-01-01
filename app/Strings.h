@@ -57,7 +57,7 @@ enum S {
     S_UpnpTitle, S_UpnpSub, S_UpnpScanBtn, S_UpnpEmpty, S_UpnpDeleteBtn, S_UpnpDeleted, S_UpnpDeleteFail,
     S_NetRandomMacBadge, S_NetRandomMacHint,
     S_EdrSub, S_EdrAutoFreeze, S_EdrSimBtn, S_EdrSimOk, S_EdrSimFail, S_EdrResumed, S_EdrLiveEvents,
-    S_ZipInside, S_ZipLocked, S_ZipMissed, S_ZipChecked, S_AvLocked,
+    S_ZipInside, S_ZipLocked, S_ZipMissed, S_ZipChecked, S_AvLocked, S_ModelSign, S_ModelBig,
     S_Count
 };
 
@@ -422,6 +422,9 @@ inline const wchar_t* const kStrings[S_Count][3] = {
     /* S_ZipMissed */ {L"ملفات جوه المضغوط متفحصتش (كبيرة أو تالفة): ", L"ملفات داخل المضغوط لم تُفحص (كبيرة أو تالفة): ", L"Files inside the ZIP not checked (too big or damaged): "},
     /* S_ZipChecked */ {L"ملفات اتفحصت جوه المضغوط: ", L"ملفات فُحصت داخل المضغوط: ", L"Files checked inside the ZIP: "},
     /* S_AvLocked */ {L"ملفات مضغوطة بكلمة سر (متفحصش اللي جواها): ", L"ملفات مضغوطة بكلمة سر (لم يُفحص ما بداخلها): ", L"ZIP files with a password (contents not checked): "},
+    /* S_ModelSign */ {L"البرنامج من جوه شبه برامج خبيثة اتعلّم عليها Horus. ده تقدير مش تأكيد.", L"البرنامج من الداخل يشبه برامج خبيثة تعلّم عليها Horus. هذا تقدير وليس تأكيدًا.",
+                       L"Inside, the program looks like malware Horus learned from. This is an estimate, not proof."},
+    /* S_ModelBig */ {L"البرنامج كبير، فمتفحصش من جوه بالكامل.", L"البرنامج كبير، فلم يُفحص من الداخل بالكامل.", L"The program is too big to be checked inside completely."},
 };
 
 inline const wchar_t* T(Lang l, S s) { return kStrings[s][l]; }
