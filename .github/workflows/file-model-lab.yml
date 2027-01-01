@@ -1,0 +1,29 @@
+# Test branch only: the shipped model on the installers of well-known programs (measured, never run).
+name: Popular programs lab
+on: { push: { branches: ['lab-popular'] } }
+permissions: { contents: read }
+jobs:
+  popular:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          git clone -q --depth 1 https://github.com/microsoft/winget-pkgs /tmp/w
+          pip install -q pyyaml numpy; python -u ml/clean_list.py /tmp/w tasks 1 1000000
+          g++ -std=c++20 -O2 -shared -fPIC -Icore/include -Ithird_party ml/bridge.cpp core/src/pefacts.cpp core/src/filemodel.cpp -o l.so
+          python -u - <<'P'
+          import json, urllib.request, ctypes, numpy as np
+          W = '7zip.7zip RARLab.WinRAR VideoLAN.VLC qBittorrent.qBittorrent Notepad++.Notepad++ Audacity.Audacity OBSProject.OBSStudio CrystalDewWorld.CrystalDiskInfo CrystalDewWorld.CrystalDiskMark Rufus.Rufus HandBrake.HandBrake PuTTY.PuTTY WinSCP.WinSCP CodecGuide.K-LiteCodecPack.Full CodecGuide.K-LiteCodecPack.Standard voidtools.Everything ShareX.ShareX AutoHotkey.AutoHotkey IrfanSkiljan.IrfanView PeterPawlowski.foobar2000 clsid2.mpc-hc Piriform.CCleaner TeamViewer.TeamViewer AnyDesk.AnyDesk Telegram.TelegramDesktop CPUID.CPU-Z CPUID.HWMonitor TechPowerUp.GPU-Z REALiX.HWiNFO dotPDN.PaintDotNet GIMP.GIMP Inkscape.Inkscape DominikReichl.KeePass Opera.Opera Brave.Brave Mozilla.Firefox.ar Tonec.InternetDownloadManager Winamp.Winamp Daum.PotPlayer AIMP.AIMP Florian.Mp3tag FlorianHeidenreich.Mp3tag Spotify.Spotify Discord.Discord Valve.Steam LIGHTNINGUK.ImgBurn Canneverbe.CDBurnerXP Python.Python.3.13 yt-dlp.yt-dlp Gyan.FFmpeg Skillbrains.Lightshot Greenshot.Greenshot CodeSector.TeraCopy Klocman.BulkCrapUninstaller AntibodySoftware.WizTree JAMSoftware.TreeSize.Free WinDirStat.WinDirStat Ventoy.Ventoy Balena.Etcher SoftDeluxe.FreeDownloadManager Rainmeter.Rainmeter Ditto.Ditto KDE.Krita KDE.Kdenlive OpenShot.OpenShot Meltytech.Shotcut Foxit.FoxitReader SumatraPDF.SumatraPDF calibre.calibre ArduinoSA.IDE.stable GeoGebra.Classic Zoom.Zoom EpicGames.EpicGamesLauncher Ubisoft.Connect ElectronicArts.EADesktop RiotGames.LeagueOfLegends.EUW Dropbox.Dropbox Google.Chrome Microsoft.VisualStudioCode Git.Git OpenJS.NodeJS'.split()
+          T = {t['id']: t for t in json.load(open('tasks/0.json'))}
+          l = ctypes.CDLL('./l.so'); b = open('core/data/file-model.bin','rb').read(); l.horus_load.argtypes=[ctypes.c_char_p,ctypes.c_size_t]; assert l.horus_load(b,len(b))==1
+          l.horus_judge.argtypes=[ctypes.c_char_p,ctypes.c_size_t,ctypes.c_void_p]; n=f=0
+          for w in W:
+              if w not in T: continue
+              try: d = urllib.request.urlopen(urllib.request.Request(T[w]['url'], headers={'User-Agent':'winget-cli'}), timeout=60).read()
+              except Exception as e: print('OUT  no download', w); continue
+              if d[:2] != b'MZ': print('OUT  not a program', w); continue
+              r = np.zeros(4)
+              if len(d) > 64<<20 or l.horus_judge(d, len(d), r.ctypes.data) != 1: print('OUT  too big', w); continue
+              n += 1; v = 'DANGER' if r[0]>=r[3] else 'SUSPICIOUS' if r[0]>=r[2] else 'clean'; f += v != 'clean'; print('OUT ', v, round(float(r[0]),3), w, T[w]['v'])
+          print('OUT judged', n, 'flagged', f)
+          P
