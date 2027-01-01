@@ -1,6 +1,7 @@
 // Training side of the file model: turns one line of EMBER2024 (what was measured in a file) or a real file into the same numbers
 // the app uses, through the app's own code. Built as a library for ml/*.py; not part of the product.
 // Copyright (c) 2026 Horus ICT (horusict.com). All rights reserved. Proprietary and confidential.
+#include "horus/filemodel.h"
 #include "horus/pefacts.h"
 
 #include <nlohmann/json.hpp>
@@ -81,7 +82,11 @@ static int give(const pe::Facts& f, float* out) {
     return 1;
 }
 
+static pe::Model model;
+
 extern "C" {
+int horus_load(const char* p, size_t n) { return model.load(std::string(p, n)); }
+double horus_score(const float* x) { return model.score(std::vector<float>(x, x + pe::featureCount())); }
 int horus_count() { return static_cast<int>(pe::featureCount()); }
 int horus_file(const char* p, size_t n, float* out) { pe::Facts f; return pe::read(std::string(p, n), f) ? give(f, out) : 0; }
 /** label, unsigned?, Windows kind are read beside the numbers: meta = {label, number of signatures, first 8 hex digits of the hash} */

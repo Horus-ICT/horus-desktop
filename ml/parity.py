@@ -14,7 +14,9 @@ for a in sys.argv[2:]:
     files += [a] if os.path.isfile(a) else [os.path.join(d, f) for d, _, fs in os.walk(a) for f in fs if f.lower().endswith(('.exe', '.dll', '.sys', '.pyd', '.ocx', '.scr'))]
 import random; random.Random(7).shuffle(files); files = files[:int(os.environ.get('MOST', '1000000'))]
 seen = set(); ok = 0; bad = collections.Counter(); n = 0; tc = tp = 0
+start = time.time()
 for p in files:
+    if time.time() - start > 60 * float(os.environ.get('MINUTES', 1000)): break
     try:
         if not 0 < os.path.getsize(p) < 30e6: continue
         b = open(p, 'rb').read()
