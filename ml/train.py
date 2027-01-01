@@ -1,6 +1,6 @@
 # Trains the file model on EMBER2024 (measurements of files, never the files) and says how good it is on later weeks it never saw.
 #   weeks 1-46 of the data: learning;  weeks 47-52: when to stop, and the alarm levels;  the 12 test weeks after: the result.
-# CLEAN=folder adds programs people install (clean_set.py): half of the packages to learning, half only to measure false alarms.
+# CLEAN=folder adds programs people install (clean_set.py): four publishers in five to learning, the fifth only to measure false alarms.
 # usage: train.py libhorusml.so out_folder [share of the learning weeks, 0-100]
 import collections, ctypes, json, multiprocessing as mp, os, re, struct, sys, time, zipfile
 import numpy as np
@@ -84,13 +84,14 @@ if __name__ == '__main__':
         X, ids, names, shas = (np.concatenate([z[k] for z in Z]) for k in ('X', 'id', 'name', 'sha'))
         _, first = np.unique(shas, return_index=True); X, ids, names = X[first], ids[first], names[first]
         import hashlib
-        # by publisher, so that the measured half shares no maker with the learned half
-        learn = np.array([int(hashlib.sha256(i.split('.')[0].encode()).hexdigest()[:8], 16) % 2 == 0 for i in ids])
+        # by publisher, so that the measured part shares no maker with the learned part
+        learn = np.array([int(hashlib.sha256(i.split('.')[0].encode()).hexdigest()[:8], 16) % 5 != 0 for i in ids])
         say('real programs without a signature', len(ids), 'from', len(set(ids)), 'packages, learned', int(learn.sum()))
         WEIGHT = float(os.environ.get('WEIGHT', 5)); Xl.append(X[learn]); yl = np.concatenate([yl, np.tile(np.array([[0, 0, 0]], np.int32), (int(learn.sum()), 1))]); clean = X[~learn], ids[~learn], names[~learn]
     say('learning on', len(yl), 'files', dict(collections.Counter(yl[:, 0].tolist())), 'numbers', N, '| levels on', len(yv))
     wl = np.ones(len(yl)); wl[len(yl) - (int(learn.sum()) if clean else 0):] = WEIGHT if clean else 1
-    dl = lgb.Dataset([Seq(a) for a in Xl], yl[:, 0], weight=wl, params=P); dv = lgb.Dataset([Seq(a) for a in Xv], yv[:, 0], reference=dl, params=P)
+    dl = lgb.Dataset([Seq(a) for a in Xl], yl[:, 0], weight=wl, params=P); wv = np.ones(len(yv)); wv[-1] = 1.001     # LightGBM 4.7 gives no loss for weighted learning when the other set's weights are all equal
+    dv = lgb.Dataset([Seq(a) for a in Xv], yv[:, 0], weight=wv, reference=dl, params=P)
     stop = time.time() + 60 * float(os.environ.get('MINUTES', 200))
     def clock(env):
         if env.iteration % 50 == 0: say('tree', env.iteration, [(m, round(v, 5)) for _, m, v, _ in env.evaluation_result_list])

@@ -4,43 +4,19 @@ on: { push: { branches: ['lab-real-programs'] } }
 permissions: { contents: read, actions: read }
 env: { PARTS: 16 }
 jobs:
-  list:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: |
-          git clone -q --depth 1 https://github.com/microsoft/winget-pkgs /tmp/w
-          pip install -q pyyaml && python -u ml/clean_list.py /tmp/w tasks 16 6400
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: tasks, path: tasks }
-  measure:
-    needs: list
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    strategy: { fail-fast: false, matrix: { part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] } }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - env: { GH_TOKEN: '${{ github.token }}' }
-        run: gh run download $GITHUB_RUN_ID -n tasks -D tasks
-      - run: |
-          g++ -std=c++20 -O2 -shared -fPIC -Icore/include -Ithird_party ml/bridge.cpp core/src/pefacts.cpp core/src/filemodel.cpp -o ml/libhorusml.so && pip install -q numpy
-          mkdir clean && python -u ml/clean_set.py ml/libhorusml.so tasks/${{ matrix.part }}.json clean/${{ matrix.part }}.npz; ls -l clean
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: 'clean-${{ matrix.part }}', path: clean }
   train:
-    needs: measure
-    if: always()
+    strategy: { fail-fast: false, matrix: { weight: [5, 20] } }
     runs-on: ubuntu-latest
     timeout-minutes: 350
-    permissions: { contents: write, actions: read }   # the model goes to the branch lab-file-model-out2
+    permissions: { contents: write, actions: read }   # the model goes to the branch lab-file-model-w${{ matrix.weight }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - env: { GH_TOKEN: '${{ github.token }}' }
-        run: gh run download $GITHUB_RUN_ID -p 'clean-*' -D got && mkdir clean && find got -name '*.npz' -exec mv {} clean/ ';'
+        run: gh run download 53184091388 -p 'clean-*' -D got && mkdir clean && find got -name '*.npz' -exec mv {} clean/ ';'
       - run: |
           g++ -std=c++20 -O3 -shared -fPIC -Icore/include -Ithird_party ml/bridge.cpp core/src/pefacts.cpp core/src/filemodel.cpp -o ml/libhorusml.so
           pip install -q lightgbm==4.6.0 huggingface_hub numpy
-          CLEAN=clean python -u ml/train.py ml/libhorusml.so out 50
+          WEIGHT=${{ matrix.weight }} CLEAN=clean python -u ml/train.py ml/libhorusml.so out 50
       - run: |
           git checkout --orphan out2 && git rm -rfq --cached . && git add -f out/file-model.bin
-          git -c user.name=lab -c user.email=lab@users.noreply.github.com commit -qm "Trained model from ${GITHUB_SHA::7}" && git push -qf origin HEAD:refs/heads/lab-file-model-out2
+          git -c user.name=lab -c user.email=lab@users.noreply.github.com commit -qm "Trained model from ${GITHUB_SHA::7}" && git push -qf origin HEAD:refs/heads/lab-file-model-w${{ matrix.weight }}
