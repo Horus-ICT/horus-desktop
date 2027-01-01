@@ -1,18 +1,32 @@
-# Test branch only: parity of the app's file reader with the training data's library, and training.
-name: File model lab
-on: { push: { branches: ['lab-file-model'] } }
+# Test branch only: the file model on real programs people install (false alarms), from their own installers through Chocolatey.
+name: Real programs lab
+on: { push: { branches: ['lab-real-programs'] } }
 permissions: { contents: read }
 jobs:
-  train:
-    runs-on: ubuntu-latest
-    timeout-minutes: 350
-    permissions: { contents: write }   # the trained model goes to the branch lab-file-model-out
+  real:
+    runs-on: windows-latest
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: |
-          g++ -std=c++20 -O3 -shared -fPIC -Icore/include -Ithird_party ml/bridge.cpp core/src/pefacts.cpp core/src/filemodel.cpp -o ml/libhorusml.so
-          pip install -q lightgbm==4.6.0 huggingface_hub numpy
-          python -u ml/train.py ml/libhorusml.so out 50
-      - run: |
-          git checkout --orphan lab-file-model-out && git rm -rfq --cached . && git add -f out/file-model.bin
-          git -c user.name=lab -c user.email=lab@users.noreply.github.com commit -qm "Trained model from ${GITHUB_SHA::7}" && git push -qf origin lab-file-model-out
+      - shell: bash
+        run: g++ -std=c++20 -O2 -shared -static -Icore/include -Ithird_party ml/bridge.cpp core/src/pefacts.cpp core/src/filemodel.cpp -o ml/horusml.dll && pip install -q numpy
+      - name: Install popular programs
+        shell: pwsh
+        run: |
+          $before = Get-Date
+          $want = '7zip vlc winrar qbittorrent notepadplusplus audacity obs-studio crystaldiskinfo crystaldiskmark rufus handbrake filezilla putty winscp k-litecodecpackfull everything sharex autohotkey irfanview foobar2000 mpc-hc ccleaner teamviewer anydesk telegram zoom cpu-z gpu-z hwinfo paint.net gimp inkscape keepass bitwarden thunderbird opera brave jdownloader utorrent internet-download-manager processhacker stellarium geogebra sumatrapdf pdfcreator foxitreader calibre arduino anki lightshot greenshot teracopy bulk-crap-uninstaller treesizefree windirstat speccy recuva defraggler hwmonitor msiafterburner ventoy etcher freedownloadmanager kmplayer potplayer winamp aimp mp3tag spotify discord whatsapp viber steam imgburn ultraiso poweriso daemontoolslite cdburnerxp hijackthis autoruns procexp nodejs-lts python3 openvpn wireguard protonvpn tor-browser ffmpeg yt-dlp youtube-dl-gui krita shotcut openshot musescore dosbox-x rainmeter flux ditto launchy classic-shell wiztree'.Split(' ')
+          $done = @(); $no = @()
+          foreach ($p in $want) {
+            $j = Start-Process choco -ArgumentList "install $p -y --no-progress --limit-output --execution-timeout=240" -PassThru -NoNewWindow -RedirectStandardOutput "$env:RUNNER_TEMP\c.txt"
+            if (-not $j.WaitForExit(270000)) { taskkill /f /t /pid $j.Id | Out-Null; $no += $p } elseif ($j.ExitCode -in 0, 1641, 3010) { $done += $p } else { $no += $p }
+            if (((Get-Date) - $before).TotalMinutes -gt 100) { break }
+          }
+          Write-Host "OUT installed $($done.Count): $($done -join ' ')"; Write-Host "OUT not installed $($no.Count): $($no -join ' ')"
+      - name: Judge them
+        shell: pwsh
+        run: |
+          $env:PYTHONIOENCODING = 'utf-8'
+          python -u ml/real.py ml/horusml.dll ml/try.bin C:\ProgramData\chocolatey "$env:TEMP\chocolatey" "$env:TEMP" $env:ProgramFiles ${env:ProgramFiles(x86)} $env:LOCALAPPDATA $env:APPDATA C:\tools C:\Windows\System32 C:\hostedtoolcache C:\msys64
+          $f = Get-Content flagged.json -Raw | ConvertFrom-Json; $signed = 0
+          foreach ($x in $f) { $s = (Get-AuthenticodeSignature -LiteralPath $x.path).Status; if ($s -eq 'Valid') { $signed++ } else { Write-Host "OUT FLAG $($x.level) $($x.score) kind$($x.kind) [$s] $($x.path) $($x.sha256.Substring(0,16))" } }
+          Write-Host "OUT flagged $($f.Count), of them signed (Horus does not ask the model then): $signed"
