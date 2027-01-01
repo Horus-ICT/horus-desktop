@@ -1,12 +1,14 @@
 # Trains the file model on EMBER2024 (measurements of files, never the files) and says how good it is on later weeks it never saw.
 #   weeks 1-46 of the data: learning;  weeks 47-52: when to stop, and the alarm levels;  the 12 test weeks after: the result.
+# CLEAN=folder adds programs people install (clean_set.py): four publishers in five to learning, the fifth only to measure false alarms.
 # usage: train.py libhorusml.so out_folder [share of the learning weeks, 0-100]
-import collections, ctypes, json, multiprocessing as mp, os, re, struct, sys, time, zipfile
+import collections, concurrent.futures as cf, ctypes, json, multiprocessing as mp, os, re, struct, sys, time, zipfile
 import numpy as np
 LIB, OUT, SHARE = os.path.abspath(sys.argv[1]), sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 45
 lib = ctypes.CDLL(LIB); N = lib.horus_count()
 lib.horus_line.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_void_p]
 lib.horus_load.argtypes = [ctypes.c_char_p, ctypes.c_size_t]; lib.horus_score.argtypes = [ctypes.c_void_p]; lib.horus_score.restype = ctypes.c_double
+MACHINE, NETDIR = 688, 2157     # where the machine and the .NET address are among the numbers
 SHA = re.compile(rb'"sha256": ?"([0-9a-f]{64})"'); FAM = re.compile(rb'"family": ?"([^"]*)"')
 
 def part(a):
@@ -76,28 +78,49 @@ if __name__ == '__main__':
     P = dict(objective='binary', learning_rate=0.06, num_leaves=128, min_data_in_leaf=60, feature_fraction=0.25, bagging_fraction=0.7, bagging_freq=1, lambda_l2=2.0, max_bin=127,
              bin_construct_sample_cnt=60000, use_missing=False, metric=['average_precision', 'binary_logloss'], first_metric_only=False, num_threads=os.cpu_count(), seed=7, verbose=-1)
     Xl, yl, _, _ = load('learn'); Xv, yv, kv, _ = load('level')
+    clean = None
+    if os.environ.get('CLEAN'):
+        Z = [np.load(os.path.join(os.environ['CLEAN'], f)) for f in sorted(os.listdir(os.environ['CLEAN'])) if f.endswith('.npz')]
+        X, ids, names, shas = (np.concatenate([z[k] for z in Z]) for k in ('X', 'id', 'name', 'sha'))
+        _, first = np.unique(shas, return_index=True); X, ids, names = X[first], ids[first], names[first]
+        import hashlib
+        # by publisher, so that the measured part shares no maker with the learned part
+        learn = np.array([int(hashlib.sha256(i.split('.')[0].encode()).hexdigest()[:8], 16) % 5 != 0 for i in ids])
+        say('real programs without a signature', len(ids), 'from', len(set(ids)), 'packages, learned', int(learn.sum()))
+        WEIGHT = float(os.environ.get('WEIGHT', 20)); Xl.append(X[learn]); yl = np.concatenate([yl, np.tile(np.array([[0, 0, 0]], np.int32), (int(learn.sum()), 1))]); clean = X[~learn], ids[~learn], names[~learn]
     say('learning on', len(yl), 'files', dict(collections.Counter(yl[:, 0].tolist())), 'numbers', N, '| levels on', len(yv))
-    dl = lgb.Dataset([Seq(a) for a in Xl], yl[:, 0], params=P); dv = lgb.Dataset([Seq(a) for a in Xv], yv[:, 0], reference=dl, params=P)
-    stop = time.time() + 60 * float(os.environ.get('MINUTES', 200))
-    def clock(env):
-        if env.iteration % 50 == 0: say('tree', env.iteration, [(m, round(v, 5)) for _, m, v, _ in env.evaluation_result_list])
-        if time.time() > stop: raise lgb.callback.EarlyStopException(env.iteration, env.evaluation_result_list)
-    bst = lgb.train(P, dl, int(os.environ.get('TREES', 2500)), valid_sets=[dv], callbacks=[clock, lgb.early_stopping(60, first_metric_only=False, verbose=False)])
-    say('trees', bst.num_trees(), 'best', bst.best_iteration)
-    score = lambda Xs: np.concatenate([bst.predict(np.asarray(a)) for a in Xs])
+    OLD = os.environ.get('MODEL')     # a model already trained: only its alarm levels are set again, and it is measured
+    if OLD:
+        raw = open(OLD, 'rb').read(); assert lib.horus_load(raw, len(raw)) == 1
+        def rows(a): a = np.ascontiguousarray(a, np.float32); return np.array([lib.horus_score(a.ctypes.data + 4 * N * i) for i in range(len(a))])
+        def each(a):
+            with cf.ThreadPoolExecutor(os.cpu_count()) as ex: return np.concatenate(list(ex.map(rows, np.array_split(np.asarray(a), min(64, len(a))))))
+        score = lambda Xs: np.concatenate([each(a) for a in Xs])
+    else:
+        wl = np.ones(len(yl)); wl[len(yl) - (int(learn.sum()) if clean else 0):] = WEIGHT if clean else 1
+        dl = lgb.Dataset([Seq(a) for a in Xl], yl[:, 0], weight=wl, params=P)
+        wv = np.ones(len(yv)); wv[-1] = 1.001     # LightGBM 4.7 gives no loss for weighted learning when the other set's weights are all equal
+        dv = lgb.Dataset([Seq(a) for a in Xv], yv[:, 0], weight=wv, reference=dl, params=P)
+        stop = time.time() + 60 * float(os.environ.get('MINUTES', 200))
+        def clock(env):
+            if env.iteration % 50 == 0: say('tree', env.iteration, [(m, round(v, 5)) for _, m, v, _ in env.evaluation_result_list])
+            if time.time() > stop: raise lgb.callback.EarlyStopException(env.iteration, env.evaluation_result_list)
+        bst = lgb.train(P, dl, int(os.environ.get('TREES', 2500)), valid_sets=[dv], callbacks=[clock, lgb.early_stopping(60, first_metric_only=False, verbose=False)])
+        say('trees', bst.num_trees(), 'best', bst.best_iteration)
+        score = lambda Xs: np.concatenate([bst.predict(np.asarray(a)) for a in Xs])
     sv = score(Xv)
     def level(q):     # for each kind, the score that the share q of ordinary programs reaches
         out = []
         for k in range(3):
             o = np.sort(sv[(yv[:, 0] == 0) & (yv[:, 2] == k)]); out.append(float(o[min(len(o) - 1, int(len(o) * (1 - q)))]))
         return np.array(out)
-    danger, susp = level(0.0005), level(0.0025)
-    b = pack(bst, list(zip(danger, susp))); open(f'{OUT}/file-model.bin', 'wb').write(b); bst.save_model(f'{OUT}/file-model.txt')
+    danger, susp = level(0.0005), level(0.001)
+    b = raw[:12] + struct.pack('<6d', *[x for l in zip(danger, susp) for x in l]) + raw[60:] if OLD else pack(bst, list(zip(danger, susp))); open(f'{OUT}/file-model.bin', 'wb').write(b)
     say('model', len(b) >> 10, 'KB', 'danger', danger.round(5).tolist(), 'suspicious', susp.round(5).tolist())
     assert lib.horus_load(b, len(b)) == 1, 'the app refuses this model'
     Xt, yt, kt, ft = load('test'); st = score(Xt)
     a = np.concatenate([np.asarray(x[:40]) for x in Xt]); a = np.ascontiguousarray(a); own = np.array([lib.horus_score(r.ctypes.data) for r in a])
-    say('the app gives the same result on', len(a), 'files, largest difference', float(np.abs(own - bst.predict(a)).max()))
+    say('the app gives the same result on', len(a), 'files, largest difference', float(np.abs(own - score([a])).max()))
     Xh, yh, _, _ = load('hard'); sh = score(Xh)
     for q in (0.0005, 0.001, 0.0025, 0.005, 0.01):
         v = level(q); t = v[yt[:, 2]]; th = v[yh[:, 2]]
@@ -106,6 +129,12 @@ if __name__ == '__main__':
             m, g = o & (yt[:, 0] == 1), o & (yt[:, 0] == 0)
             say(f'RESULT aim {q:.2%}', k, 'malware', pct((st >= t)[m].sum(), m.sum()), '| ordinary', pct((st >= t)[g].sum(), g.sum()), '| ordinary unsigned', pct((st >= t)[g & (yt[:, 1] == 0)].sum(), (g & (yt[:, 1] == 0)).sum()),
                 *(['| hard', pct((sh >= th).sum(), len(sh))] if k == 'ALL' else []))
+    if clean:
+        Xc, ids, names = clean; sc = score([Xc]); mach = Xc[:, MACHINE]; kc = np.where(Xc[:, NETDIR] > 0, 2, np.where((mach == 2) | (mach == 3), 1, 0))
+        for q in (0.0005, 0.001, 0.0025, 0.005, 0.01):
+            v = level(q); hit = sc >= v[kc]; top = np.array([n[0] == '(' for n in names])
+            say(f'REAL aim {q:.2%}', 'files', pct(hit.sum(), len(hit)), '| packages', pct(len(set(ids[hit])), len(set(ids))), '| what people download', pct(hit[top].sum(), top.sum()))
+        for i in np.argsort(-sc)[:60]: say('FLAGGED', round(float(sc[i]), 4), 'danger' if sc[i] >= danger[kc[i]] else 'suspicious' if sc[i] >= susp[kc[i]] else 'clean', ids[i], names[i])
     seen = st >= susp[yt[:, 2]]
     c = collections.Counter(ft[yt[:, 0] == 1])
     for f, n in c.most_common(30): say('FAMILY', f or '(none)', pct(seen[(ft == f) & (yt[:, 0] == 1)].sum(), n))
