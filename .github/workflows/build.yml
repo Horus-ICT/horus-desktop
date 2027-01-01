@@ -339,6 +339,22 @@ jobs:
           if (-not ($lines | Where-Object { $_.key -eq 'camera:C:#Users#runneradmin#AppData#Local#Temp#spycam.exe' -and $_.title.en -like '*spycam.exe' })) { Write-Error "The guard did not report the camera use"; exit 1 }
           if (@($lines | Where-Object { $_.key -like 'autostart:*HorusGuardTest' }).Count -ne 1) { Write-Error "The same change was reported more than once"; exit 1 }
           if (-not $lines[0].title.eg -or -not $lines[0].title.ar) { Write-Error "An alert is missing a language"; exit 1 }
+          # new files: one arrives the way a browser writes it (in pieces, under another name, then renamed), one inside a ZIP,
+          # one ordinary paper; the first two are told once each, the paper is not
+          $dl = (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path
+          $f = "$dl\فاتورة.pdf.exe"; $part = "$dl\x1.crdownload"
+          [IO.File]::WriteAllText($part, 'MZ' + ('x' * 200)); Start-Sleep 1; [IO.File]::AppendAllText($part, 'y' * 5000); Move-Item -LiteralPath $part $f
+          $z = "$env:RUNNER_TEMP\in"; New-Item -ItemType Directory -Force $z | Out-Null
+          [IO.File]::WriteAllText("$z\photo.jpg.scr", 'MZ' + ('z' * 300)); Compress-Archive "$z\photo.jpg.scr" "$dl\photos.zip"
+          [IO.File]::WriteAllText("$dl\notes.txt", 'a shopping list')
+          Start-Sleep 8
+          $lines = @(Get-Content $log -Encoding UTF8 | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.key -like 'file:*' })
+          $lines | ForEach-Object { Write-Host "$($_.sev) $($_.key) | $($_.title.en) | $($_.evidence -join ' ; ')" }
+          if (@($lines | Where-Object { $_.key -eq "file:$f" }).Count -ne 1) { Write-Error "A downloaded file with signs was not told once"; exit 1 }
+          if (@($lines | Where-Object { $_.key -eq "file:$dl\photos.zip" -and ($_.evidence -join ' ') -like '*photo.jpg.scr*' }).Count -ne 1) { Write-Error "A file inside a downloaded ZIP was not told once"; exit 1 }
+          if ($lines.Count -ne 2) { Write-Error "An ordinary file was told"; exit 1 }
+          if (-not (Test-Path -LiteralPath $f)) { Write-Error "The guard changed a file"; exit 1 }
+          Remove-Item -LiteralPath $f, "$dl\photos.zip", "$dl\notes.txt"
           Stop-Process $p -Force
           Remove-ItemProperty -Path $run -Name 'HorusGuardTest'
           Remove-Item -Path $cam -Force

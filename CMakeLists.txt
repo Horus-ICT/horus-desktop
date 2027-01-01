@@ -109,12 +109,16 @@ target_sources(horus_core PRIVATE core/src/dns.cpp)
 add_executable(test_dns tests/test_dns.cpp)
 target_link_libraries(test_dns PRIVATE horus_core)
 add_test(NAME dns COMMAND test_dns)
+target_sources(horus_core PRIVATE core/src/arrivals.cpp)
+add_executable(test_arrivals tests/test_arrivals.cpp)
+target_link_libraries(test_arrivals PRIVATE horus_core)
+add_test(NAME arrivals COMMAND test_arrivals)
 add_executable(link_dump tests/link_dump.cpp)   # for the Windows-vs-Android link parity and the link benchmark
 target_link_libraries(link_dump PRIVATE horus_core)
 
 # Windows collectors and the command-line scanner
 if(WIN32)
-  add_library(horus_win STATIC core/win/collect.cpp core/win/intel_win.cpp core/win/events_win.cpp core/win/bait_win.cpp core/win/kids_win.cpp core/win/net_win.cpp core/win/usb_win.cpp core/win/image_win.cpp core/win/fix_win.cpp core/win/guard_win.cpp core/win/netguard_win.cpp core/win/edr_win.cpp)
+  add_library(horus_win STATIC core/win/collect.cpp core/win/intel_win.cpp core/win/events_win.cpp core/win/bait_win.cpp core/win/kids_win.cpp core/win/net_win.cpp core/win/usb_win.cpp core/win/image_win.cpp core/win/fix_win.cpp core/win/guard_win.cpp core/win/netguard_win.cpp core/win/edr_win.cpp core/win/arrivals_win.cpp)
   target_link_libraries(horus_win PUBLIC horus_core advapi32 bcrypt crypt32 shell32 wintrust winhttp wevtapi ws2_32 windowscodecs ole32 oleaut32 wtsapi32 iphlpapi wlanapi)
   add_executable(test_win_intel tests/test_win_intel.cpp)
   target_link_libraries(test_win_intel PRIVATE horus_win)

@@ -1,5 +1,5 @@
 // horus-guard.exe: the Horus Shield guard. A tray icon that looks every few seconds at what changed (camera or microphone
-// use, new start-up programs, remote sessions, contact with known attacker servers) and says so in a Windows notification.
+// use, new start-up programs, remote sessions, contact with known attacker servers) and at new files in Downloads and on the Desktop, and says so in a Windows notification.
 // It only reads; it sends nothing anywhere; it runs as the person, never elevated. Alerts are also written, one JSON per
 // line, to %LOCALAPPDATA%\HorusShield\guard.log so the app (and the CI test) can show them.
 // Copyright (c) 2026 Horus ICT (horusict.com). All rights reserved. Proprietary and confidential.
@@ -13,6 +13,7 @@
 #include "../core/win/usb_win.h"
 #include "../core/win/netguard_win.h"
 #include "../core/win/edr_win.h"
+#include "../core/win/arrivals_win.h"
 
 #include <windows.h>
 #include <shellapi.h>
@@ -24,6 +25,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <sstream>
@@ -42,6 +44,7 @@ std::atomic<bool> g_paused{false}, g_stop{false};
 int g_lang = 0;   // 0 Egyptian, 1 MSA, 2 English (ui.json, as the app)
 std::mutex g_lock;
 std::vector<horus::guard::Alert> g_pending;
+std::shared_future<std::shared_ptr<const horus::intel::Pack>> g_pack;   // read and verified once, in the background
 
 std::wstring wide(const std::string& s) {
     if (s.empty()) return {};
@@ -89,9 +92,7 @@ void notify(const horus::guard::Alert& a) {
 }
 
 void watch(DWORD intervalMs) {
-    // the pack (for C2) is read and verified once, in the background; until then the C2 look is skipped
-    auto pack = std::make_shared<horus::intel::Pack>();
-    std::thread([pack] { *pack = horus::win::intel::loadCached(); }).join();
+    const auto pack = g_pack.get();
     horus::guard::Snapshot before = horus::win::guardSnapshot(*pack, true);
     DWORD prevDrives = GetLogicalDrives();
     wchar_t sysDir[MAX_PATH] = {};
@@ -316,7 +317,18 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     g_icon.uVersion = NOTIFYICON_VERSION_4;
     Shell_NotifyIconW(NIM_SETVERSION, &g_icon);
 
+    g_pack = std::async(std::launch::async, [] { return std::shared_ptr<const horus::intel::Pack>(std::make_shared<horus::intel::Pack>(horus::win::intel::loadCached())); }).share();
     std::thread t(watch, interval);
+    std::thread files([] {   // new files in Downloads and on the Desktop
+        horus::win::watchArrivals(g_stop, g_paused, []() -> const horus::intel::Pack& { return *g_pack.get(); }, [](const horus::guard::Alert& a) {
+            logAlert(a);
+            {
+                std::lock_guard<std::mutex> g(g_lock);
+                g_pending.push_back(a);
+            }
+            PostMessageW(g_wnd, WM_ALERT, 0, 0);
+        });
+    });
     std::thread rWatch([&] {
         horus::win::edr::watchRansomwareFolders(g_stop, g_paused, home(),
             [](const horus::edr::BurstVerdict& v) {
@@ -341,6 +353,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     }
     g_stop = true;
     t.join();
+    files.join();
     rWatch.join();
     if (one) CloseHandle(one);
     return 0;
