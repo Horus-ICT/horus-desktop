@@ -1,5 +1,5 @@
 # Trains the file model on EMBER2024 (measurements of files, never the files) and says how good it is on later weeks it never saw.
-#   weeks 1-46 of the training year: learning;  weeks 47-52: when to stop, and the alarm levels;  the 12 test weeks after: the result.
+#   weeks 1-46 of the data: learning;  weeks 47-52: when to stop, and the alarm levels;  the 12 test weeks after: the result.
 # usage: train.py libhorusml.so out_folder [share of the learning weeks, 0-100]
 import collections, ctypes, json, multiprocessing as mp, os, re, struct, sys, time, zipfile
 import numpy as np
