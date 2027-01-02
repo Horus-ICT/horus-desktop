@@ -963,13 +963,14 @@ jobs:
           & (Join-Path $dir 'horus-scan.exe') --no-save | Out-Null
           if ($LASTEXITCODE -ne 0) { Write-Error "The installed scanner did not run"; exit 1 }
           # the uninstaller must open what Horus closed
-          Set-NetFirewallProfile -All -Enabled True; & (Join-Path $dir 'horus-scan.exe') --stealth on
+          Set-NetFirewallProfile -All -Enabled True; & (Join-Path $dir 'horus-scan.exe') --stealth on; & (Join-Path $dir 'horus-scan.exe') --lockdown on 1 | Out-Null
           if (-not (Get-NetFirewallProfile | Where-Object { "$($_.AllowInboundRules)" -eq 'False' })) { Write-Error "Stealth did not turn on"; exit 1 }
           $un = Get-ChildItem $dir -Filter 'unins*.exe' | Select-Object -First 1
           Start-Process $un.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
           Start-Sleep 3
           if (Test-Path (Join-Path $dir 'HorusShield.exe')) { Write-Error "Uninstall left the program behind"; exit 1 }
           if (Get-NetFirewallProfile | Where-Object { "$($_.AllowInboundRules)" -eq 'False' }) { Write-Error "Uninstalling left incoming connections blocked"; exit 1 }
+          if (@((Get-Item 'HKLM:\SOFTWARE\HorusShield\Lockdown' -ErrorAction SilentlyContinue).Property).Count -or (Get-ScheduledTask -TaskPath '\Horus Shield\' -ErrorAction SilentlyContinue)) { Write-Error "Uninstalling left Lockdown on"; exit 1 }
           Write-Host "installer: installed, ran, uninstalled"
       # the Microsoft Store package: built unsigned from the same folder (the Store signs it); a copy signed with a
       # throwaway certificate made here is installed, started from Start's app list, and removed
