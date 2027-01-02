@@ -257,7 +257,16 @@ bool planEnd(int64_t when) {
     }
     return run(L"schtasks.exe", L"/create /f /tn \"" + std::wstring(kTask) + L"\" /xml \"" + file.wstring() + L"\"") == 0;
 }
-void forgetEnd() { run(L"schtasks.exe", L"/delete /f /tn \"" + std::wstring(kTask) + L"\""); }
+void forgetEnd() {
+    run(L"schtasks.exe", L"/delete /f /tn \"" + std::wstring(kTask) + L"\"");
+    const auto dir = endFolder();
+    std::error_code ec;
+    for (const wchar_t* f : {L"horus-scan.exe", L"vcruntime140.dll", L"vcruntime140_1.dll", L"msvcp140.dll", L"end.xml"}) {
+        const auto p = dir / f;   // by name, never a whole folder; what is running now goes at the next start
+        if (GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES && !DeleteFileW(p.c_str())) MoveFileExW(p.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+    }
+    if (!RemoveDirectoryW(dir.c_str()) && GetFileAttributesW(dir.c_str()) != INVALID_FILE_ATTRIBUTES) MoveFileExW(dir.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+}
 
 // --- one door at a time ---------------------------------------------------------------------------------------------------
 bool isOn() { return note(L"on") == "1"; }

@@ -290,6 +290,12 @@ int main(int argc, char** argv) {
             const long hours = i + 2 < argc ? std::strtol(argv[i + 2], &end, 10) : horus::lockdown::kDefaultHours;
             namespace ld = horus::win::lockdown;
             const std::string text = what == "on" ? ld::on(end && *end ? -1 : static_cast<int>(hours)) : what == "off" ? ld::off() : what == "end" ? ld::off(true) : what == "look" ? ld::look() : ld::status(what == "quick");
+            if (what == "look" || what == "status" || what == "quick") {   // for the app, which runs these as the person
+                std::error_code ec;
+                stdfs::create_directories(appDir(), ec);
+                std::ofstream o(appDir() / (what == "look" ? L"lockdown_look.json" : L"lockdown.json"), std::ios::binary | std::ios::trunc);
+                o << text;
+            }
             std::printf("%s\n", text.c_str());
             return text.find("\"ok\":false") == std::string::npos ? 0 : 1;
         }

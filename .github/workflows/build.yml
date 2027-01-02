@@ -325,6 +325,7 @@ jobs:
           Set-ItemProperty 'HKLM:\SOFTWARE\HorusShield\Lockdown' until "$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - 5)"
           Start-ScheduledTask -TaskPath '\Horus Shield\' -TaskName 'Lockdown end'; for ($i = 0; $i -lt 40 -and (L quick).on; $i++) { Start-Sleep 3 }; Start-Sleep 3
           $s4 = Snap; if ((L quick).on -or $s4 -ne $s0) { Write-Error "The end did not put everything back: $s4"; exit 1 }
+          if (Test-Path "$env:ProgramFiles\Horus Shield Lockdown\end.xml") { Write-Error "Its files were left behind"; exit 1 }
           if ((L on 9999).ok) { Write-Error "A time of 9999 hours was taken"; exit 1 }
           Remove-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer' NoDriveTypeAutoRun
           exit 0
