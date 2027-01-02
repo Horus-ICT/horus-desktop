@@ -610,8 +610,8 @@ std::vector<Finding> checkKnownMalware(const std::vector<Autostart>& items, cons
         f.ioc = true;
         f.title = Text{"ملف معروف إنه برنامج ضار بيشتغل مع الجهاز: ", "ملف معروف بأنه برنامج ضار يعمل مع الجهاز: ", "Known malware starts with the computer: "} +
                   quoted(it.name);
-        f.why = {"البصمة (SHA-256) بتاعة الملف ده موجودة في قوايم البرامج الضارة اللي حورس بيجمعها (MalwareBazaar وThreatFox وغيرهم).",
-                 "بصمة هذا الملف (SHA-256) موجودة في قوائم البرامج الضارة التي يجمعها حورس (MalwareBazaar وThreatFox وغيرهما).",
+        f.why = {"البصمة (SHA-256) بتاعة الملف ده موجودة في قوايم البرامج الضارة اللي Horus بيجمعها (MalwareBazaar وThreatFox وغيرهم).",
+                 "بصمة هذا الملف (SHA-256) موجودة في قوائم البرامج الضارة التي يجمعها Horus (MalwareBazaar وThreatFox وغيرهما).",
                  "This file's fingerprint (SHA-256) is on the malware lists Horus collects (MalwareBazaar, ThreatFox and others)."};
         f.todo = {"ماتفتحش أي حساب مهم من الجهاز ده لحد ما يتنضف. اعمل فحص كامل من أمن Windows، وغيّر باسورداتك من جهاز تاني، واطلب متخصص لو الملف رجع.",
                   "لا تفتح أي حساب مهم من هذا الجهاز حتى يُنظَّف. أجرِ فحصًا كاملًا من أمن Windows، وغيّر كلمات المرور من جهاز آخر، واطلب مختصًا إذا عاد الملف.",

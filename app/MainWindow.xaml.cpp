@@ -3041,6 +3041,10 @@ namespace winrt::HorusShield::implementation
         TileBehSub().Text(T(m_lang, S_TileBehSub));
         TileRescueTitle().Text(T(m_lang, S_TileRescueTitle));
         TileRescueSub().Text(T(m_lang, S_TileRescueSub));
+        AutomationProperties::SetName(TileAvBtn(), TileAvTitle().Text() + L". " + TileAvSub().Text());
+        AutomationProperties::SetName(TilePostureBtn(), TilePostureTitle().Text() + L". " + TilePostureSub().Text());
+        AutomationProperties::SetName(TileBehBtn(), TileBehTitle().Text() + L". " + TileBehSub().Text());
+        AutomationProperties::SetName(TileRescueBtn(), TileRescueTitle().Text() + L". " + TileRescueSub().Text());
         TabNetLabel().Text(T(m_lang, S_TabNet));
         NetIntro().Text(T(m_lang, S_NetIntro));
         NetScanButton().Content(box_value(T(m_lang, S_NetScan)));
@@ -3097,6 +3101,13 @@ namespace winrt::HorusShield::implementation
         UpdateButton().Content(box_value(T(m_lang, S_UpdateBtn)));
         UpdateCloseBtn().Content(box_value(T(m_lang, S_UpdateClose)));
         TabHelpLabel().Text(T(m_lang, S_TabHelp));
+        // the side buttons hold a picture and a label, which a screen reader does not take for a name by itself
+        AutomationProperties::SetName(TabPc(), TabPcLabel().Text());
+        AutomationProperties::SetName(TabShield(), TabShieldLabel().Text());
+        AutomationProperties::SetName(TabNet(), TabNetLabel().Text());
+        AutomationProperties::SetName(TabMsg(), TabMsgLabel().Text());
+        AutomationProperties::SetName(TabLink(), TabLinkLabel().Text());
+        AutomationProperties::SetName(TabHelp(), TabHelpLabel().Text());
         HelpIntro().Text(T(m_lang, S_HelpIntro));
         Help1().Text(T(m_lang, S_Help1));
         Help2().Text(T(m_lang, S_Help2));

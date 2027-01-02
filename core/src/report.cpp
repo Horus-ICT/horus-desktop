@@ -58,8 +58,8 @@ Report build(std::vector<Finding> fs, const AllowList& allow, int previousScore)
     if (strongIoc) {
         r.status = "compromised";
         r.headline = {"فيه علامات اختراق قوية على الجهاز", "توجد علامات اختراق قوية على الجهاز", "There are strong signs of a break-in on this computer"};
-        r.summary = {"حورس لقى أدلة زي مسح السجلات أو تهديدات اشتغلت فعلًا أو اتصال بسيرفر تحكم. افصل الجهاز عن النت، ومتدخلش على حساباتك المهمة منه، واطلب محقق رقمي.",
-                     "وجد حورس أدلة مثل مسح السجلات أو تهديدات عملت فعلًا أو اتصال بخادم تحكم. افصل الجهاز عن الإنترنت، ولا تدخل إلى حساباتك المهمة منه، واطلب محققًا رقميًا.",
+        r.summary = {"Horus لقى أدلة زي مسح السجلات أو تهديدات اشتغلت فعلًا أو اتصال بسيرفر تحكم. افصل الجهاز عن النت، ومتدخلش على حساباتك المهمة منه، واطلب محقق رقمي.",
+                     "وجد Horus أدلة مثل مسح السجلات أو تهديدات عملت فعلًا أو اتصال بخادم تحكم. افصل الجهاز عن الإنترنت، ولا تدخل إلى حساباتك المهمة منه، واطلب محققًا رقميًا.",
                      "Horus found evidence such as cleared logs, threats that actually ran, or contact with a control server. Disconnect the computer from the internet, "
                      "don't sign in to important accounts on it, and get a digital forensics expert."};
     } else if (anyIoc) {
@@ -80,8 +80,8 @@ Report build(std::vector<Finding> fs, const AllowList& allow, int previousScore)
         r.headline = weak ? Text{"ملقيناش علامات اختراق، بس فيه نقاط ضعف تستاهل تتقفل (" + n + ")", "لم نجد علامات اختراق، لكن توجد نقاط ضعف تستحق المعالجة (" + n + ")",
                                  "No signs of a break-in found, but some weak spots are worth closing (" + n + ")"}
                           : Text{"ملقيناش علامات اختراق", "لم نجد علامات اختراق", "No signs of a break-in found"};
-        r.summary = {"حورس ملقاش علامات اختراق في اللي فحصه. النتائج اللي تحت نقاط ضعف تقلل فرصة الاختراق في المستقبل.",
-                     "لم يجد حورس علامات اختراق فيما فحصه. والنتائج أدناه نقاط ضعف تقلل معالجتها فرص الاختراق مستقبلًا.",
+        r.summary = {"Horus ملقاش علامات اختراق في اللي فحصه. النتائج اللي تحت نقاط ضعف تقلل فرصة الاختراق في المستقبل.",
+                     "لم يجد Horus علامات اختراق فيما فحصه. والنتائج أدناه نقاط ضعف تقلل معالجتها فرص الاختراق مستقبلًا.",
                      "Horus found no signs of a break-in in what it checked. The findings below are weak spots; closing them makes a break-in less likely."};
     }
     int p = 25 * r.crit + 8 * r.high + 3 * r.med + std::min(r.low, 6);

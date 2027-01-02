@@ -270,7 +270,7 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (LOWORD(l) == WM_RBUTTONUP || LOWORD(l) == WM_CONTEXTMENU) {
             readLanguage();
             HMENU menu = CreatePopupMenu();
-            AppendMenuW(menu, MF_STRING, ID_OPEN, say(L"افتح حورس شيلد", L"افتح حورس شيلد", L"Open Horus Shield"));
+            AppendMenuW(menu, MF_STRING, ID_OPEN, say(L"افتح Horus Shield", L"افتح Horus Shield", L"Open Horus Shield"));
             AppendMenuW(menu, MF_STRING | (g_paused ? MF_CHECKED : 0), ID_PAUSE, say(L"وقّف المراقبة مؤقتًا", L"أوقف المراقبة مؤقتًا", L"Pause watching"));
             AppendMenuW(menu, MF_STRING, ID_EXIT, say(L"اقفل الحارس", L"أغلق الحارس", L"Close the guard"));
             POINT p;
@@ -282,8 +282,8 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             if (c == ID_PAUSE) {
                 g_paused = !g_paused;
                 wcsncpy_s(g_icon.szTip, g_paused
-                    ? say(L"حارس حورس متوقف مؤقتًا", L"حارس حورس متوقف مؤقتًا", L"Horus guard is paused")
-                    : say(L"حارس حورس شغال", L"حارس حورس يعمل", L"Horus guard is watching"), _TRUNCATE);
+                    ? say(L"حارس Horus متوقف مؤقتًا", L"حارس Horus متوقف مؤقتًا", L"Horus guard is paused")
+                    : say(L"حارس Horus شغال", L"حارس Horus يعمل", L"Horus guard is watching"), _TRUNCATE);
                 Shell_NotifyIconW(NIM_MODIFY, &g_icon);
             }
             if (c == ID_EXIT) DestroyWindow(h);
@@ -329,7 +329,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     g_icon.uCallbackMessage = WM_TRAY;
     g_icon.hIcon = static_cast<HICON>(LoadImageW(inst, MAKEINTRESOURCEW(101), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR));
     if (!g_icon.hIcon) g_icon.hIcon = LoadIconW(nullptr, IDI_SHIELD);
-    wcsncpy_s(g_icon.szTip, say(L"حارس حورس شغال", L"حارس حورس يعمل", L"Horus guard is watching"), _TRUNCATE);
+    wcsncpy_s(g_icon.szTip, say(L"حارس Horus شغال", L"حارس Horus يعمل", L"Horus guard is watching"), _TRUNCATE);
     Shell_NotifyIconW(NIM_ADD, &g_icon);
     g_icon.uVersion = NOTIFYICON_VERSION_4;
     Shell_NotifyIconW(NIM_SETVERSION, &g_icon);

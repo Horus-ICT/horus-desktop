@@ -950,8 +950,8 @@ Result check(const std::string& input, const intel::Pack& pack, const Net* net) 
                      "The link goes through " + n + " redirects, a way to hide where it ends up."});
     }
     if (res.reach == "local")
-        add("warn", {"اللينك بيشاور على جهاز على شبكتك أو على الكمبيوتر نفسه، علشان كده حورس متصلش بيه. متفتحهوش غير لو عارف الجهاز ده.",
-                     "يشير الرابط إلى جهاز على شبكتك المحلية أو على الكمبيوتر نفسه، لذا لم يتصل به حورس. لا تفتحه إلا إن كنت تعرف هذا الجهاز.",
+        add("warn", {"اللينك بيشاور على جهاز على شبكتك أو على الكمبيوتر نفسه، علشان كده Horus متصلش بيه. متفتحهوش غير لو عارف الجهاز ده.",
+                     "يشير الرابط إلى جهاز على شبكتك المحلية أو على الكمبيوتر نفسه، لذا لم يتصل به Horus. لا تفتحه إلا إن كنت تعرف هذا الجهاز.",
                      "The link points to a device on your local network or to this PC itself, so Horus did not connect to it. Only open it if you know that device."});
     if (res.reach == "unreachable")
         add("note", {"الموقع مردّش. ممكن يكون اتقفل، وصفحات النصب بتتقفل بسرعة.", "لم يستجب الموقع. ربما أُغلق، فصفحات الاحتيال تُغلق بسرعة.",
