@@ -1,5 +1,5 @@
-name: Audit 1.4.2 before it is published
-on: { push: { branches: ['audit-1.4.2'] } }
+name: Audit 1.5.0 before it is published
+on: { push: { branches: ['audit-1.5.0'] } }
 permissions: { contents: read, actions: read }
 jobs:
   audit:
@@ -8,11 +8,11 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install the build made from all four fixes
+      - name: Install the 1.5.0 build
         shell: pwsh
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          gh run download 53048877684 -n HorusShield-setup -R Horus-ICT/horus-desktop
+          gh run download 53294055654 -n HorusShield-setup -R Horus-ICT/horus-desktop
           Write-Host (Get-FileHash HorusShield-setup.exe).Hash; Start-Process .\HorusShield-setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
           if (-not (Test-Path "$env:LOCALAPPDATA\Programs\HorusShield\horus-scan.exe")) { exit 1 }
           & "$env:LOCALAPPDATA\Programs\HorusShield\horus-scan.exe" --update-intel --inventory | Select-String '^intel'
