@@ -178,7 +178,22 @@ const std::vector<std::pair<std::string, std::vector<U>>> bait = {
     // not "I'll pay you back" alone: a relative asking for a loan says that too
     {"romance", list({"مساعده ماليه", "مجمد", "حسابي البنكي", "حسابي فيه مشكله", "account is frozen"})},
     {"fees", list({"رسوم", "fees", "fee"})},
+    // "Mum, my phone broke, this is my new number, send me 3000"
+    {"newnumber", list({"رقمي الجديد", "ده رقمي", "رقم جديد ليا", "تليفوني اتكسر", "تليفوني ضاع", "تليفوني اتسرق", "موبايلي اتكسر", "موبايلي ضاع", "موبايلي اتسرق", "هاتفي ضاع", "هاتفي تعطل", "new number", "lost my phone", "phone is broken", "broke my phone"})},
 };
+const std::vector<U> won = list({"ربحت", "كسبت", "فزت", "فايز", "فائز", "you won", "you have won", "winner"});
+const std::vector<U> callWords = list({"اتصل", "كلمنا", "كلم ", "تواصل", "واتساب", "call", "contact", "whatsapp"});
+/** easy daily income: two of these three, with an amount and a word for earning */
+const std::vector<U> fromHome = list({"من البيت", "من المنزل", "من بيتك", "من منزلك", "اونلاين", "اون لاين", "from home", "online"});
+const std::vector<U> earning = list({"دخل", "اجر", "راتب", "مرتب", "تكسب", "اكسب", "شغل", "للعمل", "عمل من", "وظيفه", "earn", "income", "salary", "work", "job"});
+const std::vector<U> everyDay = list({"دخل يومي", "يوميا", "في اليوم", "يومي", "باليوم", "daily", "per day", "a day"});
+const std::vector<U> noExperience = list({"من غير خبره", "بدون خبره", "لا يشترط خبره", "مش محتاج خبره", "no experience"});
+/** "money was taken, if it was not you go here" */
+const std::vector<U> notYou = list({"لو مش انت", "لو مش حضرتك", "اذا لم تكن انت", "ان لم تكن انت", "لو معملتش", "اذا لم تقم", "if this was not you", "if this wasn't you", "if it wasn't you", "if not you"});
+const std::vector<U> taken = list({"سحب", "خصم", "تحويل", "شراء", "withdrawn", "withdrawal", "charged", "transferred", "purchase"});
+const std::vector<U> unpaidFine = list({"لديك مخالف", "عليك مخالف", "مخالفه مروريه", "مخالفات مروريه", "مخالفه غير مدفوعه", "غرامه غير مدفوعه", "عليك غرامه", "لديك غرامه", "unpaid fine", "traffic fine", "unpaid toll", "traffic ticket", "parking fine"});
+const std::vector<U> settle = list({"سدد", "سداد", "ادفع", "دفع", "pay"});
+const std::vector<U> guaranteed = list({"مضمون", "بدون مخاطره", "من غير مخاطره", "guaranteed", "risk free", "risk-free"});
 const std::vector<U> urgency = list({"هيتقفل", "هيتوقف", "هيتلغي", "سيتم ايقاف", "سيتم تجميد", "سيتم اغلاق", "ستتوقف", "سيوقف", "ستغلق", "تجميده", "خلال ساعه",
     "خلال ساعتين", "خلال نص ساعه", "خلال نصف ساعه", "خلال ربع ساعه", "خلال عشر دقايق", "خلال 24 ساعه", "قبل فوات", "امر قبض", "امر بالقبض",
     "هتخسر", "ستخسر", "هتروح", "نهاييا", "نهائيا", "will be suspended", "will be blocked", "will be closed", "within 24 hours", "last warning"});
@@ -384,6 +399,7 @@ Result check(const std::string& raw, const std::vector<std::string>& reportedPho
                          : baited("job")       ? Text{"وظيفة", "وظيفة", "a job"}
                          : baited("emergency") ? Text{"حد عيان أو حالة طارئة", "مريض أو حالة طارئة", "a sick person or an emergency"}
                          : baited("rental")    ? Text{"حجز شقة", "حجز شقة", "holding a flat"}
+                         : baited("newnumber") ? Text{"قريب أو صاحب غيّر رقمه", "قريب أو صديق غيّر رقمه", "a relative or friend with a new number"}
                          : baited("invest")    ? Text{"أرباح مضمونة", "أرباح مضمونة", "guaranteed profits"}
                                                : Text{"مساعدة مؤقتة أو رسوم", "مساعدة مؤقتة أو رسوم", "temporary help or fees"};
         sigs.push_back({"bad", Text{"الرسالة بتطلب تحوّل فلوس علشان ", "الرسالة تطلب تحويل مال مقابل ", "The message asks you to send money for "} + why +
@@ -413,17 +429,31 @@ Result check(const std::string& raw, const std::vector<std::string>& reportedPho
                                 "The number " + reported + " was reported by other users as a scam."}});
     }
     // 6. a bank that asks you to call a mobile number
-    static const std::vector<U> bankWords = list({"البنك", "بنك ", "المصرف", "bank"}), callWords = list({"اتصل", "كلمنا", "كلم ", "تواصل", "واتساب", "call", "contact", "whatsapp"});
+    static const std::vector<U> bankWords = list({"البنك", "بنك ", "المصرف", "bank"});
     if (!ph.empty() && any(text, bankWords) && any(text, callWords)) {
         add(kinds, "bankmobile");
         sigs.push_back({"warn", {"رسالة باسم بنك بتقولك كلّم رقم موبايل. البنوك في مصر ليها أرقام قصيرة (زي 19623) مكتوبة على ضهر الكارت؛ كلّم الرقم اللي على الكارت مش الرقم اللي في الرسالة.",
                                  "رسالة باسم بنك تطلب منك الاتصال برقم محمول. البنوك في مصر لها أرقام قصيرة (مثل 19623) مكتوبة على ظهر بطاقتك؛ اتصل بالرقم المكتوب على البطاقة لا بالرقم المرسل.",
                                  "A message in a bank's name asks you to call a mobile number. Banks in Egypt use short numbers (such as 19623) printed on the back of your card; call that number, not the one in the message."}});
     }
+    // 6b. "you won, call this mobile to collect"
+    if (!hasKind(kinds, "money") && !ph.empty() && any(text, won) && any(text, callWords)) {
+        add(kinds, "callprize");
+        sigs.push_back({"warn", {"الرسالة بتقولك كسبت وعايزاك تكلّم رقم موبايل علشان تستلم. الجوايز الحقيقية مش بتتسلم كده: بعد المكالمة بيطلبوا رسوم أو بيانات الكارت. متكلمهمش.",
+                                 "الرسالة تقول إنك ربحت، وتطلب الاتصال برقم محمول لتستلم. الجوائز الحقيقية لا تُستلم هكذا: بعد المكالمة يطلبون رسومًا أو بيانات بطاقتك. لا تتصل.",
+                                 "The message says you won and asks you to call a mobile number to collect. Real prizes do not work like this: on the call they ask for fees or your card details. Do not call."}});
+    }
+    // 6c. easy daily income, from home or without experience
+    if (!hasKind(kinds, "money") && any(text, currency) && any(text, earning) && any(text, fromHome) + any(text, everyDay) + any(text, noExperience) >= 2) {
+        add(kinds, "easyjob");
+        sigs.push_back({"warn", {"الرسالة بتعرض دخل سهل كل يوم من البيت أو من غير خبرة. كتير من النصب بيبدأ كده: يدفعولك مبلغ صغير الأول وبعدين يطلبوا منك تحط فلوس. متدفعش حاجة علشان تشتغل.",
+                                 "الرسالة تعرض دخلًا سهلًا كل يوم من المنزل أو بلا خبرة. يبدأ كثير من عمليات النصب هكذا: يدفعون لك مبلغًا صغيرًا أولًا ثم يطلبون منك إيداع مال. لا تدفع شيئًا لتعمل.",
+                                 "The message offers easy daily income from home or without experience. Many scams start this way: they pay you a little first, then ask you to deposit money. Never pay to work."}});
+    }
     // 7. guaranteed profits; a bank certificate ("شهادة بعائد 27%") is a real fixed return, not this
     static const std::vector<U> certificate = list({"شهاده", "شهادات", "وديعه", "certificate"}), big = list({"بالميه", "بالمايه", "بالمئه", "%", "مرات", "مضاعف", "تضاعف", "مليونير"}),
                                 investing = list({"استثمار", "استثمر", "تداول", "بيتكوين", "كريبتو", "عملات رقميه", "ذكاء اصطناعي", "خوارزم", "بوت", "invest", "crypto", "trading"});
-    if (!hasKind(kinds, "money") && baited("invest") && !any(text, certificate) && any(text, big) && any(text, investing)) {
+    if (!hasKind(kinds, "money") && (baited("invest") || any(text, guaranteed)) && !any(text, certificate) && any(text, big) && any(text, investing)) {
         add(kinds, "invest");
         sigs.push_back({"warn", {"الرسالة بتوعدك بأرباح كبيرة ومضمونة من الاستثمار أو العملات الرقمية. مفيش ربح مضمون بالشكل ده؛ ده أسلوب مشهور لسرقة الفلوس.",
                                  "تعد الرسالة بأرباح كبيرة ومضمونة من الاستثمار أو العملات الرقمية. لا يوجد ربح مضمون بهذا الحجم؛ وهذا أسلوب شائع لسرقة المدخرات.",
@@ -441,7 +471,8 @@ Result check(const std::string& raw, const std::vector<std::string>& reportedPho
     res.link = horus::links::extract(raw);
     const std::string host = res.link.empty() ? "" : horus::links::hostOf(res.link);
     static const std::vector<U> lureWords = list({"حدث بياناتك", "تحديث بياناتك", "تحديث البيانات", "تفعيل حسابك", "استلام الجائزه", "استلام جائزتك", "update your details", "verify your account", "claim your"});
-    const bool lure = baited("prize") || baited("parcel") || baited("fees") || pressure || any(text, lureWords);
+    const bool lure = baited("prize") || baited("parcel") || baited("fees") || pressure || any(text, lureWords) || (any(text, notYou) && any(text, taken)) ||
+                      (any(text, unpaidFine) && any(text, settle));
     if (!host.empty() && lure && !horus::links::isOfficial(host)) {
         add(kinds, "lurelink");
         sigs.push_back({"warn", Text{"الرسالة بتوعدك بجايزة أو شحنة أو بتهددك بإيقاف خدمة، وبعدين بتوديك على موقع مش الموقع الرسمي (", "الرسالة تعدك بجائزة أو شحنة أو تهددك بإيقاف خدمة، ثم ترسلك إلى موقع ليس الموقع الرسمي (",
