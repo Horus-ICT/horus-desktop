@@ -16,6 +16,7 @@
 #include "../core/win/filemodel_win.h"
 #include "../core/win/intel_win.h"
 #include "../core/win/net_win.h"
+#include "../core/win/netguard_win.h"
 #include "../core/win/events_win.h"
 #include "horus/report.h"
 #include "horus/msg.h"
@@ -281,6 +282,13 @@ int main(int argc, char** argv) {
             const auto r = horus::win::setSafeDns(argv[i + 1]);
             std::printf("%s\n", fixJson(r).c_str());
             return r.ok ? 0 : 1;
+        }
+        else if (std::strcmp(argv[i], "--stealth") == 0 && i + 1 < argc) {
+            const std::string what = argv[i + 1];
+            const int code = what == "on" || what == "off" ? static_cast<int>(horus::win::netguard::setStealthMode(what == "on")) : 0;
+            std::printf("{\"ok\":%s,\"on\":%s,\"why\":\"%s\"}\n", code == 0 ? "true" : "false", horus::win::netguard::isStealthModeEnabled() ? "true" : "false",
+                        code == 2 ? "Windows Firewall is off" : code == 1 ? "not changed" : "");
+            return code;
         }
         else if (std::strcmp(argv[i], "--harden") == 0 && i + 1 < argc) {
             const auto r = horus::win::applyHardening(argv[i + 1]);

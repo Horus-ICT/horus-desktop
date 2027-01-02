@@ -790,25 +790,21 @@ namespace winrt::HorusShield::implementation
         const bool target = !m_stealthOn;
         StealthModeButton().IsEnabled(false);
         auto self = get_strong();
-        std::thread([self, target]() {
-            std::string err;
-            const bool ok = horus::win::netguard::setStealthMode(target, &err);
-            self->DispatcherQueue().TryEnqueue([self, target, ok]() {
-                self->StealthModeButton().IsEnabled(true);
-                if (ok)
-                {
-                    self->m_stealthOn = target;
-                    self->StealthModeButton().Content(box_value(T(self->m_lang, target ? S_StealthOffBtn : S_StealthOnBtn)));
-                    self->StealthModeStatus().Text(T(self->m_lang, target ? S_StealthActive : S_StealthInactive));
-                    self->StealthModeStatus().Foreground(target ? resBrush(L"HorusFaienceBrush") : resBrush(L"HorusMutedBrush"));
-                }
-                else
-                {
-                    self->StealthModeStatus().Text(T(self->m_lang, S_StealthFail));
-                    self->StealthModeStatus().Foreground(resBrush(L"HorusCarnelianBrush"));
-                }
-            });
-        }).detach();
+        RunScanner(target ? L"--stealth on" : L"--stealth off", [self, target](int code) {
+            self->StealthModeButton().IsEnabled(true);
+            if (code == 0)
+            {
+                self->m_stealthOn = target;
+                self->StealthModeButton().Content(box_value(T(self->m_lang, target ? S_StealthOffBtn : S_StealthOnBtn)));
+                self->StealthModeStatus().Text(T(self->m_lang, target ? S_StealthActive : S_StealthInactive));
+                self->StealthModeStatus().Foreground(target ? resBrush(L"HorusFaienceBrush") : resBrush(L"HorusMutedBrush"));
+            }
+            else
+            {
+                self->StealthModeStatus().Text(T(self->m_lang, code == 2 ? S_StealthNoFirewall : S_StealthFail));
+                self->StealthModeStatus().Foreground(resBrush(L"HorusCarnelianBrush"));
+            }
+        }, true);
     }
 
     void MainWindow::OnUpnpScan(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)

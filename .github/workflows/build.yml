@@ -247,6 +247,29 @@ jobs:
           if ($asked -lt 50) { Write-Error "The file model is missing from horus-scan"; exit 1 }
           if ($bad | Where-Object { $_ -match 'build.Release' }) { Write-Error "Horus accuses its own programs"; exit 1 }
           if ($bad.Count -gt 3) { Write-Error "Too many ordinary programs accused"; exit 1 }
+      # stealth: Windows itself says every incoming connection is blocked, the internet still works, old rules go, and off gives
+      # back what each network kind had (one of them was blocked before)
+      - name: Stealth (horus-scan --stealth)
+        shell: pwsh
+        run: |
+          $exe = "build/Release/horus-scan.exe"
+          function S { (Get-NetFirewallProfile | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Enabled),$($_.AllowInboundRules)" }) -join ' ' }
+          $start = Get-NetFirewallProfile; Set-NetFirewallProfile -All -Enabled True
+          $r = & $exe --stealth on; Write-Host "$LASTEXITCODE $r | $(S)"
+          if ($LASTEXITCODE -ne 0 -or @(Get-NetFirewallProfile | Where-Object { "$($_.AllowInboundRules)" -ne 'False' }).Count) { Write-Error "Not every incoming connection is blocked"; exit 1 }
+          Clear-DnsClientCache; $w = & "$env:windir\System32\curl.exe" -s -o NUL -m 20 -w '%{http_code}' https://www.microsoft.com; if ($w -eq '000') { Write-Error "The internet stopped"; exit 1 }
+          & $exe --stealth on | Out-Null; & $exe --stealth off | Out-Null; Write-Host (S)
+          if (@(Get-NetFirewallProfile | Where-Object { "$($_.AllowInboundRules)" -eq 'False' }).Count) { Write-Error "Off did not open what was open"; exit 1 }
+          Set-NetFirewallProfile -Profile Public -AllowInboundRules False
+          New-NetFirewallRule -DisplayName 'HorusShield_Stealth_SMB' -Direction Inbound -Action Block -Protocol TCP -LocalPort 445 | Out-Null
+          & $exe --stealth on | Out-Null; & $exe --stealth off | Out-Null; Write-Host (S)
+          if ("$((Get-NetFirewallProfile -Profile Public).AllowInboundRules)" -ne 'False' -or "$((Get-NetFirewallProfile -Profile Private).AllowInboundRules)" -eq 'False') { Write-Error "Off did not give back what was there"; exit 1 }
+          if (Get-NetFirewallRule -DisplayName 'HorusShield_Stealth_*' -ErrorAction SilentlyContinue) { Write-Error "An old rule was left"; exit 1 }
+          Set-NetFirewallProfile -Profile Public -AllowInboundRules NotConfigured
+          Set-NetFirewallProfile -Profile Private -Enabled False; & $exe --stealth on; $c = $LASTEXITCODE; Write-Host (S)
+          if ($c -ne 2 -or @(Get-NetFirewallProfile | Where-Object { "$($_.AllowInboundRules)" -eq 'False' }).Count) { Write-Error "A firewall that is off was not said"; exit 1 }
+          foreach ($p in $start) { Set-NetFirewallProfile -Name $p.Name -Enabled $p.Enabled }
+          exit 0
       # fixes with consent: a Run value (one with an Arabic name too) is removed only through --fix-run, the journal holds
       # its exact data, --undo puts it back unchanged; a key that is not a Run key is refused and left alone
       - name: Fix and undo (horus-scan --fix-run, --undo)
