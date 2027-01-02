@@ -374,16 +374,21 @@ jobs:
           if ($lines.Count -ne 2) { Write-Error "An ordinary file was told"; exit 1 }
           if (-not (Test-Path -LiteralPath $f)) { Write-Error "The guard changed a file"; exit 1 }
           Remove-Item -LiteralPath $f, "$dl\photos.zip", "$dl\notes.txt"
-          # the real command ransomware uses, aimed at a drive that does not exist, so nothing is deleted: how long it lives is what
-          # Windows decides, not the test; ordinary short commands stay quiet
+          # the real thing, on this throwaway machine only: make a restore copy, then delete it with the command ransomware uses.
+          # How long that command lives is what Windows decides, not the test; ordinary short commands stay quiet
           $n0 = @(Get-Content $log -Encoding UTF8).Count
           1..20 | ForEach-Object { cmd /c "echo ordinary $_ >nul" }; Start-Sleep 4
           if (@(Get-Content $log -Encoding UTF8).Count -ne $n0) { Write-Error "Ordinary short commands were told"; exit 1 }
-          $took = 1..10 | ForEach-Object { (Measure-Command { & vssadmin.exe delete shadows /for=Q: /all /quiet *> $null }).TotalMilliseconds; Start-Sleep -Milliseconds 300 }
+          $took = @(1..5 | ForEach-Object {
+            & vssadmin.exe create shadow /for=C: | Out-Null
+            if (-not (Get-CimInstance Win32_ShadowCopy)) { Write-Error "No restore copy was made: this proves nothing"; exit 1 }
+            (Measure-Command { & vssadmin.exe delete shadows /for=C: /all /quiet *> $null }).TotalMilliseconds
+            if (Get-CimInstance Win32_ShadowCopy) { Write-Error "The command did not delete the copy: this proves nothing"; exit 1 }
+          })
           Start-Sleep 5
           $hit = @(Get-Content $log -Encoding UTF8 | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.key -eq 'edr:edr-shadow-delete' }).Count
-          Write-Host "short commands told: $hit of 10, each lived (ms): $(($took | ForEach-Object { [int]$_ }) -join ' ')"
-          if ($hit -lt 9) { Write-Error "The guard misses commands that end quickly"; exit 1 }
+          Write-Host "short commands told: $hit of 5, each lived (ms): $(($took | ForEach-Object { [int]$_ }) -join ' ')"
+          if ($hit -lt 5) { Write-Error "The guard misses commands that end quickly"; exit 1 }
           Stop-Process $p -Force
           Remove-ItemProperty -Path $run -Name 'HorusGuardTest'
           Remove-Item -Path $cam -Force
