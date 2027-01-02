@@ -211,7 +211,7 @@ function Lockdown($p, $win) {
     if ((Get-ItemProperty $k -ErrorAction SilentlyContinue).on) { throw "Lockdown closed something before the person agreed" }
     Shot $p '11-eg-lockdown-ask'
     Press $win 'LockdownBtn'
-    for ($i = 0; $i -lt 120 -and -not ((Text $win 'LockdownBannerText') -like 'Horus Lockdown شغّال*'); $i++) { Start-Sleep 1 }
+    for ($i = 0; $i -lt 120 -and -not ((Text $win 'LockdownBannerText') -like '*Horus Lockdown شغّال*'); $i++) { Start-Sleep 1 }
     $t = Text $win 'LockdownBannerText'; Write-Host "lockdown: $t"
     if ($t -notlike '*9 / 9*') { throw "Not every door closed: $(Text $win 'LockdownText')" }
     if ($t -match 'محمي') { throw "Lockdown claims protection" }
@@ -224,7 +224,7 @@ function Lockdown($p, $win) {
     if ((Get-ItemProperty $k -ErrorAction SilentlyContinue).on) { throw "Lockdown did not turn off" }
     Press $win 'TabShield'
     Write-Host "lockdown after: $(Text $win 'LockdownText')"
-    if ((Text $win 'LockdownText') -notlike 'وقف Horus Lockdown*') { throw "The app does not say that Lockdown is off" }
+    if ((Text $win 'LockdownText') -notlike '*وقف Horus Lockdown*') { throw "The app does not say that Lockdown is off" }
     Press $win 'TabPc'
 }
 # fixes with consent: the planted Run value's card offers "Remove from startup"; nothing changes until the person

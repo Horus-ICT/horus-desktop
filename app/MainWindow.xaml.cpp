@@ -811,12 +811,18 @@ namespace winrt::HorusShield::implementation
         LockdownBusy().IsActive(busy);
         LockdownBtn().Content(box_value(T(m_lang, on ? S_LockOff : asking ? S_LockOn : S_LockLook)));
 
+        // an Arabic sentence that starts with an English name is still read from the right
+        auto side = [this](std::wstring t) {
+            if (m_lang == EN || t.empty()) return t;
+            for (size_t i = 0; (i = t.find(L'\n', i)) != std::wstring::npos; i += 2) t.insert(i + 1, 1, L'\u200F');
+            return L"\u200F" + t;
+        };
         std::wstring text, banner;
         auto list = LockdownList();
         list.Children().Clear();
         auto line = [&](std::wstring const& t, double size, const wchar_t* brush, bool bold) {
             TextBlock b;
-            b.Text(t);
+            b.Text(side(t));
             b.FontSize(size);
             b.TextWrapping(TextWrapping::Wrap);
             b.Foreground(resBrush(brush));
@@ -871,9 +877,9 @@ namespace winrt::HorusShield::implementation
         catch (...) {}
         if (m_lockNote && !busy) text = std::wstring(T(m_lang, m_lockNote == 1 ? S_LockDone : m_lockNote == 2 ? S_LockFail : S_LockOffFail)) + (text.empty() ? L"" : L"\n" + text);
         if (busy) text = T(m_lang, m_lockStep == 2 ? S_LockBusy : S_LockBusyOff);
-        LockdownText().Text(text);
+        LockdownText().Text(side(text));
         LockdownText().Visibility(text.empty() ? Visibility::Collapsed : Visibility::Visible);
-        LockdownBannerText().Text(busy ? text : banner);
+        LockdownBannerText().Text(side(busy ? text : banner));
         LockdownBanner().Visibility(on ? Visibility::Visible : Visibility::Collapsed);
     }
 
