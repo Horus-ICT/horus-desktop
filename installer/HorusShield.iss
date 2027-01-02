@@ -76,7 +76,11 @@ begin
   if CurUninstallStep <> usUninstall then Exit;
   Scan := '"' + ExpandConstant('{app}\horus-scan.exe') + '"';
   Params := '';
-  if Changed('StealthBefore') then Params := Scan + ' --stealth off';
+  if Changed('Lockdown') then Params := Scan + ' --lockdown off';
+  if Changed('StealthBefore') then begin
+    if Params <> '' then Params := Params + ' & ';
+    Params := Params + Scan + ' --stealth off';
+  end;
   if Changed('DnsBefore') then begin
     if Params <> '' then Params := Params + ' & ';
     Params := Params + Scan + ' --set-dns restore';

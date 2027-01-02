@@ -2,6 +2,8 @@
 // when running as administrator; undo puts the value back exactly as it was. Nothing here runs on its own.
 #pragma once
 #include "horus/fix.h"
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -30,6 +32,13 @@ FixResult setSafeDns(const std::string& preset);
 /** Changes one hardening setting from horus::fix::hardenings(): what it was goes to the journal first, a restore point is made,
  *  and the change is read back. Requires administrator rights. */
 FixResult applyHardening(const std::string& action);
+/** One hardening setting as it is now: whether the value is there, and the number. Nothing when it cannot be read here. */
+struct SettingNow { bool has = false; uint32_t value = 0; };
+std::optional<SettingNow> hardeningNow(const std::string& action);
+/** Sets it without the journal, for Lockdown, which keeps its own. True when it reads back that way. */
+bool hardeningSet(const std::string& action, const SettingNow& to);
+/** True when every adapter whose DNS Horus changed has one of Horus's filters now (and there is one). */
+bool dnsFiltered();
 /** Read-only audit of 10 Windows 10/11 zero-day attack-surface mitigations and OS build/EOL state (returns JSON). */
 std::string winPostureJson();
 /** Safely suspends (freeze=true) or resumes (freeze=false) a non-system process PID via NtSuspendProcess/NtResumeProcess. */

@@ -200,6 +200,33 @@ function ToolsAndHelp($p, $win) {
     Shot $p '9-eg-help'
     Press $win 'TabPc'
 }
+# Horus Lockdown: the first press only tells what it will close; the second closes; the banner on every page turns it off
+function Lockdown($p, $win) {
+    $k = 'HKLM:\SOFTWARE\HorusShield\Lockdown'
+    Set-NetFirewallProfile -All -Enabled True
+    Press $win 'TabShield'; Start-Sleep 2
+    Press $win 'LockdownBtn'
+    for ($i = 0; $i -lt 60 -and (Text $win 'LockdownBtn') -ne 'موافق، اقفل الأبواب'; $i++) { Start-Sleep 1 }
+    if ((Text $win 'LockdownBtn') -ne 'موافق، اقفل الأبواب') { throw "Lockdown did not say what it will close: $(Text $win 'LockdownText')" }
+    if ((Get-ItemProperty $k -ErrorAction SilentlyContinue).on) { throw "Lockdown closed something before the person agreed" }
+    Shot $p '11-eg-lockdown-ask'
+    Press $win 'LockdownBtn'
+    for ($i = 0; $i -lt 120 -and -not ((Text $win 'LockdownBannerText') -like '*Horus Lockdown شغّال*'); $i++) { Start-Sleep 1 }
+    $t = Text $win 'LockdownBannerText'; Write-Host "lockdown: $t"
+    if ($t -notlike '*9 / 9*') { throw "Not every door closed: $(Text $win 'LockdownText')" }
+    if ($t -match 'محمي') { throw "Lockdown claims protection" }
+    Shot $p '12-eg-lockdown-on'
+    Press $win 'TabPc'
+    if (-not (Text $win 'LockdownBannerText')) { throw "The first page does not say that Lockdown is on" }
+    Shot $p '13-eg-lockdown-home'
+    Press $win 'LockdownBannerOff'
+    for ($i = 0; $i -lt 120 -and (Get-ItemProperty $k -ErrorAction SilentlyContinue).on; $i++) { Start-Sleep 1 }; Start-Sleep 6
+    if ((Get-ItemProperty $k -ErrorAction SilentlyContinue).on) { throw "Lockdown did not turn off" }
+    Press $win 'TabShield'
+    Write-Host "lockdown after: $(Text $win 'LockdownText')"
+    if ((Text $win 'LockdownText') -notlike '*وقف Horus Lockdown*') { throw "The app does not say that Lockdown is off" }
+    Press $win 'TabPc'
+}
 # fixes with consent: the planted Run value's card offers "Remove from startup"; nothing changes until the person
 # confirms; after removal, Undo puts the value back exactly as it was
 function FixAndUndo($p, $win) {
@@ -283,6 +310,7 @@ Shot $p '2-eg-after'
 MessageTab $p $win 'eg'
 LinkTab $p $win 'eg'
 FixAndUndo $p $win
+Lockdown $p $win
 ToolsAndHelp $p $win
 Stop-Process $p -Force
 

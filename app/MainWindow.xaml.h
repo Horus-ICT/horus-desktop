@@ -94,6 +94,8 @@ namespace winrt::HorusShield::implementation
         void OnAdBlockOff(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnDataLeakScan(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnQuarantineRefresh(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnLockdown(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+        void OnLockdownOff(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnStealthToggle(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnUpnpScan(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
         void OnEdrAutoFreezeToggled(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
@@ -126,6 +128,8 @@ namespace winrt::HorusShield::implementation
         void CheckLink(std::string const& url);
         void CheckQr(std::vector<uint8_t> grey, int width, int height, bool read);
         void ShowPage(int page);   // 0 this PC, 1 message, 2 link, 3 "I think I was hacked", 4 home Wi-Fi
+        void LoadLockdown(bool quick);   // asks horus-scan how it is now, then shows it
+        void RenderLockdown();
         void RunScanner(std::wstring args, std::function<void(int)> done, bool elevated = false);   // horus-scan.exe as the person, hidden; done(exit code) on the UI thread
         void RenderTools();
         static bool Packaged();   // running from the Store (MSIX) package
@@ -174,6 +178,8 @@ namespace winrt::HorusShield::implementation
         horus::msg::Result m_msg;
         horus::netguard::ArpWatchState m_arpState;
         bool m_stealthOn = false;
+        int m_lockStep = 0;            // 0 nothing asked, 1 what it will close is shown, 2 working on, 3 working off
+        int m_lockNote = 0;            // 0 none, 1 turned off, 2 nothing was done, 3 not everything went back
         bool m_upnpBusy = false;
     };
 }
