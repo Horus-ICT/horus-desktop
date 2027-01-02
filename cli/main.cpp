@@ -710,7 +710,7 @@ int main(int argc, char** argv) {
             "Horus Shield evidence pack\r\nMade on this computer at " + std::string(iso) + ". Nothing was sent anywhere. manifest.sha256 holds the SHA-256 of every file, so anyone can check nothing was changed.\r\n"
             "1. Disconnect the computer from the internet. 2. Do not sign in to important accounts from it. 3. Change your passwords from another device. "
             "4. Keep this folder as it is (copy it to a USB drive). 5. Give it to a digital forensics expert, or to the police's cybercrime unit with your report.\r\n\r\n"
-            "حزمة أدلة من حورس شيلد\r\nأُنشئت على هذا الجهاز ولم يُرسل منها شيء. يحتوي manifest.sha256 على بصمة SHA-256 لكل ملف للتحقق من أنه لم يتغيّر.\r\n"
+            "حزمة أدلة من Horus Shield\r\nأُنشئت على هذا الجهاز ولم يُرسل منها شيء. يحتوي manifest.sha256 على بصمة SHA-256 لكل ملف للتحقق من أنه لم يتغيّر.\r\n"
             "1. افصل الجهاز عن الإنترنت. 2. لا تدخل إلى حساباتك المهمة منه. 3. غيّر كلمات المرور من جهاز آخر. 4. احتفظ بهذا المجلد كما هو (انسخه على وحدة USB). 5. سلّمه لمحقق رقمي، أو لمباحث الإنترنت مع بلاغك.\r\n\r\n"
             "1. افصل الجهاز عن النت. 2. ماتدخلش على حساباتك المهمة منه. 3. غيّر باسورداتك من جهاز تاني. 4. خلّي الفولدر ده زي ما هو (انسخه على فلاشة). 5. ادّيه لمحقق رقمي، أو لمباحث الإنترنت مع البلاغ بتاعك.\r\n"));
         std::string manifest;

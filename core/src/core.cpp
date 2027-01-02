@@ -115,8 +115,8 @@ std::vector<Finding> checkAutostarts(const std::vector<Autostart>& items, int* u
                                 "An unsigned file in a place any program can replace. That is how malware stays on a computer."}
                          : Text{"ملف مش موقّع، فمش عارفين مين اللي عامله.", "ملف غير موقّع، فلا نعرف من أنشأه.",
                                 "The file is not signed, so there is no telling who made it."};
-        f.todo = {"دوّر على الـ SHA256 في VirusTotal. لو طلع سليم وإنت عارفه، ضيفه لقايمة السماح في حورس.",
-                  "ابحث عن قيمة SHA256 في VirusTotal. إذا ثبت أنه سليم وتعرفه، فأضفه إلى قائمة السماح في حورس.",
+        f.todo = {"دوّر على الـ SHA256 في VirusTotal. لو طلع سليم وإنت عارفه، ضيفه لقايمة السماح في Horus.",
+                  "ابحث عن قيمة SHA256 في VirusTotal. إذا ثبت أنه سليم وتعرفه، فأضفه إلى قائمة السماح في Horus.",
                   "Look up the SHA256 on VirusTotal. If it is clean and you know it, add it to Horus's allow list."};
         f.evidence = {"Name: " + it.name, "Where: " + it.where, "RunAs: " + it.runAs, "Path: " + it.file.path,
                       "Signature: " + it.file.signature, "SHA256: " + it.file.sha256};

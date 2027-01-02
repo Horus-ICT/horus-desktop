@@ -300,6 +300,10 @@ foreach ($l in 'ar', 'en') {
     if ($h -ne $expect[$l][$saved.verdict.status]) { throw "Headline in $l is '$h'" }
     if ($h -match 'protected|محمي') { throw "The headline claims protection" }
     CardsMatch $win $l
+    # every button on the page says what it is to a screen reader
+    $bt = New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+    $mute = @($win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $bt) | Where-Object { -not $_.Current.Name -and $_.Current.AutomationId } | ForEach-Object { $_.Current.AutomationId })
+    if ($mute.Count) { throw "$l : buttons without a name: $($mute -join ', ')" }
     Shot $p "3-$l"
     MessageTab $p $win $l
     LinkTab $p $win $l

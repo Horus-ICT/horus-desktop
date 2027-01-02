@@ -9,9 +9,9 @@ std::string content() {
     return "Horus Shield bait file\r\n"
            "This file is a bait placed by Horus Shield at your request. It holds no passwords. Nobody should ever change it:\r\n"
            "if ransomware encrypts or renames your documents, it does the same to this one, and Horus tells you. You can delete it any time.\r\n\r\n"
-           "ملف طُعم من حورس شيلد\r\n"
-           "هذا الملف طُعم وضعه حورس شيلد بطلبك، ولا يحتوي على أي كلمات سر. لا ينبغي أن يغيّره أحد: إذا شفّر برنامج فدية مستنداتك أو غيّر أسماءها فسيفعل ذلك بهذا الملف أيضًا، وسيخبرك حورس. يمكنك حذفه في أي وقت.\r\n\r\n"
-           "ده ملف طُعم حطّه حورس شيلد بطلبك، ومفيهوش أي باسوردات. محدش المفروض يغيّره: لو برنامج فدية شفّر ملفاتك أو غيّر أساميها هيعمل كده في الملف ده كمان، وحورس هيقولك. تقدر تمسحه في أي وقت.\r\n";
+           "ملف طُعم من Horus Shield\r\n"
+           "هذا الملف طُعم وضعه Horus Shield بطلبك، ولا يحتوي على أي كلمات سر. لا ينبغي أن يغيّره أحد: إذا شفّر برنامج فدية مستنداتك أو غيّر أسماءها فسيفعل ذلك بهذا الملف أيضًا، وسيخبرك Horus. يمكنك حذفه في أي وقت.\r\n\r\n"
+           "ده ملف طُعم حطّه Horus Shield بطلبك، ومفيهوش أي باسوردات. محدش المفروض يغيّره: لو برنامج فدية شفّر ملفاتك أو غيّر أساميها هيعمل كده في الملف ده كمان، وHorus هيقولك. تقدر تمسحه في أي وقت.\r\n";
 }
 
 std::vector<Finding> check(const Record& r, const Seen& s) {
@@ -45,7 +45,7 @@ std::vector<Finding> check(const Record& r, const Seen& s) {
         f.evidence = {r.path};
         f.why = {"حد مسحه أو نقله. لو مش إنت، ممكن يكون حد بيدوّر في ملفاتك.", "حذفه أحد أو نقله. وإن لم تكن أنت، فقد يكون أحد يبحث في ملفاتك.",
                  "Someone deleted or moved it. If it was not you, someone may be going through your files."};
-        f.todo = {"حطه تاني من حورس (فحص الجهاز > ملف الطُعم).", "ضعه مرة أخرى من حورس (فحص الجهاز > ملف الطُعم).", "Place it again from Horus (This PC > Bait file)."};
+        f.todo = {"حطه تاني من Horus (فحص الجهاز > ملف الطُعم).", "ضعه مرة أخرى من Horus (فحص الجهاز > ملف الطُعم).", "Place it again from Horus (This PC > Bait file)."};
         out.push_back(f);
     }
     return out;
