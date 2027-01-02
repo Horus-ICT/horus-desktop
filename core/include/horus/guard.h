@@ -4,7 +4,9 @@
 #pragma once
 #include "horus/core.h"
 
+#include <cstdint>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -29,6 +31,15 @@ struct Alert {
 
 /** Alerts for what is new in [now]. The first look only sets the baseline for start-up programs and sessions. */
 std::vector<Alert> compare(const Snapshot& before, const Snapshot& now);
+
+/** Windows' restore copies, by name: whatever deleted them (any command, any program), their going is seen. Backup programs
+ *  make a copy for some minutes and remove it, so only copies that stayed [oldSec] count, and only the loss of every copy is
+ *  told: Windows itself drops the oldest when it needs room. */
+struct CopyWatch {
+    std::map<std::string, uint64_t> seen;   // copy -> first seen, in seconds
+};
+/** [now] is nothing when Windows did not say; then nothing is concluded. */
+std::optional<Alert> copiesGone(CopyWatch& w, const std::optional<std::set<std::string>>& now, uint64_t nowSec, uint64_t oldSec = 1800);
 
 /** A readable app name from Windows' capability record: "C:#Program Files#Zoom#bin#Zoom.exe" -> "Zoom.exe",
  *  "Microsoft.WindowsCamera_8wekyb3d8bbwe" -> "Microsoft.WindowsCamera". */

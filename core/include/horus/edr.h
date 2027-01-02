@@ -39,6 +39,7 @@ struct ProcessSnapshot {
     std::string path;
     std::string commandLine;
     bool signedBinary = false;
+    bool ended = false;            // it was seen starting, and had ended when it was judged
 };
 
 struct EdrVerdict {

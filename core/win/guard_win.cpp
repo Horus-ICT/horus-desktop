@@ -4,6 +4,7 @@
 #include "horus/net.h"
 
 #include <windows.h>
+#include <winternl.h>
 #include <shlobj.h>
 #include <wtsapi32.h>
 
@@ -121,6 +122,45 @@ horus::guard::Snapshot guardSnapshot(const horus::intel::Pack& pack, bool withC2
         for (const auto& f : horus::net::checkC2(netState(), pack))
             for (const auto& e : f.evidence) s.c2.insert(e);
     return s;
+}
+
+std::optional<std::set<std::string>> restoreCopies() {
+    // every copy is a device, \Device\HarddiskVolumeShadowCopy<n>; the names may be read by any user, the copies themselves not
+    struct Entry { UNICODE_STRING name, type; };
+    using OpenFn = NTSTATUS(NTAPI*)(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES);
+    using QueryFn = NTSTATUS(NTAPI*)(HANDLE, PVOID, ULONG, BOOLEAN, BOOLEAN, PULONG, PULONG);
+    const HMODULE nt = GetModuleHandleW(L"ntdll.dll");
+    static const auto open = reinterpret_cast<OpenFn>(GetProcAddress(nt, "NtOpenDirectoryObject"));
+    static const auto query = reinterpret_cast<QueryFn>(GetProcAddress(nt, "NtQueryDirectoryObject"));
+    if (!open || !query) return std::nullopt;
+    wchar_t where[] = L"\\Device";
+    UNICODE_STRING dir{};
+    dir.Buffer = where;
+    dir.Length = static_cast<USHORT>(wcslen(where) * sizeof(wchar_t));
+    dir.MaximumLength = static_cast<USHORT>(dir.Length + sizeof(wchar_t));
+    OBJECT_ATTRIBUTES oa{};
+    InitializeObjectAttributes(&oa, &dir, OBJ_CASE_INSENSITIVE, nullptr, nullptr);
+    HANDLE h = nullptr;
+    if (open(&h, 0x0001 /* DIRECTORY_QUERY */, &oa) < 0) return std::nullopt;
+    std::set<std::string> out;
+    std::vector<BYTE> buf(64 * 1024);
+    const std::wstring want = L"HarddiskVolumeShadowCopy";
+    ULONG at = 0, got = 0;
+    NTSTATUS st = 0;
+    for (BOOLEAN restart = TRUE;; restart = FALSE) {
+        st = query(h, buf.data(), static_cast<ULONG>(buf.size()), FALSE, restart, &at, &got);
+        if (st < 0) break;
+        const ULONG most = static_cast<ULONG>(buf.size() / sizeof(Entry));
+        const auto* e = reinterpret_cast<const Entry*>(buf.data());
+        for (ULONG i = 0; i < most && e[i].name.Buffer; ++i) {
+            const std::wstring n(e[i].name.Buffer, e[i].name.Length / sizeof(wchar_t));
+            if (n.size() > want.size() && n.compare(0, want.size(), want) == 0 && n[want.size()] >= L'0' && n[want.size()] <= L'9') out.insert(utf8(n));
+        }
+        if (st != 0x00000105L /* STATUS_MORE_ENTRIES */) break;
+    }
+    CloseHandle(h);
+    if (st < 0 && st != static_cast<NTSTATUS>(0x8000001AL) /* STATUS_NO_MORE_ENTRIES */) return std::nullopt;   // half a list is no list
+    return out;
 }
 
 }  // namespace horus::win

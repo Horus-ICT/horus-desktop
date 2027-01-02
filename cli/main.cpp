@@ -13,6 +13,7 @@
 #include "../core/win/image_win.h"
 #include "horus/core.h"
 #include "../core/win/collect.h"
+#include "../core/win/guard_win.h"
 #include "../core/win/filemodel_win.h"
 #include "../core/win/intel_win.h"
 #include "../core/win/net_win.h"
@@ -294,6 +295,11 @@ int main(int argc, char** argv) {
             const auto r = horus::win::applyHardening(argv[i + 1]);
             std::printf("%s\n", fixJson(r).c_str());
             return r.ok ? 0 : 1;
+        }
+        else if (std::strcmp(argv[i], "--restore-copies") == 0) {   // how many Windows has now, as the guard sees them
+            const auto c = horus::win::restoreCopies();
+            std::printf("%d\n", c ? static_cast<int>(c->size()) : -1);
+            return 0;
         }
         else if (std::strcmp(argv[i], "--posture") == 0) {
             const std::string text = horus::win::winPostureJson();

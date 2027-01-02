@@ -10,6 +10,25 @@ std::string appName(const std::string& k) {
     return us == std::string::npos ? k : k.substr(0, us);
 }
 
+std::optional<Alert> copiesGone(CopyWatch& w, const std::optional<std::set<std::string>>& now, uint64_t nowSec, uint64_t oldSec) {
+    if (!now) return std::nullopt;
+    std::vector<std::string> old;
+    for (const auto& [name, since] : w.seen) if (nowSec >= since + oldSec) old.push_back(name);
+    const bool lost = now->empty() && !old.empty();
+    std::erase_if(w.seen, [&](const auto& c) { return !now->count(c.first); });
+    for (const auto& c : *now) w.seen.emplace(c, nowSec);
+    if (!lost) return std::nullopt;
+    Alert a;
+    a.key = "copies-gone";
+    a.sev = Sev::High;
+    a.title = {"نسخ استرجاع ويندوز كلها اتمسحت", "حُذفت كل نسخ الاسترجاع في ويندوز", "All of Windows' restore copies were deleted"};
+    a.body = {"لو إنت اللي قفلت System Protection أو نضّفت الهارد فده طبيعي. لو لأ، افصل النت دلوقتي وافحص الجهاز: فيروسات الفدية بتمسحها قبل ما تقفل الملفات.",
+              "إن كنت أوقفت System Protection أو نظّفت القرص فهذا طبيعي. وإلا فافصل الإنترنت الآن وافحص الجهاز: فيروسات الفدية تحذفها قبل أن تقفل الملفات.",
+              "If you turned off System Protection or cleaned the disk, this is expected. If not, disconnect from the internet now and scan this PC: ransomware deletes them before it locks files."};
+    a.evidence = {"Copies gone: " + std::to_string(old.size())};
+    return a;
+}
+
 std::vector<Alert> compare(const Snapshot& before, const Snapshot& now) {
     std::vector<Alert> out;
     auto device = [&](const std::set<std::string>& b, const std::set<std::string>& n, bool camera) {
