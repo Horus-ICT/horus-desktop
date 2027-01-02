@@ -57,3 +57,30 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: 
 Root: HKCU; Subkey: "Software\Classes\*\shell\HorusShieldScan"; ValueType: string; ValueData: "Scan with Horus Shield"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\*\shell\HorusShieldScan"; ValueName: "Icon"; ValueType: string; ValueData: "{app}\HorusShield.ico"
 Root: HKCU; Subkey: "Software\Classes\*\shell\HorusShieldScan\command"; ValueType: string; ValueData: """{app}\HorusShield.exe"" --scan-file ""%1"""
+
+[Code]
+// What Horus changed in Windows and can give back goes back before its files go: the blocked incoming connections and the DNS
+// servers. Only asked for (one administrator question) when one of them is on.
+function Changed(Key: String): Boolean;
+var
+  Names: TArrayOfString;
+begin
+  Result := IsWin64 and RegGetValueNames(HKLM64, 'SOFTWARE\HorusShield\' + Key, Names) and (GetArrayLength(Names) > 0);
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Scan, Params: String;
+  Code: Integer;
+begin
+  if CurUninstallStep <> usUninstall then Exit;
+  Scan := '"' + ExpandConstant('{app}\horus-scan.exe') + '"';
+  Params := '';
+  if Changed('StealthBefore') then Params := Scan + ' --stealth off';
+  if Changed('DnsBefore') then begin
+    if Params <> '' then Params := Params + ' & ';
+    Params := Params + Scan + ' --set-dns restore';
+  end;
+  if Params <> '' then
+    ShellExec('runas', ExpandConstant('{sys}\cmd.exe'), '/c "' + Params + '"', '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
