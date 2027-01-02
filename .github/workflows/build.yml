@@ -401,7 +401,7 @@ jobs:
           Write-Host "restore copies gone, told: $gone of 5; the command itself caught: $cmd of 3, each lived (ms): $($took -join ' ')"
           if ($gone -ne 5) { Write-Error "The guard missed the loss of the restore copies"; exit 1 }
           # a command that lives a second is always judged itself
-          Start-Process cmd -ArgumentList '/c', 'rem vssadmin delete shadows /all & ping -n 2 127.0.0.1 >nul' -WindowStyle Hidden; Start-Sleep 5
+          Start-Process cmd -ArgumentList '/c', 'echo vssadmin delete shadows /all >nul & ping -n 2 127.0.0.1 >nul' -WindowStyle Hidden; Start-Sleep 5
           if (@(Get-Content $log -Encoding UTF8 | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.key -eq 'edr:edr-shadow-delete' }).Count -le $cmd) { Write-Error "A command that lives a second was missed"; exit 1 }
           Stop-Process $p -Force
           Remove-ItemProperty -Path $run -Name 'HorusGuardTest'
