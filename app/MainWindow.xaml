@@ -116,8 +116,20 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
+            <!-- Horus Lockdown is on: said on every page -->
+            <StackPanel Grid.Row="0" Spacing="8">
+            <Border x:Name="LockdownBanner" Visibility="Collapsed" Background="{StaticResource HorusSurfaceBrush}" BorderBrush="{StaticResource HorusFaienceBrush}" BorderThickness="1.5" CornerRadius="12" Padding="14,10">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="LockdownBannerText" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource HorusTextBrush}" VerticalAlignment="Center" AutomationProperties.AutomationId="LockdownBannerText" />
+                    <Button x:Name="LockdownBannerOff" Grid.Column="1" Click="OnLockdownOff" Style="{StaticResource SecondaryLapisButtonStyle}" Padding="14,6" FontSize="12" AutomationProperties.AutomationId="LockdownBannerOff" />
+                </Grid>
+            </Border>
             <!-- Collapsible In-App Updater Banner -->
-            <Border x:Name="UpdateBanner" Grid.Row="0" Visibility="Collapsed" Background="{StaticResource HorusSurfaceBrush}" BorderBrush="{StaticResource HorusGoldBrush}" BorderThickness="1.5" CornerRadius="12" Padding="14,10">
+            <Border x:Name="UpdateBanner" Visibility="Collapsed" Background="{StaticResource HorusSurfaceBrush}" BorderBrush="{StaticResource HorusGoldBrush}" BorderThickness="1.5" CornerRadius="12" Padding="14,10">
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -133,6 +145,7 @@
                     </StackPanel>
                 </Grid>
             </Border>
+            </StackPanel>
 
             <!-- Page Stack -->
             <Grid Grid.Row="1">
@@ -273,6 +286,24 @@
                             <TextBlock x:Name="ShieldPageTitle" FontSize="22" FontWeight="Bold" Foreground="{StaticResource HorusGoldBrush}" />
                             <TextBlock x:Name="ShieldPageSub" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource HorusText2Brush}" />
                         </StackPanel>
+
+                        <!-- Horus Lockdown: the doors closed for a chosen time (core/src/lockdown.cpp) -->
+                        <Border Background="{StaticResource HorusSurfaceBrush}" BorderBrush="{StaticResource HorusGoldBrush}" BorderThickness="1" CornerRadius="14" Padding="18">
+                            <StackPanel Spacing="10">
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <FontIcon Glyph="&#xE72E;" FontSize="16" Foreground="{StaticResource HorusGoldBrush}" />
+                                    <TextBlock Text="Horus Lockdown" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource HorusGoldBrush}" />
+                                    <ProgressRing x:Name="LockdownBusy" IsActive="False" Width="20" Height="20" Foreground="{StaticResource HorusFaienceBrush}" />
+                                </StackPanel>
+                                <TextBlock x:Name="LockdownSub" FontSize="12.5" TextWrapping="Wrap" Foreground="{StaticResource HorusText2Brush}" />
+                                <StackPanel Orientation="Horizontal" Spacing="12">
+                                    <ComboBox x:Name="LockdownHours" MinWidth="190" AutomationProperties.AutomationId="LockdownHours" />
+                                    <Button x:Name="LockdownBtn" Click="OnLockdown" Style="{StaticResource PrimaryGoldButtonStyle}" Padding="16,8" FontSize="13" AutomationProperties.AutomationId="LockdownBtn" />
+                                </StackPanel>
+                                <TextBlock x:Name="LockdownText" FontSize="12.5" TextWrapping="Wrap" Foreground="{StaticResource HorusTextBrush}" Visibility="Collapsed" AutomationProperties.AutomationId="LockdownText" />
+                                <StackPanel x:Name="LockdownList" Spacing="8" />
+                            </StackPanel>
+                        </Border>
 
                         <!-- Module 1: Anti-Virus & Zero-Day File Scanner -->
                         <Border Background="{StaticResource HorusSurfaceBrush}" BorderBrush="{StaticResource HorusGoldBrush}" BorderThickness="1" CornerRadius="14" Padding="18">

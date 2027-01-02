@@ -11,6 +11,7 @@
 #include <netioapi.h>
 #include <wlanapi.h>
 #include <natupnp.h>
+#include <netfw.h>
 #include <oleauto.h>
 #include <shellapi.h>
 
@@ -55,34 +56,6 @@ std::string addrToStr(const SOCKET_ADDRESS& sa) {
         if (inet_ntop(AF_INET6, &v6->sin6_addr, buf, sizeof buf)) return buf;
     }
     return {};
-}
-
-bool isElevated() {
-    HANDLE tok = nullptr;
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok)) return false;
-    TOKEN_ELEVATION el{};
-    DWORD sz = sizeof el;
-    const bool ok = GetTokenInformation(tok, TokenElevation, &el, sizeof el, &sz) && el.TokenIsElevated != 0;
-    CloseHandle(tok);
-    return ok;
-}
-
-DWORD runHidden(const std::wstring& cmdLine) {
-    STARTUPINFOW si{};
-    si.cb = sizeof si;
-    si.dwFlags = STARTF_USESHOWWINDOW;
-    si.wShowWindow = SW_HIDE;
-    PROCESS_INFORMATION pi{};
-    std::wstring mutableCmd = cmdLine;
-    if (!CreateProcessW(nullptr, mutableCmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
-        return static_cast<DWORD>(-1);
-    }
-    WaitForSingleObject(pi.hProcess, 15000);
-    DWORD code = static_cast<DWORD>(-1);
-    GetExitCodeProcess(pi.hProcess, &code);
-    CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
-    return code;
 }
 
 struct UpnpDelJob {
@@ -342,52 +315,70 @@ bool deleteUpnpPortMapping(const std::string& protocol, int externalPort, std::s
     return ok;
 }
 
+namespace {
+// Windows Firewall's own "block all incoming connections, including those in the list of allowed apps": every port, TCP and UDP,
+// while what this PC asks for still comes back. Up to 1.4.2 six rules closed some ports and left others (LLMNR, mDNS, SSDP) open.
+struct Firewall {
+    INetFwPolicy2* p = nullptr;
+    bool com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
+    Firewall() { CoCreateInstance(__uuidof(NetFwPolicy2), nullptr, CLSCTX_INPROC_SERVER, __uuidof(INetFwPolicy2), reinterpret_cast<void**>(&p)); }
+    ~Firewall() { if (p) p->Release(); if (com) CoUninitialize(); }
+    Firewall(const Firewall&) = delete;
+    Firewall& operator=(const Firewall&) = delete;
+};
+constexpr NET_FW_PROFILE_TYPE2 kProfiles[] = {NET_FW_PROFILE2_DOMAIN, NET_FW_PROFILE2_PRIVATE, NET_FW_PROFILE2_PUBLIC};
+// what each profile had before, where only an administrator can write
+const wchar_t* const kBefore = L"SOFTWARE\\HorusShield\\StealthBefore";
+
+void dropOldRules(INetFwPolicy2* p) {
+    INetFwRules* rules = nullptr;
+    if (FAILED(p->get_Rules(&rules)) || !rules) return;
+    for (const wchar_t* n : {L"SMB", L"NetBIOS", L"RPC", L"RDP", L"WinRM", L"ICMP"}) {
+        BSTR name = SysAllocString((std::wstring(L"HorusShield_Stealth_") + n).c_str());
+        rules->Remove(name);
+        SysFreeString(name);
+    }
+    rules->Release();
+}
+}  // namespace
+
 bool isStealthModeEnabled() {
-    return runHidden(L"netsh advfirewall firewall show rule name=\"HorusShield_Stealth_SMB\"") == 0;
+    Firewall f;
+    if (!f.p) return false;
+    for (const auto k : kProfiles) {
+        VARIANT_BOOL on = VARIANT_FALSE, all = VARIANT_FALSE;
+        if (FAILED(f.p->get_FirewallEnabled(k, &on)) || !on || FAILED(f.p->get_BlockAllInboundTraffic(k, &all)) || !all) return false;
+    }
+    return true;
 }
 
-bool setStealthMode(bool enable, std::string* errOut) {
-    // 6 strictly inbound LAN-isolation rules (outbound internet stays 100% open & unaffected)
-    const std::wstring script = enable
-        ? L"/c netsh advfirewall firewall delete rule name=\"HorusShield_Stealth_SMB\" >nul 2>&1"
-          L" & netsh advfirewall firewall delete rule name=\"HorusShield_Stealth_NetBIOS\" >nul 2>&1"
-          L" & netsh advfirewall firewall delete rule name=\"HorusShield_Stealth_RPC\" >nul 2>&1"
-          L" & netsh advfirewall firewall delete rule name=\"HorusShield_Stealth_RDP\" >nul 2>&1"
-          L" & netsh advfirewall firewall delete rule name=\"HorusShield_Stealth_WinRM\" >nul 2>&1"
-          L" & netsh advfirewall firewall delete rule name=\"HorusShield_Stealth_ICMP\" >nul 2>&1"
-          L" & netsh advfirewall firewall add rule name=\"HorusShield_Stealth_SMB\" dir=in action=block protocol=TCP localport=445 profile=any"
-          L" & netsh advfirewall firewall add rule name=\"HorusShield_Stealth_NetBIOS\" dir=in action=block protocol=TCP localport=137-139 profile=any"
-          L" & netsh advfirewall firewall add rule name=\"HorusShield_Stealth_RPC\" dir=in action=block protocol=TCP localport=135 profile=any"
-          L" & netsh advfirewall firewall add rule name=\"HorusShield_Stealth_RDP\" dir=in action=block protocol=TCP localport=3389 profile=any"
-          L" & netsh advfirewall firewall add rule name=\"HorusShield_Stealth_WinRM\" dir=in action=block protocol=TCP localport=5985-5986 profile=any"
-          L" & netsh advfirewall firewall add rule name=\"HorusShield_Stealth_ICMP\" dir=in action=block protocol=icmpv4:8,any profile=any"
-        : L"/c netsh advfirewall firewall delete rule name=\"HorusShield_Stealth_SMB\""
-          L" & netsh advfirewall firewall delete rule name=\"HorusShield_Stealth_NetBIOS\""
-          L" & netsh advfirewall firewall delete rule name=\"HorusShield_Stealth_RPC\""
-          L" & netsh advfirewall firewall delete rule name=\"HorusShield_Stealth_RDP\""
-          L" & netsh advfirewall firewall delete rule name=\"HorusShield_Stealth_WinRM\""
-          L" & netsh advfirewall firewall delete rule name=\"HorusShield_Stealth_ICMP\"";
-
-    if (isElevated()) {
-        runHidden(L"cmd.exe " + script);
-    } else {
-        SHELLEXECUTEINFOW sei{};
-        sei.cbSize = sizeof sei;
-        sei.fMask = SEE_MASK_NOCLOSEPROCESS;
-        sei.lpVerb = L"runas";
-        sei.lpFile = L"cmd.exe";
-        sei.lpParameters = script.c_str();
-        sei.nShow = SW_HIDE;
-        if (!ShellExecuteExW(&sei) || !sei.hProcess) {
-            if (errOut) *errOut = "Administrator permission was cancelled";
-            return false;
+Stealth setStealthMode(bool enable) {
+    Firewall f;
+    if (!f.p) return Stealth::Failed;
+    HKEY key = nullptr;
+    if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, kBefore, 0, nullptr, 0, KEY_QUERY_VALUE | KEY_SET_VALUE | KEY_WOW64_64KEY, nullptr, &key, nullptr) != ERROR_SUCCESS) return Stealth::Failed;   // not an administrator
+    bool ok = true, off = false;
+    for (const auto k : kProfiles) {
+        const std::wstring name = std::to_wstring(static_cast<int>(k));
+        VARIANT_BOOL on = VARIANT_FALSE, all = VARIANT_FALSE;
+        if (FAILED(f.p->get_FirewallEnabled(k, &on)) || FAILED(f.p->get_BlockAllInboundTraffic(k, &all))) { ok = false; continue; }
+        if (enable && !on) { off = true; continue; }
+        DWORD before = 0, size = sizeof before;
+        const bool kept = RegQueryValueExW(key, name.c_str(), nullptr, nullptr, reinterpret_cast<BYTE*>(&before), &size) == ERROR_SUCCESS;
+        if (enable) {
+            if (!kept) { before = all ? 1 : 0; if (RegSetValueExW(key, name.c_str(), 0, REG_DWORD, reinterpret_cast<const BYTE*>(&before), sizeof before) != ERROR_SUCCESS) { ok = false; continue; } }
+            ok = SUCCEEDED(f.p->put_BlockAllInboundTraffic(k, VARIANT_TRUE)) && ok;
+        } else {
+            // back to what it was; nothing remembered: turned on outside Horus, or by an older version
+            const bool done = SUCCEEDED(f.p->put_BlockAllInboundTraffic(k, kept && before ? VARIANT_TRUE : VARIANT_FALSE));
+            if (done) RegDeleteValueW(key, name.c_str());
+            ok = done && ok;
         }
-        WaitForSingleObject(sei.hProcess, 20000);
-        CloseHandle(sei.hProcess);
     }
-    const bool nowOn = isStealthModeEnabled();
-    if (nowOn != enable && errOut) *errOut = "Windows Firewall did not confirm the Stealth Mode change";
-    return nowOn == enable;
+    RegCloseKey(key);
+    dropOldRules(f.p);
+    if (off) { setStealthMode(false); return Stealth::FirewallOff; }   // not half on
+    return ok && (!enable || isStealthModeEnabled()) ? Stealth::Done : Stealth::Failed;
 }
 
 }  // namespace horus::win::netguard

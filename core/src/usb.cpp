@@ -41,7 +41,7 @@ std::vector<Finding> check(const std::vector<Entry>& entries, const horus::intel
             f.sev = Sev::Crit;
             f.ioc = true;
             f.title = Text{"ملف معروف إنه برنامج ضار على فلاشة: ", "ملف معروف بأنه برنامج ضار على وحدة USB: ", "Known malware on a USB drive: "} + where;
-            f.why = {"البصمة (SHA-256) بتاعة الملف ده موجودة في قوايم البرامج الضارة اللي حورس بيجمعها.", "بصمة هذا الملف (SHA-256) موجودة في قوائم البرامج الضارة التي يجمعها حورس.",
+            f.why = {"البصمة (SHA-256) بتاعة الملف ده موجودة في قوايم البرامج الضارة اللي Horus بيجمعها.", "بصمة هذا الملف (SHA-256) موجودة في قوائم البرامج الضارة التي يجمعها Horus.",
                      "This file's fingerprint (SHA-256) is on the malware lists Horus collects."};
             f.todo = {"ماتفتحش أي حاجة من الفلاشة دي. افحصها بأمن Windows (كليك يمين > الفحص باستخدام Microsoft Defender)، وماتحطهاش في أجهزة تانية.",
                       "لا تفتح أي شيء من هذه الوحدة. افحصها بأمن Windows (انقر بزر الماوس الأيمن > الفحص باستخدام Microsoft Defender)، ولا تضعها في أجهزة أخرى.",

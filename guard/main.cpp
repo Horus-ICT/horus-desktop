@@ -44,6 +44,7 @@ std::atomic<bool> g_paused{false}, g_stop{false};
 int g_lang = 0;   // 0 Egyptian, 1 MSA, 2 English (ui.json, as the app)
 std::mutex g_lock;
 std::vector<horus::guard::Alert> g_pending;
+std::vector<horus::edr::ProcessSnapshot> g_started;   // programs seen starting since the last look (g_lock)
 std::shared_future<std::shared_ptr<const horus::intel::Pack>> g_pack;   // read and verified once, in the background
 
 std::wstring wide(const std::string& s) {
@@ -91,9 +92,10 @@ void notify(const horus::guard::Alert& a) {
     Shell_NotifyIconW(NIM_MODIFY, &n);
 }
 
-void watch(DWORD intervalMs) {
+void watch(DWORD intervalMs, uint64_t copyOldSec) {
     const auto pack = g_pack.get();
     horus::guard::Snapshot before = horus::win::guardSnapshot(*pack, true);
+    horus::guard::CopyWatch copies;
     DWORD prevDrives = GetLogicalDrives();
     wchar_t sysDir[MAX_PATH] = {};
     GetSystemDirectoryW(sysDir, MAX_PATH);
@@ -120,18 +122,29 @@ void watch(DWORD intervalMs) {
         if (!c2) now.c2 = before.c2;
         auto alerts = horus::guard::compare(before, now);
         before = std::move(now);
+        if (auto gone = horus::guard::copiesGone(copies, horus::win::restoreCopies(), static_cast<uint64_t>(std::time(nullptr)), copyOldSec)) alerts.push_back(std::move(*gone));
         // Real-time Behavioral EDR v2 (EWMA baseline learning + LOLBin / shadow-copy / InfoStealer guard)
         {
             const uint64_t nowSec = static_cast<uint64_t>(std::time(nullptr));
             const bool autoFreezeOn = horus::win::edr::isAutoFreezeEnabled(edrCfgPath);
-            for (const auto& proc : horus::win::edr::collectProcesses()) {
+            // programs running now, and those that started since the last look: a command that deletes the restore copies ends
+            // within a second. Those already ended are judged, never learned from.
+            auto procs = horus::win::edr::collectProcesses();
+            {
+                std::unordered_set<uint32_t> here;
+                for (const auto& p : procs) here.insert(p.pid);
+                std::vector<horus::edr::ProcessSnapshot> started;
+                { std::lock_guard<std::mutex> g(g_lock); started.swap(g_started); }
+                for (auto& p : started) if (!here.count(p.pid)) { horus::win::edr::fillSignature(p); p.ended = true; procs.push_back(std::move(p)); }
+            }
+            for (const auto& proc : procs) {
                 const auto v = horus::edr::evaluateProcess(proc, edrBase, nowSec);
                 if (v.action == horus::edr::Action::Learn) {
-                    horus::edr::updateBaseline(edrBase, proc, v.score, nowSec);
+                    if (!proc.ended) horus::edr::updateBaseline(edrBase, proc, v.score, nowSec);
                 } else if (v.action == horus::edr::Action::AutoFreeze || v.action == horus::edr::Action::FreezeRecommend) {
                     if (alertedPids.insert(proc.pid).second) {
                         bool frozen = false;
-                        if (v.action == horus::edr::Action::AutoFreeze && autoFreezeOn) {
+                        if (v.action == horus::edr::Action::AutoFreeze && autoFreezeOn && !proc.ended) {
                             frozen = horus::win::edr::freezeProcess(proc.pid, true);
                         }
                         horus::win::edr::appendEdrEvent(edrLogPath, proc.pid, proc.name, proc.path,
@@ -143,6 +156,7 @@ void watch(DWORD intervalMs) {
                         a.body = v.reason;
                         a.evidence = v.evidence;
                         if (frozen) a.evidence.push_back("Frozen, as you chose: " + proc.name + " (PID " + std::to_string(proc.pid) + ")");
+                        if (proc.ended) a.evidence.push_back("It had already ended when the guard looked");
                         alerts.push_back(std::move(a));
                     }
                 }
@@ -256,7 +270,7 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (LOWORD(l) == WM_RBUTTONUP || LOWORD(l) == WM_CONTEXTMENU) {
             readLanguage();
             HMENU menu = CreatePopupMenu();
-            AppendMenuW(menu, MF_STRING, ID_OPEN, say(L"افتح حورس شيلد", L"افتح حورس شيلد", L"Open Horus Shield"));
+            AppendMenuW(menu, MF_STRING, ID_OPEN, say(L"افتح Horus Shield", L"افتح Horus Shield", L"Open Horus Shield"));
             AppendMenuW(menu, MF_STRING | (g_paused ? MF_CHECKED : 0), ID_PAUSE, say(L"وقّف المراقبة مؤقتًا", L"أوقف المراقبة مؤقتًا", L"Pause watching"));
             AppendMenuW(menu, MF_STRING, ID_EXIT, say(L"اقفل الحارس", L"أغلق الحارس", L"Close the guard"));
             POINT p;
@@ -268,8 +282,8 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             if (c == ID_PAUSE) {
                 g_paused = !g_paused;
                 wcsncpy_s(g_icon.szTip, g_paused
-                    ? say(L"حارس حورس متوقف مؤقتًا", L"حارس حورس متوقف مؤقتًا", L"Horus guard is paused")
-                    : say(L"حارس حورس شغال", L"حارس حورس يعمل", L"Horus guard is watching"), _TRUNCATE);
+                    ? say(L"حارس Horus متوقف مؤقتًا", L"حارس Horus متوقف مؤقتًا", L"Horus guard is paused")
+                    : say(L"حارس Horus شغال", L"حارس Horus يعمل", L"Horus guard is watching"), _TRUNCATE);
                 Shell_NotifyIconW(NIM_MODIFY, &g_icon);
             }
             if (c == ID_EXIT) DestroyWindow(h);
@@ -292,10 +306,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     HANDLE one = CreateMutexW(nullptr, TRUE, L"Local\\HorusShieldGuard");
     if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
     DWORD interval = 5000;
+    uint64_t copyOld = 1800;
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    for (int i = 1; argv && i + 1 < argc; ++i)
-        if (std::wcscmp(argv[i], L"--interval-ms") == 0) interval = (std::max)(500ul, static_cast<DWORD>(_wtoi(argv[i + 1])));   // CI only
+    for (int i = 1; argv && i + 1 < argc; ++i) {   // CI only
+        if (std::wcscmp(argv[i], L"--interval-ms") == 0) interval = (std::max)(500ul, static_cast<DWORD>(_wtoi(argv[i + 1])));
+        if (std::wcscmp(argv[i], L"--copy-old-s") == 0) copyOld = static_cast<uint64_t>((std::max)(1, _wtoi(argv[i + 1])));
+    }
     readLanguage();
 
     WNDCLASSW wc{};
@@ -312,13 +329,19 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     g_icon.uCallbackMessage = WM_TRAY;
     g_icon.hIcon = static_cast<HICON>(LoadImageW(inst, MAKEINTRESOURCEW(101), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR));
     if (!g_icon.hIcon) g_icon.hIcon = LoadIconW(nullptr, IDI_SHIELD);
-    wcsncpy_s(g_icon.szTip, say(L"حارس حورس شغال", L"حارس حورس يعمل", L"Horus guard is watching"), _TRUNCATE);
+    wcsncpy_s(g_icon.szTip, say(L"حارس Horus شغال", L"حارس Horus يعمل", L"Horus guard is watching"), _TRUNCATE);
     Shell_NotifyIconW(NIM_ADD, &g_icon);
     g_icon.uVersion = NOTIFYICON_VERSION_4;
     Shell_NotifyIconW(NIM_SETVERSION, &g_icon);
 
     g_pack = std::async(std::launch::async, [] { return std::shared_ptr<const horus::intel::Pack>(std::make_shared<horus::intel::Pack>(horus::win::intel::loadCached())); }).share();
-    std::thread t(watch, interval);
+    std::thread t(watch, interval, copyOld);
+    std::thread starts([] {
+        horus::win::edr::watchStarts(g_stop, g_paused, [](horus::edr::ProcessSnapshot&& p) {
+            std::lock_guard<std::mutex> g(g_lock);
+            if (g_started.size() < 2000) g_started.push_back(std::move(p));
+        });
+    });
     std::thread files([] {   // new files in Downloads and on the Desktop
         horus::win::watchArrivals(g_stop, g_paused, []() -> const horus::intel::Pack& { return *g_pack.get(); }, [](const horus::guard::Alert& a) {
             logAlert(a);
@@ -354,6 +377,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     g_stop = true;
     t.join();
     files.join();
+    starts.join();
     rWatch.join();
     if (one) CloseHandle(one);
     return 0;

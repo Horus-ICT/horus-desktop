@@ -13,9 +13,12 @@
 #include "../core/win/image_win.h"
 #include "horus/core.h"
 #include "../core/win/collect.h"
+#include "../core/win/guard_win.h"
 #include "../core/win/filemodel_win.h"
+#include "../core/win/lockdown_win.h"
 #include "../core/win/intel_win.h"
 #include "../core/win/net_win.h"
+#include "../core/win/netguard_win.h"
 #include "../core/win/events_win.h"
 #include "horus/report.h"
 #include "horus/msg.h"
@@ -282,10 +285,37 @@ int main(int argc, char** argv) {
             std::printf("%s\n", fixJson(r).c_str());
             return r.ok ? 0 : 1;
         }
+        else if (std::strcmp(argv[i], "--lockdown") == 0 && i + 1 < argc) {
+            const std::string what = argv[i + 1];
+            char* end = nullptr;
+            const long hours = i + 2 < argc ? std::strtol(argv[i + 2], &end, 10) : horus::lockdown::kDefaultHours;
+            namespace ld = horus::win::lockdown;
+            const std::string text = what == "on" ? ld::on(end && *end ? -1 : static_cast<int>(hours)) : what == "off" ? ld::off() : what == "end" ? ld::off(true) : what == "look" ? ld::look() : ld::status(what == "quick");
+            if (what == "look" || what == "status" || what == "quick") {   // for the app, which runs these as the person
+                std::error_code ec;
+                stdfs::create_directories(appDir(), ec);
+                std::ofstream o(appDir() / (what == "look" ? L"lockdown_look.json" : L"lockdown.json"), std::ios::binary | std::ios::trunc);
+                o << text;
+            }
+            std::printf("%s\n", text.c_str());
+            return text.find("\"ok\":false") == std::string::npos ? 0 : 1;
+        }
+        else if (std::strcmp(argv[i], "--stealth") == 0 && i + 1 < argc) {
+            const std::string what = argv[i + 1];
+            const int code = what == "on" || what == "off" ? static_cast<int>(horus::win::netguard::setStealthMode(what == "on")) : 0;
+            std::printf("{\"ok\":%s,\"on\":%s,\"why\":\"%s\"}\n", code == 0 ? "true" : "false", horus::win::netguard::isStealthModeEnabled() ? "true" : "false",
+                        code == 2 ? "Windows Firewall is off" : code == 1 ? "not changed" : "");
+            return code;
+        }
         else if (std::strcmp(argv[i], "--harden") == 0 && i + 1 < argc) {
             const auto r = horus::win::applyHardening(argv[i + 1]);
             std::printf("%s\n", fixJson(r).c_str());
             return r.ok ? 0 : 1;
+        }
+        else if (std::strcmp(argv[i], "--restore-copies") == 0) {   // how many Windows has now, as the guard sees them
+            const auto c = horus::win::restoreCopies();
+            std::printf("%d\n", c ? static_cast<int>(c->size()) : -1);
+            return 0;
         }
         else if (std::strcmp(argv[i], "--posture") == 0) {
             const std::string text = horus::win::winPostureJson();
@@ -710,7 +740,7 @@ int main(int argc, char** argv) {
             "Horus Shield evidence pack\r\nMade on this computer at " + std::string(iso) + ". Nothing was sent anywhere. manifest.sha256 holds the SHA-256 of every file, so anyone can check nothing was changed.\r\n"
             "1. Disconnect the computer from the internet. 2. Do not sign in to important accounts from it. 3. Change your passwords from another device. "
             "4. Keep this folder as it is (copy it to a USB drive). 5. Give it to a digital forensics expert, or to the police's cybercrime unit with your report.\r\n\r\n"
-            "حزمة أدلة من حورس شيلد\r\nأُنشئت على هذا الجهاز ولم يُرسل منها شيء. يحتوي manifest.sha256 على بصمة SHA-256 لكل ملف للتحقق من أنه لم يتغيّر.\r\n"
+            "حزمة أدلة من Horus Shield\r\nأُنشئت على هذا الجهاز ولم يُرسل منها شيء. يحتوي manifest.sha256 على بصمة SHA-256 لكل ملف للتحقق من أنه لم يتغيّر.\r\n"
             "1. افصل الجهاز عن الإنترنت. 2. لا تدخل إلى حساباتك المهمة منه. 3. غيّر كلمات المرور من جهاز آخر. 4. احتفظ بهذا المجلد كما هو (انسخه على وحدة USB). 5. سلّمه لمحقق رقمي، أو لمباحث الإنترنت مع بلاغك.\r\n\r\n"
             "1. افصل الجهاز عن النت. 2. ماتدخلش على حساباتك المهمة منه. 3. غيّر باسورداتك من جهاز تاني. 4. خلّي الفولدر ده زي ما هو (انسخه على فلاشة). 5. ادّيه لمحقق رقمي، أو لمباحث الإنترنت مع البلاغ بتاعك.\r\n"));
         std::string manifest;

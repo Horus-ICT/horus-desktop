@@ -219,6 +219,7 @@ namespace winrt::HorusShield::implementation
             m_light = j.value("theme", std::string()) == "light";
         }
         catch (...) {}
+        LoadLockdown(true);
         m_report = loadNewest();
         LangBox().SelectedIndex(static_cast<int>(m_lang));
         LinkOnline().IsOn(m_online);
@@ -376,7 +377,7 @@ namespace winrt::HorusShield::implementation
     }
 
     void MainWindow::OnTabPc(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(0); }
-    void MainWindow::OnTabShield(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(5); RenderGuardLog(); RenderFileScan(); RenderAvScan(); RenderQuarantine(); RenderPosture(); RenderBehavior(); }
+    void MainWindow::OnTabShield(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(5); LoadLockdown(true); RenderGuardLog(); RenderFileScan(); RenderAvScan(); RenderQuarantine(); RenderPosture(); RenderBehavior(); }
     void MainWindow::OnTabNet(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(4); RenderNetShield(); RenderHomeNet(); RenderLiveNet(); }
     void MainWindow::OnTabMsg(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(1); }
     void MainWindow::OnTabLink(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { ShowPage(2); }
@@ -784,31 +785,166 @@ namespace winrt::HorusShield::implementation
         }
     }
 
+    void MainWindow::LoadLockdown(bool quick)
+    {
+        auto self = get_strong();
+        RunScanner(quick ? L"--lockdown quick" : L"--lockdown status", [self](int) { if (self->m_lockStep < 2) self->RenderLockdown(); });
+    }
+
+    void MainWindow::RenderLockdown()
+    {
+        using namespace horus::ui;
+        auto pickText = [this](const nlohmann::json& t) { return wide(t.value(m_lang == AR ? "ar" : m_lang == EN ? "en" : "eg", std::string())); };
+        auto read = [](const wchar_t* name) {
+            try { const auto raw = slurp(appDir() / name); if (!raw.empty()) return nlohmann::json::parse(raw); } catch (...) {}
+            return nlohmann::json();
+        };
+        nlohmann::json j = read(L"lockdown.json");
+        const bool on = j.is_object() && j.value("on", false);
+        const bool busy = m_lockStep >= 2;
+        const bool asking = m_lockStep == 1 && !on;
+
+        LockdownHours().Visibility(on ? Visibility::Collapsed : Visibility::Visible);
+        LockdownHours().IsEnabled(!busy);
+        LockdownBtn().IsEnabled(!busy);
+        LockdownBannerOff().IsEnabled(!busy);
+        LockdownBusy().IsActive(busy);
+        LockdownBtn().Content(box_value(T(m_lang, on ? S_LockOff : asking ? S_LockOn : S_LockLook)));
+
+        // an Arabic sentence that starts with an English name is still read from the right
+        auto side = [this](std::wstring t) {
+            if (m_lang == EN || t.empty()) return t;
+            for (size_t i = 0; (i = t.find(L'\n', i)) != std::wstring::npos; i += 2) t.insert(i + 1, 1, L'\u200F');
+            return L"\u200F" + t;
+        };
+        std::wstring text, banner;
+        auto list = LockdownList();
+        list.Children().Clear();
+        auto line = [&](std::wstring const& t, double size, const wchar_t* brush, bool bold) {
+            TextBlock b;
+            b.Text(side(t));
+            b.FontSize(size);
+            b.TextWrapping(TextWrapping::Wrap);
+            b.Foreground(resBrush(brush));
+            if (bold) b.FontWeight(Microsoft::UI::Text::FontWeights::SemiBold());
+            return b;
+        };
+        try
+        {
+            if (on)
+            {
+                int shut = 0, all = 0;
+                for (const auto& d : j["doors"])
+                {
+                    const std::string st = d.value("state", std::string());
+                    ++all;
+                    const bool closed = st == "closed" || st == "already";
+                    if (closed) ++shut;
+                    const int word = st == "closed" ? S_LockStClosed : st == "already" ? S_LockStAlready : st == "failed" ? S_LockStFailed : st == "opened" ? S_LockStOpened : S_LockStUnavail;
+                    list.Children().Append(line(pickText(d["title"]) + L": " + T(m_lang, static_cast<decltype(S_LockOn)>(word)), 12.5, closed ? L"HorusTextBrush" : word == S_LockStUnavail ? L"HorusMutedBrush" : L"HorusCarnelianBrush", false));
+                }
+                std::wstring when = T(m_lang, S_LockForever);
+                if (const time_t u = static_cast<time_t>(j.value("until", static_cast<int64_t>(0))); u > 0)
+                {
+                    tm lt{};
+                    wchar_t buf[40];
+                    localtime_s(&lt, &u);
+                    wcsftime(buf, 40, L"%d/%m/%Y %H:%M", &lt);
+                    when = std::wstring(T(m_lang, S_LockUntil)) + L"\u200E" + buf;
+                }
+                banner = std::wstring(T(m_lang, S_LockIs)) + std::to_wstring(shut) + L" / " + std::to_wstring(all) + L". " + when;
+                text = banner + L"\n" + T(m_lang, S_LockLimit);
+            }
+            else if (asking || m_lockStep == 2)
+            {
+                const auto l = read(L"lockdown_look.json");
+                text = T(m_lang, S_LockAsk);
+                if (l.contains("here") && !l["here"].empty())
+                {
+                    list.Children().Append(line(T(m_lang, S_LockHere), 13, L"HorusGoldBrush", true));
+                    for (const auto& c : l["here"]) list.Children().Append(line(pickText(c), 12.5, L"HorusTextBrush", false));
+                }
+                if (l.contains("doors"))
+                    for (const auto& d : l["doors"])
+                    {
+                        StackPanel sp;
+                        sp.Children().Append(line(pickText(d["title"]), 13, L"HorusTextBrush", true));
+                        sp.Children().Append(line(pickText(d["cost"]), 12, L"HorusMutedBrush", false));
+                        list.Children().Append(sp);
+                    }
+            }
+        }
+        catch (...) {}
+        if (m_lockNote && !busy) text = std::wstring(T(m_lang, m_lockNote == 1 ? S_LockDone : m_lockNote == 2 ? S_LockFail : S_LockOffFail)) + (text.empty() ? L"" : L"\n" + text);
+        if (busy) text = T(m_lang, m_lockStep == 2 ? S_LockBusy : S_LockBusyOff);
+        LockdownText().Text(side(text));
+        LockdownText().Visibility(text.empty() ? Visibility::Collapsed : Visibility::Visible);
+        LockdownBannerText().Text(side(busy ? text : banner));
+        LockdownBanner().Visibility(on ? Visibility::Visible : Visibility::Collapsed);
+    }
+
+    void MainWindow::OnLockdown(Windows::Foundation::IInspectable const& sender, RoutedEventArgs const& args)
+    {
+        if (m_lockStep >= 2) return;
+        if (LockdownBanner().Visibility() == Visibility::Visible) { OnLockdownOff(sender, args); return; }
+        auto self = get_strong();
+        m_lockNote = 0;
+        if (m_lockStep == 0)   // first what it will stop here; nothing changes until the second press
+        {
+            LockdownBtn().IsEnabled(false);
+            LockdownBusy().IsActive(true);
+            RunScanner(L"--lockdown look", [self](int code) {
+                self->m_lockStep = code == 0 ? 1 : 0;
+                if (code != 0) self->m_lockNote = 2;
+                self->RenderLockdown();
+            });
+            return;
+        }
+        const int pick = LockdownHours().SelectedIndex();
+        const wchar_t* hours = pick == 0 ? L"1" : pick == 2 ? L"168" : pick == 3 ? L"0" : L"24";
+        m_lockStep = 2;
+        RenderLockdown();
+        RunScanner(std::wstring(L"--lockdown on ") + hours, [self](int code) {
+            self->m_lockStep = code == 0 ? 0 : 1;
+            self->m_lockNote = code == 0 ? 0 : 2;
+            self->LoadLockdown(false);
+        }, true);
+    }
+
+    void MainWindow::OnLockdownOff(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
+    {
+        if (m_lockStep >= 2) return;
+        auto self = get_strong();
+        m_lockStep = 3;
+        RenderLockdown();
+        RunScanner(L"--lockdown off", [self](int code) {
+            self->m_lockStep = 0;
+            self->m_lockNote = code == 0 ? 1 : code == 1 ? 3 : 2;
+            self->LoadLockdown(false);
+        }, true);
+    }
+
     void MainWindow::OnStealthToggle(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
     {
         using namespace horus::ui;
         const bool target = !m_stealthOn;
         StealthModeButton().IsEnabled(false);
         auto self = get_strong();
-        std::thread([self, target]() {
-            std::string err;
-            const bool ok = horus::win::netguard::setStealthMode(target, &err);
-            self->DispatcherQueue().TryEnqueue([self, target, ok]() {
-                self->StealthModeButton().IsEnabled(true);
-                if (ok)
-                {
-                    self->m_stealthOn = target;
-                    self->StealthModeButton().Content(box_value(T(self->m_lang, target ? S_StealthOffBtn : S_StealthOnBtn)));
-                    self->StealthModeStatus().Text(T(self->m_lang, target ? S_StealthActive : S_StealthInactive));
-                    self->StealthModeStatus().Foreground(target ? resBrush(L"HorusFaienceBrush") : resBrush(L"HorusMutedBrush"));
-                }
-                else
-                {
-                    self->StealthModeStatus().Text(T(self->m_lang, S_StealthFail));
-                    self->StealthModeStatus().Foreground(resBrush(L"HorusCarnelianBrush"));
-                }
-            });
-        }).detach();
+        RunScanner(target ? L"--stealth on" : L"--stealth off", [self, target](int code) {
+            self->StealthModeButton().IsEnabled(true);
+            if (code == 0)
+            {
+                self->m_stealthOn = target;
+                self->StealthModeButton().Content(box_value(T(self->m_lang, target ? S_StealthOffBtn : S_StealthOnBtn)));
+                self->StealthModeStatus().Text(T(self->m_lang, target ? S_StealthActive : S_StealthInactive));
+                self->StealthModeStatus().Foreground(target ? resBrush(L"HorusFaienceBrush") : resBrush(L"HorusMutedBrush"));
+            }
+            else
+            {
+                self->StealthModeStatus().Text(T(self->m_lang, code == 2 ? S_StealthNoFirewall : S_StealthFail));
+                self->StealthModeStatus().Foreground(resBrush(L"HorusCarnelianBrush"));
+            }
+        }, true);
     }
 
     void MainWindow::OnUpnpScan(Windows::Foundation::IInspectable const&, RoutedEventArgs const&)
@@ -3045,6 +3181,10 @@ namespace winrt::HorusShield::implementation
         TileBehSub().Text(T(m_lang, S_TileBehSub));
         TileRescueTitle().Text(T(m_lang, S_TileRescueTitle));
         TileRescueSub().Text(T(m_lang, S_TileRescueSub));
+        AutomationProperties::SetName(TileAvBtn(), TileAvTitle().Text() + L". " + TileAvSub().Text());
+        AutomationProperties::SetName(TilePostureBtn(), TilePostureTitle().Text() + L". " + TilePostureSub().Text());
+        AutomationProperties::SetName(TileBehBtn(), TileBehTitle().Text() + L". " + TileBehSub().Text());
+        AutomationProperties::SetName(TileRescueBtn(), TileRescueTitle().Text() + L". " + TileRescueSub().Text());
         TabNetLabel().Text(T(m_lang, S_TabNet));
         NetIntro().Text(T(m_lang, S_NetIntro));
         NetScanButton().Content(box_value(T(m_lang, S_NetScan)));
@@ -3101,6 +3241,13 @@ namespace winrt::HorusShield::implementation
         UpdateButton().Content(box_value(T(m_lang, S_UpdateBtn)));
         UpdateCloseBtn().Content(box_value(T(m_lang, S_UpdateClose)));
         TabHelpLabel().Text(T(m_lang, S_TabHelp));
+        // the side buttons hold a picture and a label, which a screen reader does not take for a name by itself
+        AutomationProperties::SetName(TabPc(), TabPcLabel().Text());
+        AutomationProperties::SetName(TabShield(), TabShieldLabel().Text());
+        AutomationProperties::SetName(TabNet(), TabNetLabel().Text());
+        AutomationProperties::SetName(TabMsg(), TabMsgLabel().Text());
+        AutomationProperties::SetName(TabLink(), TabLinkLabel().Text());
+        AutomationProperties::SetName(TabHelp(), TabHelpLabel().Text());
         HelpIntro().Text(T(m_lang, S_HelpIntro));
         Help1().Text(T(m_lang, S_Help1));
         Help2().Text(T(m_lang, S_Help2));
@@ -3127,6 +3274,16 @@ namespace winrt::HorusShield::implementation
         QuarantineRefreshBtn().Content(box_value(T(m_lang, S_GuardLogRefresh)));
         NetShieldTitle().Text(T(m_lang, S_NetShieldTitle));
         NetShieldSub().Text(T(m_lang, S_NetShieldSub));
+        LockdownSub().Text(T(m_lang, S_LockSub));
+        {
+            const int keep = LockdownHours().SelectedIndex();
+            LockdownHours().Items().Clear();
+            for (const auto id : { S_LockH1, S_LockH24, S_LockH168, S_LockH0 }) LockdownHours().Items().Append(box_value(T(m_lang, id)));
+            LockdownHours().SelectedIndex(keep < 0 ? 1 : keep);
+        }
+        AutomationProperties::SetName(LockdownHours(), T(m_lang, S_LockTime));
+        LockdownBannerOff().Content(box_value(T(m_lang, S_LockOff)));
+        RenderLockdown();
         StealthTitle().Text(T(m_lang, S_StealthTitle));
         StealthSub().Text(T(m_lang, S_StealthSub));
         StealthModeButton().Content(box_value(T(m_lang, m_stealthOn ? S_StealthOffBtn : S_StealthOnBtn)));

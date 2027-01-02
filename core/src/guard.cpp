@@ -10,6 +10,25 @@ std::string appName(const std::string& k) {
     return us == std::string::npos ? k : k.substr(0, us);
 }
 
+std::optional<Alert> copiesGone(CopyWatch& w, const std::optional<std::set<std::string>>& now, uint64_t nowSec, uint64_t oldSec) {
+    if (!now) return std::nullopt;
+    std::vector<std::string> old;
+    for (const auto& [name, since] : w.seen) if (nowSec >= since + oldSec) old.push_back(name);
+    const bool lost = now->empty() && !old.empty();
+    std::erase_if(w.seen, [&](const auto& c) { return !now->count(c.first); });
+    for (const auto& c : *now) w.seen.emplace(c, nowSec);
+    if (!lost) return std::nullopt;
+    Alert a;
+    a.key = "copies-gone";
+    a.sev = Sev::High;
+    a.title = {"نسخ استرجاع ويندوز كلها اتمسحت", "حُذفت كل نسخ الاسترجاع في ويندوز", "All of Windows' restore copies were deleted"};
+    a.body = {"لو إنت اللي قفلت System Protection أو نضّفت الهارد فده طبيعي. لو لأ، افصل النت دلوقتي وافحص الجهاز: فيروسات الفدية بتمسحها قبل ما تقفل الملفات.",
+              "إن كنت أوقفت System Protection أو نظّفت القرص فهذا طبيعي. وإلا فافصل الإنترنت الآن وافحص الجهاز: فيروسات الفدية تحذفها قبل أن تقفل الملفات.",
+              "If you turned off System Protection or cleaned the disk, this is expected. If not, disconnect from the internet now and scan this PC: ransomware deletes them before it locks files."};
+    a.evidence = {"Copies gone: " + std::to_string(old.size())};
+    return a;
+}
+
 std::vector<Alert> compare(const Snapshot& before, const Snapshot& now) {
     std::vector<Alert> out;
     auto device = [&](const std::set<std::string>& b, const std::set<std::string>& n, bool camera) {
@@ -42,8 +61,8 @@ std::vector<Alert> compare(const Snapshot& before, const Snapshot& now) {
         a.title = (it == before.autostarts.end() ? Text{"برنامج جديد هيشتغل مع الدخول", "برنامج جديد سيعمل عند تسجيل الدخول", "A new program will start at sign-in"}
                                                   : Text{"برنامج بيشتغل مع الدخول اتغيّر", "تغيّر برنامج يعمل عند تسجيل الدخول", "A program that starts at sign-in was changed"}) +
                   ": " + quoted(name);
-        a.body = {"لو إنت اللي سطّبت حاجة دلوقتي فده طبيعي. لو لأ، افتح حورس واعمل فحص: البرامج الضارة بتحط نفسها هنا عشان تفضل على الجهاز.",
-                  "إن كنت ثبّت شيئًا للتو فهذا طبيعي. وإلا فافتح حورس وأجرِ فحصًا: البرامج الضارة تضع نفسها هنا لتبقى على الجهاز.",
+        a.body = {"لو إنت اللي سطّبت حاجة دلوقتي فده طبيعي. لو لأ، افتح Horus واعمل فحص: البرامج الضارة بتحط نفسها هنا عشان تفضل على الجهاز.",
+                  "إن كنت ثبّت شيئًا للتو فهذا طبيعي. وإلا فافتح Horus وأجرِ فحصًا: البرامج الضارة تضع نفسها هنا لتبقى على الجهاز.",
                   "If you just installed something, this is expected. If not, open Horus and scan: malware puts itself here to stay on a computer."};
         a.evidence = {"Where: " + (bar == std::string::npos ? std::string() : k.substr(0, bar)), "Name: " + name, "Command: " + cmd};
         if (it != before.autostarts.end()) a.evidence.push_back("Before: " + it->second);
@@ -55,8 +74,8 @@ std::vector<Alert> compare(const Snapshot& before, const Snapshot& now) {
         a.key = "remote:" + s;
         a.sev = Sev::High;
         a.title = {"في حد دخل على الجهاز ده من بعيد", "اتصل أحدهم بهذا الجهاز عن بُعد", "Someone connected to this PC remotely"};
-        a.body = {"لو مش إنت ولا حد إنت عارفه، افصل النت فورًا وافتح «حاسس إني اتهكرت» في حورس.",
-                  "إن لم تكن أنت أو شخصًا تعرفه، فافصل الإنترنت فورًا وافتح «أظن أنني اختُرقت» في حورس.",
+        a.body = {"لو مش إنت ولا حد إنت عارفه، افصل النت فورًا وافتح «حاسس إني اتهكرت» في Horus.",
+                  "إن لم تكن أنت أو شخصًا تعرفه، فافصل الإنترنت فورًا وافتح «أظن أنني اختُرقت» في Horus.",
                   "If it is not you or someone you know, go offline now and open \"I think I was hacked\" in Horus."};
         a.evidence = {"Session: " + s};
         out.push_back(a);
@@ -69,8 +88,8 @@ std::vector<Alert> compare(const Snapshot& before, const Snapshot& now) {
         a.key = "c2";
         a.sev = Sev::Crit;
         a.title = {"الجهاز كلّم سيرفر معروف إنه بتاع مخترقين", "اتصل الجهاز بخادم معروف أنه للمخترقين", "This PC contacted a known attacker server"};
-        a.body = {"افصل النت، ومتكتبش باسوردات على الجهاز ده، وافتح «حاسس إني اتهكرت» في حورس.",
-                  "افصل الإنترنت، ولا تكتب كلمات مرور على هذا الجهاز، وافتح «أظن أنني اختُرقت» في حورس.",
+        a.body = {"افصل النت، ومتكتبش باسوردات على الجهاز ده، وافتح «حاسس إني اتهكرت» في Horus.",
+                  "افصل الإنترنت، ولا تكتب كلمات مرور على هذا الجهاز، وافتح «أظن أنني اختُرقت» في Horus.",
                   "Go offline, do not type passwords on this PC, and open \"I think I was hacked\" in Horus."};
         a.evidence = fresh;
         out.push_back(a);
@@ -95,8 +114,8 @@ std::vector<Alert> compare(const Snapshot& before, const Snapshot& now) {
             a.key = "lan-new:" + mac;
             a.sev = Sev::Low;
             a.title = Text{"جهاز جديد دخل على شبكة البيت", "انضم جهاز جديد إلى شبكة المنزل", "New device joined the home network"} + " (" + ip + ")";
-            a.body = {"افتح تبويب «شبكة البيت» في حورس عشان تشوف الجهاز ده بتاع مين.",
-                      "افتح تبويب «شبكة المنزل» في حورس للتحقق من هوية هذا الجهاز.",
+            a.body = {"افتح تبويب «شبكة البيت» في Horus عشان تشوف الجهاز ده بتاع مين.",
+                      "افتح تبويب «شبكة المنزل» في Horus للتحقق من هوية هذا الجهاز.",
                       "Open the \"Home network\" tab in Horus to see who owns this device."};
             a.evidence = {"IP: " + ip, "MAC: " + mac};
             out.push_back(a);

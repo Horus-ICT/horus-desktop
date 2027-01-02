@@ -74,9 +74,9 @@ Action forFinding(const Finding& f) {
     a.value = name;
     a.admin = a.where.hive == "HKLM";
     a.label = {"شيله من بدء التشغيل", "أزله من بدء التشغيل", "Remove from startup"};
-    a.confirm = Text{"حورس هيشيل ", "سيزيل حورس ", "Horus will remove "} + quoted(name) +
-                Text{" من البرامج اللي بتشتغل مع الدخول. البرنامج نفسه مش هيتمسح، وحورس هيحتفظ بنسخة من الإعداد عشان ترجّعه لو حبيت.",
-                     " من البرامج التي تعمل عند تسجيل الدخول. لن يُحذف البرنامج نفسه، وسيحتفظ حورس بنسخة من الإعداد لتستعيده إن أردت.",
+    a.confirm = Text{"Horus هيشيل ", "سيزيل Horus ", "Horus will remove "} + quoted(name) +
+                Text{" من البرامج اللي بتشتغل مع الدخول. البرنامج نفسه مش هيتمسح، وHorus هيحتفظ بنسخة من الإعداد عشان ترجّعه لو حبيت.",
+                     " من البرامج التي تعمل عند تسجيل الدخول. لن يُحذف البرنامج نفسه، وسيحتفظ Horus بنسخة من الإعداد لتستعيده إن أردت.",
                      " from the programs that start at sign-in. The program itself is not deleted, and Horus keeps a copy of the setting so you can undo it."} +
                 (a.admin ? Text{" Windows هيطلب إذنك.", " سيطلب Windows إذنك.", " Windows will ask for your permission."} : Text{});
     return a;
