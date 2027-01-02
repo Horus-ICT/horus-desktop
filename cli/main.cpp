@@ -14,6 +14,7 @@
 #include "horus/core.h"
 #include "../core/win/collect.h"
 #include "../core/win/filemodel_win.h"
+#include "../core/win/lockdown_win.h"
 #include "../core/win/intel_win.h"
 #include "../core/win/net_win.h"
 #include "../core/win/netguard_win.h"
@@ -282,6 +283,15 @@ int main(int argc, char** argv) {
             const auto r = horus::win::setSafeDns(argv[i + 1]);
             std::printf("%s\n", fixJson(r).c_str());
             return r.ok ? 0 : 1;
+        }
+        else if (std::strcmp(argv[i], "--lockdown") == 0 && i + 1 < argc) {
+            const std::string what = argv[i + 1];
+            char* end = nullptr;
+            const long hours = i + 2 < argc ? std::strtol(argv[i + 2], &end, 10) : horus::lockdown::kDefaultHours;
+            namespace ld = horus::win::lockdown;
+            const std::string text = what == "on" ? ld::on(end && *end ? -1 : static_cast<int>(hours)) : what == "off" ? ld::off() : what == "end" ? ld::off(true) : what == "look" ? ld::look() : ld::status(what == "quick");
+            std::printf("%s\n", text.c_str());
+            return text.find("\"ok\":false") == std::string::npos ? 0 : 1;
         }
         else if (std::strcmp(argv[i], "--stealth") == 0 && i + 1 < argc) {
             const std::string what = argv[i + 1];

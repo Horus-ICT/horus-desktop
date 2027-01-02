@@ -406,6 +406,35 @@ bool writeSetting(const horus::fix::Hardening& h, bool has, DWORD value) {
 }
 }  // namespace
 
+std::optional<SettingNow> hardeningNow(const std::string& action) {
+    const auto* h = horus::fix::hardening(action);
+    if (!h) return std::nullopt;
+    const Setting s = readSetting(*h);
+    return s.readable ? std::optional<SettingNow>(SettingNow{s.has, s.value}) : std::nullopt;
+}
+bool hardeningSet(const std::string& action, const SettingNow& to) {
+    const auto* h = horus::fix::hardening(action);
+    return h && writeSetting(*h, to.has, to.value);
+}
+
+bool dnsFiltered() {
+    HKEY k = nullptr;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, kDnsBefore, 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &k) != ERROR_SUCCESS) return false;
+    bool any = false, all = true;
+    for (DWORD i = 0;; ++i) {
+        wchar_t id[128];
+        DWORD n = 128;
+        if (RegEnumValueW(k, i, id, &n, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break;
+        const auto now = horus::dns::parse(regText(std::wstring(L"SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces\\") + id, L"NameServer").value_or(""));
+        bool ours = false;
+        for (const char* p : {"family", "security", "adblock", "adblock-family"}) ours = ours || now == horus::dns::preset(p);
+        any = true;
+        all = all && ours;
+    }
+    RegCloseKey(k);
+    return any && all;
+}
+
 FixResult applyHardening(const std::string& action) {
     FixResult r;
     const auto* h = horus::fix::hardening(action);

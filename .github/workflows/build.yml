@@ -270,6 +270,64 @@ jobs:
           if ($c -ne 2 -or @(Get-NetFirewallProfile | Where-Object { "$($_.AllowInboundRules)" -eq 'False' }).Count) { Write-Error "A firewall that is off was not said"; exit 1 }
           foreach ($p in $start) { Set-NetFirewallProfile -Name $p.Name -Enabled $p.Enabled }
           exit 0
+      # Horus Lockdown on real Windows: what an attack does works before, fails while it is on, and works again after; every
+      # setting comes back as it was, also when the PC was cut off in the middle and when the time ends by itself
+      - name: Lockdown (horus-scan --lockdown)
+        shell: pwsh
+        run: |
+          $exe = "build/Release/horus-scan.exe"; $n = "$env:windir\System32"
+          function L { ((& $exe --lockdown @args) -join '') | ConvertFrom-Json }
+          function Doors($r) { ($r.doors | ForEach-Object { "$($_.id)=$($_.state)" }) -join ' ' }
+          # everything it may touch, as Windows itself reports it
+          function Snap {
+            $v = foreach ($x in @('HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server|fDenyTSConnections','HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient|EnableMulticast','HKLM:\SOFTWARE\Microsoft\Windows Script Host\Settings|Enabled',
+              'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer|NoDriveTypeAutoRun','HKCU:\Software\Policies\Microsoft\office\16.0\excel\security|blockcontentexecutionfrominternet')) {
+              $k, $p = $x -split '\|'; "$p=$((Get-ItemProperty $k -ErrorAction SilentlyContinue).$p)" }
+            $v += "cfa=$((Get-MpPreference).EnableControlledFolderAccess)"
+            $v += Get-NetFirewallProfile | ForEach-Object { "$($_.Name)=$($_.Enabled),$($_.AllowInboundRules -eq 'False')" }
+            $v += Get-DnsClientServerAddress -AddressFamily IPv4 | Sort-Object InterfaceIndex | ForEach-Object { "dns$($_.InterfaceIndex)=$($_.ServerAddresses -join ',')" }
+            $v += "rules=$(@(Get-NetFirewallRule -DisplayName 'Horus Lockdown*' -ErrorAction SilentlyContinue).Count)"; $v += "task=$([bool](Get-ScheduledTask -TaskPath '\Horus Shield\' -ErrorAction SilentlyContinue))"; $v -join ' ; '
+          }
+          # harmless copies of what attacks do
+          Set-Content "$env:TEMP\a.vbs" 'CreateObject("Scripting.FileSystemObject").CreateTextFile(WScript.Arguments(0)).Write "ran"'
+          function Tries {
+            Remove-Item "$env:TEMP\ran.txt","$env:TEMP\got.txt","$env:TEMP\ps.txt" -ErrorAction SilentlyContinue
+            Start-Process "$n\cscript.exe" -ArgumentList '//B',"$env:TEMP\a.vbs","$env:TEMP\ran.txt" -Wait -WindowStyle Hidden
+            $c = Start-Process "$n\certutil.exe" -ArgumentList '-urlcache','-split','-f','https://www.microsoft.com/robots.txt',"$env:TEMP\got.txt" -PassThru -WindowStyle Hidden; if (-not $c.WaitForExit(40000)) { $c.Kill() }
+            $q = Start-Process "$n\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList '-NoProfile','-Command',"try { (Invoke-WebRequest https://www.microsoft.com/robots.txt -UseBasicParsing -TimeoutSec 15).StatusCode | Set-Content '$env:TEMP\ps.txt' } catch {}" -PassThru -WindowStyle Hidden; if (-not $q.WaitForExit(40000)) { $q.Kill() }
+            [pscustomobject]@{ script = Test-Path "$env:TEMP\ran.txt"; certutil = Test-Path "$env:TEMP\got.txt"; powershell = Test-Path "$env:TEMP\ps.txt"; browserLike = (& "$n\curl.exe" -s -o NUL -m 20 -w '%{http_code}' https://www.microsoft.com) -ne '000' }
+          }
+          Set-NetFirewallProfile -All -Enabled True
+          New-Item 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Force -ErrorAction SilentlyContinue | Out-Null; Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer' NoDriveTypeAutoRun 145 -Type DWord   # a value of the person's own
+          $s0 = Snap; Write-Host "before: $s0"; $t0 = Tries; Write-Host "attacks before: $t0"
+          if (-not ($t0.script -and $t0.certutil -and $t0.powershell)) { Write-Error "The attacks do not work even without Lockdown: this proves nothing"; exit 1 }
+          $look = L look; $look.here | ForEach-Object { Write-Host "cost here: $($_.en)" }
+          $r = L on 24; Write-Host "on: $(Doors $r)"; $s1 = Snap; Write-Host "while: $s1"
+          if (-not $r.ok -or -not $r.on -or [math]::Abs($r.until - [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - 86400) -gt 300) { Write-Error "It did not turn on for 24 hours"; exit 1 }
+          $bad = @($r.doors | Where-Object { $_.state -notin 'closed','already' -and -not ($_.id -eq 'files' -and $_.state -eq 'unavailable') }); if ($bad.Count) { Write-Error "Doors not closed: $(Doors $r)"; exit 1 }
+          $t1 = Tries; Write-Host "attacks while: $t1"
+          if ($t1.script -or $t1.certutil -or $t1.powershell) { Write-Error "An attack worked while it was on"; exit 1 }
+          if (-not $t1.browserLike) { Write-Error "The internet stopped"; exit 1 }
+          # something opens a door behind its back: said
+          Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows Script Host\Settings' Enabled 1 -Type DWord
+          if (((L quick).doors | Where-Object id -eq 'scripts').state -ne 'opened') { Write-Error "An opened door was not said"; exit 1 }
+          Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows Script Host\Settings' Enabled 0 -Type DWord
+          $r = L off; $s2 = Snap; Write-Host "after: $s2"; if (-not $r.ok -or $r.on -or $s2 -ne $s0) { Write-Error "Not everything came back"; exit 1 }
+          $t2 = Tries; Write-Host "attacks after: $t2"; if (-not ($t2.script -and $t2.certutil -and $t2.powershell)) { Write-Error "Something stayed closed"; exit 1 }
+          # cut off in the middle of closing: turning it off still puts back what was changed
+          $p = Start-Process (Resolve-Path $exe) -ArgumentList '--lockdown','on','1' -PassThru -WindowStyle Hidden; Start-Sleep -Milliseconds 2500; Stop-Process $p -Force -ErrorAction SilentlyContinue
+          Write-Host "cut: $(Snap)"; $r = L off; $s3 = Snap; if (-not $r.ok -or $s3 -ne $s0) { Write-Error "After a cut, not everything came back: $s3"; exit 1 }
+          # the time ends: Windows runs the task by itself (the end is moved close, as an administrator could)
+          L on 1 | Out-Null; $st = Get-ScheduledTask -TaskPath '\Horus Shield\' -TaskName 'Lockdown end'; Write-Host "task: $($st.Actions.Execute) as $($st.Principal.UserId), next $((Get-ScheduledTaskInfo $st).NextRunTime)"
+          $acl = (Get-Acl "$env:ProgramFiles\Horus Shield Lockdown").Access | Where-Object { "$($_.IdentityReference)" -match 'Users|Everyone|Authenticated' -and "$($_.FileSystemRights)" -match 'Write|Modify|FullControl' -and "$($_.PropagationFlags)" -ne 'InheritOnly' }
+          if ($acl) { Write-Error "Anyone can write where Windows runs the end from"; exit 1 }
+          Start-ScheduledTask -TaskPath $st.TaskPath -TaskName $st.TaskName; Start-Sleep 5; if (-not (L quick).on) { Write-Error "It ended before its time"; exit 1 }
+          Set-ItemProperty 'HKLM:\SOFTWARE\HorusShield\Lockdown' until "$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - 5)"
+          Start-ScheduledTask -TaskPath '\Horus Shield\' -TaskName 'Lockdown end'; for ($i = 0; $i -lt 40 -and (L quick).on; $i++) { Start-Sleep 3 }; Start-Sleep 3
+          $s4 = Snap; if ((L quick).on -or $s4 -ne $s0) { Write-Error "The end did not put everything back: $s4"; exit 1 }
+          if ((L on 9999).ok) { Write-Error "A time of 9999 hours was taken"; exit 1 }
+          Remove-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer' NoDriveTypeAutoRun
+          exit 0
       # fixes with consent: a Run value (one with an Arabic name too) is removed only through --fix-run, the journal holds
       # its exact data, --undo puts it back unchanged; a key that is not a Run key is refused and left alone
       - name: Fix and undo (horus-scan --fix-run, --undo)
