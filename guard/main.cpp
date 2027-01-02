@@ -44,6 +44,7 @@ std::atomic<bool> g_paused{false}, g_stop{false};
 int g_lang = 0;   // 0 Egyptian, 1 MSA, 2 English (ui.json, as the app)
 std::mutex g_lock;
 std::vector<horus::guard::Alert> g_pending;
+std::vector<horus::edr::ProcessSnapshot> g_started;   // programs seen starting since the last look (g_lock)
 std::shared_future<std::shared_ptr<const horus::intel::Pack>> g_pack;   // read and verified once, in the background
 
 std::wstring wide(const std::string& s) {
@@ -124,14 +125,24 @@ void watch(DWORD intervalMs) {
         {
             const uint64_t nowSec = static_cast<uint64_t>(std::time(nullptr));
             const bool autoFreezeOn = horus::win::edr::isAutoFreezeEnabled(edrCfgPath);
-            for (const auto& proc : horus::win::edr::collectProcesses()) {
+            // programs running now, and those that started since the last look: a command that deletes the restore copies ends
+            // within a second. Those already ended are judged, never learned from.
+            auto procs = horus::win::edr::collectProcesses();
+            {
+                std::unordered_set<uint32_t> here;
+                for (const auto& p : procs) here.insert(p.pid);
+                std::vector<horus::edr::ProcessSnapshot> started;
+                { std::lock_guard<std::mutex> g(g_lock); started.swap(g_started); }
+                for (auto& p : started) if (!here.count(p.pid)) { horus::win::edr::fillSignature(p); p.ended = true; procs.push_back(std::move(p)); }
+            }
+            for (const auto& proc : procs) {
                 const auto v = horus::edr::evaluateProcess(proc, edrBase, nowSec);
                 if (v.action == horus::edr::Action::Learn) {
-                    horus::edr::updateBaseline(edrBase, proc, v.score, nowSec);
+                    if (!proc.ended) horus::edr::updateBaseline(edrBase, proc, v.score, nowSec);
                 } else if (v.action == horus::edr::Action::AutoFreeze || v.action == horus::edr::Action::FreezeRecommend) {
                     if (alertedPids.insert(proc.pid).second) {
                         bool frozen = false;
-                        if (v.action == horus::edr::Action::AutoFreeze && autoFreezeOn) {
+                        if (v.action == horus::edr::Action::AutoFreeze && autoFreezeOn && !proc.ended) {
                             frozen = horus::win::edr::freezeProcess(proc.pid, true);
                         }
                         horus::win::edr::appendEdrEvent(edrLogPath, proc.pid, proc.name, proc.path,
@@ -143,6 +154,7 @@ void watch(DWORD intervalMs) {
                         a.body = v.reason;
                         a.evidence = v.evidence;
                         if (frozen) a.evidence.push_back("Frozen, as you chose: " + proc.name + " (PID " + std::to_string(proc.pid) + ")");
+                        if (proc.ended) a.evidence.push_back("It had already ended when the guard looked");
                         alerts.push_back(std::move(a));
                     }
                 }
@@ -319,6 +331,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
 
     g_pack = std::async(std::launch::async, [] { return std::shared_ptr<const horus::intel::Pack>(std::make_shared<horus::intel::Pack>(horus::win::intel::loadCached())); }).share();
     std::thread t(watch, interval);
+    std::thread starts([] {
+        horus::win::edr::watchStarts(g_stop, g_paused, [](horus::edr::ProcessSnapshot&& p) {
+            std::lock_guard<std::mutex> g(g_lock);
+            if (g_started.size() < 2000) g_started.push_back(std::move(p));
+        });
+    });
     std::thread files([] {   // new files in Downloads and on the Desktop
         horus::win::watchArrivals(g_stop, g_paused, []() -> const horus::intel::Pack& { return *g_pack.get(); }, [](const horus::guard::Alert& a) {
             logAlert(a);
@@ -354,6 +372,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     g_stop = true;
     t.join();
     files.join();
+    starts.join();
     rWatch.join();
     if (one) CloseHandle(one);
     return 0;

@@ -18,6 +18,12 @@ bool freezeProcess(uint32_t pid, bool freeze);
 /** Collects running processes with parent name, full image path, command line (PEB read), and Authenticode signature status. */
 std::vector<horus::edr::ProcessSnapshot> collectProcesses();
 
+/** Tells of each program as it starts, until [stop]: commands that end within a second are gone before the guard's own look, every
+ *  5 seconds. Ten times a second it asks Windows only which programs are there, and reads a new one's path and command line at once.
+ *  The signature is not asked for (signedBinary stays false): see fillSignature. */
+void watchStarts(const std::atomic<bool>& stop, const std::atomic<bool>& paused, const std::function<void(horus::edr::ProcessSnapshot&&)>& started);
+void fillSignature(horus::edr::ProcessSnapshot& p);
+
 /** Loads/saves the local 14-day EWMA behavioral baseline JSON. */
 horus::edr::EwmaBaseline loadBaseline(const std::filesystem::path& path);
 void saveBaseline(const std::filesystem::path& path, const horus::edr::EwmaBaseline& base);

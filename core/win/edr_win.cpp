@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <map>
 #include <mutex>
@@ -30,6 +31,7 @@ namespace horus::win::edr {
 namespace {
 
 using NtSuspendFn = LONG(NTAPI*)(HANDLE);
+using NtQuerySystemFn = NTSTATUS(NTAPI*)(SYSTEM_INFORMATION_CLASS, PVOID, ULONG, PULONG);
 using NtQueryInfoFn = NTSTATUS(NTAPI*)(HANDLE, PROCESSINFOCLASS, PVOID, ULONG, PULONG);
 
 std::string narrow(const std::wstring& w) {
@@ -195,6 +197,64 @@ std::vector<horus::edr::ProcessSnapshot> collectProcesses() {
         out.push_back(std::move(ps));
     }
     return out;
+}
+
+void fillSignature(horus::edr::ProcessSnapshot& p) { p.signedBinary = isSignedCached(p.path); }
+
+void watchStarts(const std::atomic<bool>& stop, const std::atomic<bool>& paused, const std::function<void(horus::edr::ProcessSnapshot&&)>& started) {
+    static NtQuerySystemFn query = reinterpret_cast<NtQuerySystemFn>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQuerySystemInformation"));
+    if (!query) return;
+    std::vector<BYTE> buf(512 * 1024);
+    std::unordered_map<uint32_t, LONGLONG> known;      // program number -> when it started (numbers are used again)
+    std::unordered_map<uint32_t, std::string> names;
+    bool first = true;
+    while (!stop) {
+        Sleep(100);
+        if (paused) { first = true; continue; }
+        ULONG need = 0;
+        NTSTATUS st = query(SystemProcessInformation, buf.data(), static_cast<ULONG>(buf.size()), &need);
+        if (st != 0) {
+            if (need > buf.size() && need < 64u * 1024 * 1024) buf.resize(need + 128 * 1024);
+            continue;
+        }
+        std::unordered_map<uint32_t, LONGLONG> now;
+        now.reserve(known.size() + 16);
+        std::vector<std::pair<uint32_t, uint32_t>> fresh;   // the program, and the one that started it
+        for (const BYTE* at = buf.data();;) {
+            const auto* p = reinterpret_cast<const SYSTEM_PROCESS_INFORMATION*>(at);
+            const uint32_t pid = static_cast<uint32_t>(reinterpret_cast<ULONG_PTR>(p->UniqueProcessId));
+            LONGLONG born = 0;
+            std::memcpy(&born, at + 32, sizeof born);   // CreateTime, which the public header keeps among its reserved bytes
+            now.emplace(pid, born);
+            const auto it = known.find(pid);
+            if (it == known.end() || it->second != born) {
+                names[pid] = p->ImageName.Buffer ? narrow(std::wstring(p->ImageName.Buffer, p->ImageName.Length / sizeof(wchar_t))) : std::string();
+                if (!first && pid > 4) fresh.emplace_back(pid, static_cast<uint32_t>(reinterpret_cast<ULONG_PTR>(p->Reserved2)));
+            }
+            if (!p->NextEntryOffset) break;
+            at += p->NextEntryOffset;
+        }
+        for (const auto& [pid, parent] : fresh) {
+            horus::edr::ProcessSnapshot s;
+            s.pid = pid;
+            s.parentPid = parent;
+            s.name = names[pid];
+            if (const auto it = names.find(parent); it != names.end()) s.parentName = it->second;
+            HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, FALSE, pid);
+            if (!h) h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+            if (h) {
+                s.commandLine = readProcessCommandLine(h);
+                wchar_t path[MAX_PATH * 2] = {};
+                DWORD n = MAX_PATH * 2;
+                if (QueryFullProcessImageNameW(h, 0, path, &n)) s.path = narrow(std::wstring(path, n));
+                CloseHandle(h);
+            }
+            started(std::move(s));
+        }
+        known = std::move(now);
+        if (names.size() > known.size() + 512) std::erase_if(names, [&](const auto& n) { return !known.count(n.first); });
+        first = false;
+    }
 }
 
 horus::edr::EwmaBaseline loadBaseline(const std::filesystem::path& path) {
