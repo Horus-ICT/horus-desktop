@@ -25,10 +25,12 @@ std::vector<horus::home::PortMapping> collectUpnpMappings(bool* routerAnswered =
 /** Deletes a UPnP IGD static port mapping on the home router (standard UPnP DeletePortMapping). */
 bool deleteUpnpPortMapping(const std::string& protocol, int externalPort, std::string* errOut = nullptr);
 
-/** True if Horus Shield PC Stealth / LAN Isolation inbound firewall rules are currently active. */
+/** True when Windows Firewall blocks every incoming connection on all three network kinds. */
 bool isStealthModeEnabled();
 
-/** Enables or disables reversible PC Stealth / LAN Isolation inbound firewall rules (keeps internet working). */
-bool setStealthMode(bool enable, std::string* errOut = nullptr);
+enum class Stealth { Done = 0, Failed = 1, FirewallOff = 2 };
+/** Blocks every incoming connection (what this PC asks for still comes back), or gives back what each network kind had before.
+ *  Needs administrator rights: the app runs "horus-scan --stealth on|off". */
+Stealth setStealthMode(bool enable);
 
 }  // namespace horus::win::netguard
