@@ -92,9 +92,10 @@ void notify(const horus::guard::Alert& a) {
     Shell_NotifyIconW(NIM_MODIFY, &n);
 }
 
-void watch(DWORD intervalMs) {
+void watch(DWORD intervalMs, uint64_t copyOldSec) {
     const auto pack = g_pack.get();
     horus::guard::Snapshot before = horus::win::guardSnapshot(*pack, true);
+    horus::guard::CopyWatch copies;
     DWORD prevDrives = GetLogicalDrives();
     wchar_t sysDir[MAX_PATH] = {};
     GetSystemDirectoryW(sysDir, MAX_PATH);
@@ -121,6 +122,7 @@ void watch(DWORD intervalMs) {
         if (!c2) now.c2 = before.c2;
         auto alerts = horus::guard::compare(before, now);
         before = std::move(now);
+        if (auto gone = horus::guard::copiesGone(copies, horus::win::restoreCopies(), static_cast<uint64_t>(std::time(nullptr)), copyOldSec)) alerts.push_back(std::move(*gone));
         // Real-time Behavioral EDR v2 (EWMA baseline learning + LOLBin / shadow-copy / InfoStealer guard)
         {
             const uint64_t nowSec = static_cast<uint64_t>(std::time(nullptr));
@@ -304,10 +306,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     HANDLE one = CreateMutexW(nullptr, TRUE, L"Local\\HorusShieldGuard");
     if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
     DWORD interval = 5000;
+    uint64_t copyOld = 1800;
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    for (int i = 1; argv && i + 1 < argc; ++i)
-        if (std::wcscmp(argv[i], L"--interval-ms") == 0) interval = (std::max)(500ul, static_cast<DWORD>(_wtoi(argv[i + 1])));   // CI only
+    for (int i = 1; argv && i + 1 < argc; ++i) {   // CI only
+        if (std::wcscmp(argv[i], L"--interval-ms") == 0) interval = (std::max)(500ul, static_cast<DWORD>(_wtoi(argv[i + 1])));
+        if (std::wcscmp(argv[i], L"--copy-old-s") == 0) copyOld = static_cast<uint64_t>((std::max)(1, _wtoi(argv[i + 1])));
+    }
     readLanguage();
 
     WNDCLASSW wc{};
@@ -330,7 +335,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     Shell_NotifyIconW(NIM_SETVERSION, &g_icon);
 
     g_pack = std::async(std::launch::async, [] { return std::shared_ptr<const horus::intel::Pack>(std::make_shared<horus::intel::Pack>(horus::win::intel::loadCached())); }).share();
-    std::thread t(watch, interval);
+    std::thread t(watch, interval, copyOld);
     std::thread starts([] {
         horus::win::edr::watchStarts(g_stop, g_paused, [](horus::edr::ProcessSnapshot&& p) {
             std::lock_guard<std::mutex> g(g_lock);

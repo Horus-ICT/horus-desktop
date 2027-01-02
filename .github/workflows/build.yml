@@ -341,7 +341,7 @@ jobs:
           $g = "build/Release/horus-guard.exe"
           $log = "$env:LOCALAPPDATA\HorusShield\guard.log"
           Remove-Item $log -ErrorAction SilentlyContinue
-          $p = Start-Process $g -ArgumentList '--interval-ms', '1000' -PassThru
+          $p = Start-Process $g -ArgumentList '--interval-ms', '1000', '--copy-old-s', '2' -PassThru
           Start-Sleep 6
           $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
           New-ItemProperty -Path $run -Name 'HorusGuardTest' -Value "$env:TEMP\guard-test.exe" -PropertyType String -Force | Out-Null
@@ -379,16 +379,30 @@ jobs:
           $n0 = @(Get-Content $log -Encoding UTF8).Count
           1..20 | ForEach-Object { cmd /c "echo ordinary $_ >nul" }; Start-Sleep 4
           if (@(Get-Content $log -Encoding UTF8).Count -ne $n0) { Write-Error "Ordinary short commands were told"; exit 1 }
-          $took = @(1..5 | ForEach-Object {
+          # five times, by two different ways of deleting: the loss of the copies is told whatever did it
+          $exe = (Resolve-Path build/Release/horus-scan.exe).Path; $took = @()
+          foreach ($way in 'vssadmin', 'wmi', 'vssadmin', 'wmi', 'vssadmin') {
             & vssadmin.exe create shadow /for=C: | Out-Null
             if (-not (Get-CimInstance Win32_ShadowCopy)) { Write-Error "No restore copy was made: this proves nothing"; exit 1 }
-            (Measure-Command { & vssadmin.exe delete shadows /for=C: /all /quiet *> $null }).TotalMilliseconds
-            if (Get-CimInstance Win32_ShadowCopy) { Write-Error "The command did not delete the copy: this proves nothing"; exit 1 }
-          })
-          Start-Sleep 5
-          $hit = @(Get-Content $log -Encoding UTF8 | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.key -eq 'edr:edr-shadow-delete' }).Count
-          Write-Host "short commands told: $hit of 5, each lived (ms): $(($took | ForEach-Object { [int]$_ }) -join ' ')"
-          if ($hit -lt 5) { Write-Error "The guard misses commands that end quickly"; exit 1 }
+            if ([int](& $exe --restore-copies) -lt 1) { Write-Error "Horus does not see the restore copy"; exit 1 }
+            # an ordinary person's rights are enough to see it
+            Remove-Item "$env:TEMP\copies.txt" -ErrorAction SilentlyContinue
+            Set-Content "$env:TEMP\copies.cmd" "@`"$exe`" --restore-copies > `"$env:TEMP\copies.txt`""
+            & runas.exe /trustlevel:0x20000 "cmd /c $env:TEMP\copies.cmd" | Out-Null
+            Start-Sleep 5
+            $seen = Get-Content "$env:TEMP\copies.txt" -ErrorAction SilentlyContinue; Write-Host "copies seen with an ordinary person's rights: $seen"
+            if ([int]$seen -lt 1) { Write-Error "Without administrator rights the copy is not seen"; exit 1 }
+            if ($way -eq 'vssadmin') { $took += [int](Measure-Command { & vssadmin.exe delete shadows /for=C: /all /quiet *> $null }).TotalMilliseconds } else { Get-CimInstance Win32_ShadowCopy | Remove-CimInstance }
+            if (Get-CimInstance Win32_ShadowCopy) { Write-Error "The copy was not deleted: this proves nothing"; exit 1 }
+            Start-Sleep 4
+          }
+          $all = @(Get-Content $log -Encoding UTF8 | ForEach-Object { $_ | ConvertFrom-Json })
+          $gone = @($all | Where-Object { $_.key -eq 'copies-gone' }).Count; $cmd = @($all | Where-Object { $_.key -eq 'edr:edr-shadow-delete' }).Count
+          Write-Host "restore copies gone, told: $gone of 5; the command itself caught: $cmd of 3, each lived (ms): $($took -join ' ')"
+          if ($gone -ne 5) { Write-Error "The guard missed the loss of the restore copies"; exit 1 }
+          # a command that lives a second is always judged itself
+          Start-Process cmd -ArgumentList '/c', 'rem vssadmin delete shadows /all & ping -n 2 127.0.0.1 >nul' -WindowStyle Hidden; Start-Sleep 5
+          if (@(Get-Content $log -Encoding UTF8 | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.key -eq 'edr:edr-shadow-delete' }).Count -le $cmd) { Write-Error "A command that lives a second was missed"; exit 1 }
           Stop-Process $p -Force
           Remove-ItemProperty -Path $run -Name 'HorusGuardTest'
           Remove-Item -Path $cam -Force

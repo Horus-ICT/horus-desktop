@@ -209,7 +209,7 @@ void watchStarts(const std::atomic<bool>& stop, const std::atomic<bool>& paused,
     std::unordered_map<uint32_t, std::string> names;
     bool first = true;
     while (!stop) {
-        Sleep(100);
+        Sleep(250);
         if (paused) { first = true; continue; }
         ULONG need = 0;
         NTSTATUS st = query(SystemProcessInformation, buf.data(), static_cast<ULONG>(buf.size()), &need);

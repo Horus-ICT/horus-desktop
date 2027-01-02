@@ -77,6 +77,17 @@ int main() {
         const auto as = guard::compare(b, now);
         CHECK(as.size() == 2 && as[0].key == "arp-spoof" && as[0].sev == Sev::Crit && as[1].key == "lan-new:AA:BB:CC:DD:EE:FF" && as[1].sev == Sev::Low && spoken(as));
     }
+    {   // restore copies: only the loss of every copy that had stayed is told, once
+        using Set = std::set<std::string>;
+        guard::CopyWatch w;
+        CHECK(!guard::copiesGone(w, Set{}, 100) && !guard::copiesGone(w, Set{"c1", "c2"}, 200));
+        CHECK(!guard::copiesGone(w, std::nullopt, 5000));                 // Windows did not say: nothing is concluded
+        CHECK(!guard::copiesGone(w, Set{"c2"}, 5000));                    // the oldest dropped for room
+        const auto a = guard::copiesGone(w, Set{}, 5005);
+        CHECK(a && a->key == "copies-gone" && a->sev == Sev::High && spoken({*a}));
+        CHECK(!guard::copiesGone(w, Set{}, 5010));
+        CHECK(!guard::copiesGone(w, Set{"b"}, 6000) && !guard::copiesGone(w, Set{}, 6600));   // a backup's copy of ten minutes
+    }
     std::printf("%d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }
