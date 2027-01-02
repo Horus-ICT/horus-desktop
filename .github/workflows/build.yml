@@ -69,7 +69,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Horus-ICT/horus-mobile
-          ref: 65ea08e53720877d9a1b6becdc2935be071d3995   # MsgCheck.kt as of 2027-01-02; bump when the phone's check changes
+          ref: ded0aa5c4b5a8a8f16db660eec1f8ef895c628ad   # MsgCheck.kt as of 2027-01-02; bump when the phone's check changes
           path: mobile
       - name: Message check, Windows vs Android
         run: |
