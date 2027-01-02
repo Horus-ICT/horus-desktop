@@ -3045,6 +3045,10 @@ namespace winrt::HorusShield::implementation
         TileBehSub().Text(T(m_lang, S_TileBehSub));
         TileRescueTitle().Text(T(m_lang, S_TileRescueTitle));
         TileRescueSub().Text(T(m_lang, S_TileRescueSub));
+        AutomationProperties::SetName(TileAvBtn(), TileAvTitle().Text() + L". " + TileAvSub().Text());
+        AutomationProperties::SetName(TilePostureBtn(), TilePostureTitle().Text() + L". " + TilePostureSub().Text());
+        AutomationProperties::SetName(TileBehBtn(), TileBehTitle().Text() + L". " + TileBehSub().Text());
+        AutomationProperties::SetName(TileRescueBtn(), TileRescueTitle().Text() + L". " + TileRescueSub().Text());
         TabNetLabel().Text(T(m_lang, S_TabNet));
         NetIntro().Text(T(m_lang, S_NetIntro));
         NetScanButton().Content(box_value(T(m_lang, S_NetScan)));
