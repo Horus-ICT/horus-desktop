@@ -13,6 +13,7 @@
 #include "../core/win/image_win.h"
 #include "horus/core.h"
 #include "../core/win/collect.h"
+#include "../core/win/filemodel_win.h"
 #include "../core/win/intel_win.h"
 #include "../core/win/net_win.h"
 #include "../core/win/events_win.h"
@@ -307,6 +308,7 @@ int main(int argc, char** argv) {
             os.signedOk = [&](const stdfs::path&) { return signedOk; };
             os.fromWeb = [&](const stdfs::path&) { return fromWeb; };
             os.signedBytes = [](const std::string& b) { return horus::win::bytesSigned(b); };
+            os.model = &horus::win::fileModel();
             const auto look = info.exists ? horus::av::lookAt(wpath, fname, pack, os) : horus::av::FileLook{};
             const auto& av = look.verdict;
             nlohmann::json out = {
@@ -315,7 +317,8 @@ int main(int argc, char** argv) {
                 {"knownMalware", look.known}, {"doubleExt", av.doubleExt}, {"fromWeb", fromWeb},
                 {"verdict", av.level}, {"score", av.score}, {"entropy", av.entropy},
                 {"formatCorrupt", av.formatCorrupt}, {"reasons", av.reasons},
-                {"zip", look.zip}, {"inside", look.inside}, {"insideChecked", look.insideChecked}, {"insideMissed", look.insideMissed}, {"locked", look.locked}
+                {"zip", look.zip}, {"inside", look.inside}, {"insideChecked", look.insideChecked}, {"insideMissed", look.insideMissed}, {"locked", look.locked},
+                {"model", look.model}, {"modelSkipped", look.modelSkipped}
             };
             const std::string text = out.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
             std::error_code ec;
@@ -340,6 +343,7 @@ int main(int argc, char** argv) {
             os.signedOk = [&](const stdfs::path& p) { return horus::win::fileInfo(u8(p.wstring())).signature == "Valid"; };
             os.fromWeb = [](const stdfs::path& p) { return GetFileAttributesW((p.wstring() + L":Zone.Identifier").c_str()) != INVALID_FILE_ATTRIBUTES; };
             os.signedBytes = [](const std::string& b) { return horus::win::bytesSigned(b); };
+            os.model = &horus::win::fileModel();
             os.leave = [](const stdfs::path& p) {   // OneDrive files that are not on the PC: reading one would download it
                 const DWORD a = GetFileAttributesW(p.c_str());
                 return a != INVALID_FILE_ATTRIBUTES && (a & (FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_OFFLINE));

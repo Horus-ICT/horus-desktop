@@ -1289,7 +1289,7 @@ namespace winrt::HorusShield::implementation
         else
         {
             // green only when everything was looked at
-            const bool whole = !j.value("locked", false) && j.value("insideMissed", 0) == 0;
+            const bool whole = !j.value("locked", false) && j.value("insideMissed", 0) == 0 && !j.value("modelSkipped", false);
             FileScanResult().Foreground(whole ? resBrush(L"HorusFaienceBrush") : brush(0xE5, 0xA9, 0x3B));
             msg += T(m_lang, S_FileScanClean);
         }
@@ -1299,6 +1299,9 @@ namespace winrt::HorusShield::implementation
         if (doubleExt) msg += L"\n• " + std::wstring(T(m_lang, S_FileScanDoubleExt));
         if (formatCorrupt) msg += L"\n• " + std::wstring(T(m_lang, S_AvFavCorrupt));
         if (fromWeb) msg += L"\n• " + std::wstring(T(m_lang, S_FileScanWeb));
+        for (const auto& r : j.value("reasons", nlohmann::json::array()))
+            if (r.is_string() && r.get<std::string>().rfind("file-model-", 0) == 0) { msg += L"\n• " + std::wstring(T(m_lang, S_ModelSign)); break; }
+        if (j.value("modelSkipped", false)) msg += L"\n• " + std::wstring(T(m_lang, S_ModelBig));
         if (const std::string inside = j.value("inside", std::string()); !inside.empty()) msg += L"\n• " + std::wstring(T(m_lang, S_ZipInside)) + wide(inside);
         if (const int n = j.value("insideChecked", 0); n > 0) msg += L"\n• " + std::wstring(T(m_lang, S_ZipChecked)) + std::to_wstring(n);
         if (const int n = j.value("insideMissed", 0); n > 0) msg += L"\n• " + std::wstring(T(m_lang, S_ZipMissed)) + std::to_wstring(n);

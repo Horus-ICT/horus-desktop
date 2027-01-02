@@ -228,6 +228,25 @@ jobs:
           if (@($r.reasons | Where-Object { $_ -match 'pe-|unsigned' }).Count) { Write-Error "A signed program inside a ZIP was judged as unsigned"; exit 1 }
           $r = Look "tests\data\zip\locked.zip"; if (-not $r.locked -or $r.verdict -ne 'suspicious') { Write-Error "A locked ZIP was not said"; exit 1 }
           if (Get-ChildItem $env:TEMP -Filter 'hzs*.tmp') { Write-Error "A temporary copy was left"; exit 1 }
+      # the file model inside horus-scan: it is there, it judges, and it does not accuse ordinary programs without a signature
+      # (this project's own, and those of the tools on the machine)
+      - name: File model (horus-scan --scan-file)
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $exe = "build/Release/horus-scan.exe"
+          $own = Get-ChildItem build/Release -Filter *.exe
+          $others = Get-ChildItem 'C:\ProgramData\chocolatey','C:\msys64\usr\bin','C:\Strawberry\perl\bin' -Recurse -Include *.exe -ErrorAction SilentlyContinue | Where-Object { $_.Length -lt 20MB } | Get-Random -Count 120 -SetSeed 7
+          $asked = 0; $bad = @(); $sw = [Diagnostics.Stopwatch]::StartNew()
+          foreach ($f in @($own) + @($others)) {
+            $r = ((& $exe --scan-file $f.FullName) -join "`n") | ConvertFrom-Json
+            if ($r.model -ge 0) { $asked++ }
+            if ($r.verdict -ne 'clean') { $bad += "$($f.FullName) $($r.verdict) model $($r.model) $($r.reasons -join ',')" }
+          }
+          Write-Host "looked at $($own.Count + $others.Count), the model judged $asked, not clean $($bad.Count), $([int]$sw.Elapsed.TotalSeconds) s"; $bad | ForEach-Object { Write-Host "  $_" }
+          if ($asked -lt 50) { Write-Error "The file model is missing from horus-scan"; exit 1 }
+          if ($bad | Where-Object { $_ -match 'build.Release' }) { Write-Error "Horus accuses its own programs"; exit 1 }
+          if ($bad.Count -gt 3) { Write-Error "Too many ordinary programs accused"; exit 1 }
       # fixes with consent: a Run value (one with an Arabic name too) is removed only through --fix-run, the journal holds
       # its exact data, --undo puts it back unchanged; a key that is not a Run key is refused and left alone
       - name: Fix and undo (horus-scan --fix-run, --undo)

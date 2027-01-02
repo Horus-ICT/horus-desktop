@@ -77,7 +77,7 @@ static bool isScriptExt(const std::string& low) {
     return false;
 }
 
-Verdict analyze(const std::string& filename, const std::string& bytes, bool signedOk, bool knownMalware, bool fromWeb) {
+Verdict analyze(const std::string& filename, const std::string& bytes, bool signedOk, bool knownMalware, bool fromWeb, bool modelJudges) {
     Verdict v;
     const std::string lowName = toLower(filename);
     v.entropy = shannonEntropy(bytes);
@@ -107,7 +107,7 @@ Verdict analyze(const std::string& filename, const std::string& bytes, bool sign
         v.reasons.push_back("corrupt-file-header-fav");
     }
 
-    if (v.isPe && !signedOk) {
+    if (v.isPe && !signedOk && !modelJudges) {
         if (v.entropy >= 7.25) {
             v.score += 35;
             v.reasons.push_back("high-entropy-packed-pe");
@@ -152,7 +152,7 @@ Verdict analyze(const std::string& filename, const std::string& bytes, bool sign
 
     if (v.score > 100) v.score = 100;
     if (v.score >= 70) v.level = "danger";
-    else if (v.score >= 30 || (v.isPe && !signedOk)) v.level = "suspicious";
+    else if (v.score >= 30) v.level = "suspicious";
     else v.level = "clean";
     return v;
 }

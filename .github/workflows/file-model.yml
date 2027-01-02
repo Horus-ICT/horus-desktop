@@ -1,0 +1,54 @@
+# Trains and measures the file model (docs/file-model.md). Started by hand only. It reads measurements of files, never malware, and
+# changes nothing here: the new model is an artifact, and ships only through a pull request.
+name: File model
+on: { workflow_dispatch: {} }
+permissions: { contents: read, actions: read }
+jobs:
+  parity:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          g++ -std=c++20 -O2 -shared -static -Icore/include -Ithird_party ml/bridge.cpp core/src/pefacts.cpp core/src/filemodel.cpp -o ml/horusml.dll
+          pip install -q "git+https://github.com/FutureComputing4AI/EMBER2024@0ef753e81d98bf209f71b03cd331dfc190b5b54d" "signify==0.7.1"
+          MINUTES=20 PYTHONIOENCODING=utf-8 python -u ml/parity.py ml/horusml.dll 'C:/Windows/System32' 'C:/Program Files' 'C:/ProgramData/chocolatey' 'C:/hostedtoolcache' 'C:/msys64' | tail -60
+  list:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          git clone -q --depth 1 https://github.com/microsoft/winget-pkgs /tmp/w
+          pip install -q pyyaml && python -u ml/clean_list.py /tmp/w tasks 16 18000
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: tasks, path: tasks }
+  clean:
+    needs: list
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy: { fail-fast: false, matrix: { part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh run download $GITHUB_RUN_ID -n tasks -D tasks
+      - run: |
+          g++ -std=c++20 -O2 -shared -fPIC -Icore/include -Ithird_party ml/bridge.cpp core/src/pefacts.cpp core/src/filemodel.cpp -o ml/libhorusml.so && pip install -q numpy
+          mkdir clean && python -u ml/clean_set.py ml/libhorusml.so tasks/${{ matrix.part }}.json clean/${{ matrix.part }}.npz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: 'clean-${{ matrix.part }}', path: clean }
+  train:
+    needs: clean
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh run download $GITHUB_RUN_ID -p 'clean-*' -D got && mkdir clean && find got -name '*.npz' -exec mv {} clean/ ';'
+      - run: |
+          g++ -std=c++20 -O3 -shared -fPIC -Icore/include -Ithird_party ml/bridge.cpp core/src/pefacts.cpp core/src/filemodel.cpp -o ml/libhorusml.so
+          pip install -q lightgbm==4.6.0 huggingface_hub numpy
+          WEIGHT=20 CLEAN=clean python -u ml/train.py ml/libhorusml.so out 50
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: file-model, path: out/file-model.bin }

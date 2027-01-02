@@ -13,11 +13,15 @@ endif()
 add_library(horus_core STATIC core/src/core.cpp core/src/intel.cpp core/src/events.cpp core/src/system.cpp core/src/net.cpp core/src/home.cpp core/src/files.cpp core/src/report.cpp core/src/msg.cpp core/src/url.cpp core/src/sha256.cpp core/src/bait.cpp core/src/kids.cpp core/src/usb.cpp core/src/qr.cpp core/src/fix.cpp core/src/guard.cpp core/src/update.cpp core/src/av.cpp core/src/rescue.cpp core/src/behavior.cpp core/src/dataleak.cpp core/src/netguard.cpp core/src/edr.cpp
   third_party/quirc/quirc.c third_party/quirc/decode.c third_party/quirc/identify.c third_party/quirc/version_db.c)
 target_include_directories(horus_core PUBLIC core/include third_party)
-target_sources(horus_core PRIVATE core/src/quickscan.cpp core/src/filelook.cpp core/src/zip.cpp)
+target_sources(horus_core PRIVATE core/src/quickscan.cpp core/src/filelook.cpp core/src/zip.cpp core/src/pefacts.cpp core/src/filemodel.cpp)
 add_executable(test_zip tests/test_zip.cpp)
 target_link_libraries(test_zip PRIVATE horus_core)
 target_compile_definitions(test_zip PRIVATE DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
 add_test(NAME zip COMMAND test_zip)
+add_executable(test_filemodel tests/test_filemodel.cpp)
+target_link_libraries(test_filemodel PRIVATE horus_core)
+target_compile_definitions(test_filemodel PRIVATE DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data" MODEL="${CMAKE_CURRENT_SOURCE_DIR}/core/data/file-model.bin")
+add_test(NAME filemodel COMMAND test_filemodel)
 
 enable_testing()
 add_executable(test_core tests/test_core.cpp)
@@ -118,15 +122,15 @@ target_link_libraries(link_dump PRIVATE horus_core)
 
 # Windows collectors and the command-line scanner
 if(WIN32)
-  add_library(horus_win STATIC core/win/collect.cpp core/win/intel_win.cpp core/win/events_win.cpp core/win/bait_win.cpp core/win/kids_win.cpp core/win/net_win.cpp core/win/usb_win.cpp core/win/image_win.cpp core/win/fix_win.cpp core/win/guard_win.cpp core/win/netguard_win.cpp core/win/edr_win.cpp core/win/arrivals_win.cpp)
+  add_library(horus_win STATIC core/win/collect.cpp core/win/intel_win.cpp core/win/events_win.cpp core/win/bait_win.cpp core/win/kids_win.cpp core/win/net_win.cpp core/win/usb_win.cpp core/win/image_win.cpp core/win/fix_win.cpp core/win/guard_win.cpp core/win/netguard_win.cpp core/win/edr_win.cpp core/win/arrivals_win.cpp core/win/filemodel_win.cpp)
   target_link_libraries(horus_win PUBLIC horus_core advapi32 bcrypt crypt32 shell32 wintrust winhttp wevtapi ws2_32 windowscodecs ole32 oleaut32 wtsapi32 iphlpapi wlanapi)
   add_executable(test_win_intel tests/test_win_intel.cpp)
   target_link_libraries(test_win_intel PRIVATE horus_win)
   target_compile_definitions(test_win_intel PRIVATE FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
   add_test(NAME win_intel COMMAND test_win_intel)
   add_executable(horus-test-sleeper tests/sleeper.cpp)   # CI helper, never shipped
-  add_executable(horus-guard WIN32 guard/main.cpp app/HorusShield.rc)   # the tray guard
+  add_executable(horus-guard WIN32 guard/main.cpp app/HorusShield.rc core/win/filemodel.rc)   # the tray guard
   target_link_libraries(horus-guard PRIVATE horus_win)
-  add_executable(horus-scan cli/main.cpp app/HorusShield.rc)
+  add_executable(horus-scan cli/main.cpp app/HorusShield.rc core/win/filemodel.rc)
   target_link_libraries(horus-scan PRIVATE horus_win)
 endif()
